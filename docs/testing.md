@@ -52,6 +52,10 @@ test bot in a Telegram client, or decides to release without it this time (see
 - Queue two messages: each answer must replace its preview without a redundant
   reply quote when it appears immediately below its question. Preserve the
   original message times; keep quotes when an answer needs a source reference.
+- Send a question and, while Codex answers it, send another message. The first
+  answer must quote its question, also when it replaces its live preview.
+- Send a question and delete it while Codex answers. The answer must still
+  arrive, without a quote.
 - Tap both approval choices, check the collapsed details and stale-button toast.
 - Check a question, a reaction, a reply and a forwarded message.
 - Ask Codex to send a question with options through `request_user_input_async`
