@@ -1,5 +1,5 @@
 import { ChannelStatus, catalog } from "../channels/index.js";
-import type { AdapterEvent } from "../adapters/contract.js";
+import type { AdapterEvent, AdapterProgress } from "../adapters/contract.js";
 import type { Turn } from "../store/index.js";
 import type { RuntimeContext } from "./context.js";
 import { continuedTurnId } from "./continuation.js";
@@ -11,24 +11,6 @@ import { isCompactionOnly } from "./compaction.js";
 import { turnChatId } from "./format.js";
 import { sentSettings } from "./status-settings.js";
 
-interface Activity {
-  kind: "thinking" | "command" | "read" | "file-change" | "compacting";
-  detail?: string;
-}
-function activity(value: unknown): Activity | undefined {
-  if (!value || typeof value !== "object" || !("kind" in value)) return;
-  const item = value as { kind?: unknown; detail?: unknown };
-  if (
-    !["thinking", "command", "read", "file-change", "compacting"].includes(
-      String(item.kind),
-    )
-  )
-    return;
-  return {
-    kind: item.kind as Activity["kind"],
-    ...(typeof item.detail === "string" ? { detail: item.detail } : {}),
-  };
-}
 function short(value: string, limit: number): string {
   return Array.from(value.replace(/\s+/gu, " ").trim())
     .slice(0, limit)
@@ -39,7 +21,7 @@ function elapsed(start: string, now: number): string {
   return `${String(Math.floor(seconds / 60))}:${String(seconds % 60).padStart(2, "0")}`;
 }
 function activityLabel(
-  value: Activity | undefined,
+  value: AdapterProgress | undefined,
   strings: typeof catalog.en,
 ): string {
   if (!value || value.kind === "thinking")
@@ -53,7 +35,7 @@ export class TurnStatuses {
   private readonly rows = new Map<string, ChannelStatus>();
   private turnId = "";
   private lastEvent = 0;
-  private current: Activity | undefined;
+  private current: AdapterProgress | undefined;
   private acknowledgedUntil = 0;
   constructor(ctx: RuntimeContext) {
     this.ctx = ctx;
@@ -63,7 +45,7 @@ export class TurnStatuses {
     if (!turn) return;
     this.select(turn);
     this.lastEvent = this.ctx.now().getTime();
-    if (event.kind === "progress") this.current = activity(event.data);
+    if (event.kind === "progress") this.current = event.progress;
     else if (event.kind === "turn-started") this.current = { kind: "thinking" };
     this.refresh();
   }

@@ -3,13 +3,7 @@ import type { Turn } from "../store/index.js";
 import type { RuntimeContext } from "./context.js";
 
 function isCompactProgress(event: AdapterEvent): boolean {
-  return Boolean(
-    event.kind === "progress" &&
-    event.data &&
-    typeof event.data === "object" &&
-    "kind" in event.data &&
-    event.data.kind === "compacting",
-  );
+  return event.kind === "progress" && event.progress?.kind === "compacting";
 }
 export function observeCompaction(
   ctx: RuntimeContext,

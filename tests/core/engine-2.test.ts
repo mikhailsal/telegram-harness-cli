@@ -221,7 +221,6 @@ it("allows replay grace, preserves verified requests, and interrupts unverifiabl
       turnId: "turn-1",
       requestId: "seen",
       cursor: "approval/seen",
-      data: {},
     });
     now.setTime(now.getTime() + 2000);
     await engine.tick();
@@ -234,7 +233,6 @@ it("allows replay grace, preserves verified requests, and interrupts unverifiabl
       turnId: "turn-1",
       requestId: "missing",
       cursor: "approval/missing",
-      data: {},
     });
     expect(store.listRequests(["pending"])).toHaveLength(1);
   } finally {
@@ -316,7 +314,7 @@ it("fails visibly and interrupts an unsupported secret question", async () => {
       turnId: "turn-1",
       requestId: "secret",
       cursor: "q",
-      data: { questions: [{ id: "q", question: "secret", isSecret: true }] },
+      questions: [{ id: "q", question: "secret", isSecret: true }],
     });
     expect(adapter.interrupt).toHaveBeenCalledWith("turn-1");
     expect(store.listTurns(["failed"])).toHaveLength(1);

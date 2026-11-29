@@ -42,7 +42,7 @@ it("reconciles an accepted submit after SIGKILL without running the task twice",
   f.server.event("turn-completed", "turn-1", {
     correlationId,
     text: "recovered answer",
-    data: { status: "completed" },
+    outcome: "completed",
   });
   await f.kill();
   f.server.holdSubmit = false;
@@ -66,7 +66,7 @@ it("resends an accepted but unrecorded answer with the duplication flag after SI
   f.server.event("turn-completed", "turn-1", {
     correlationId,
     text: "final answer",
-    data: { status: "completed" },
+    outcome: "completed",
   });
   await waitUntil(() =>
     f.server.delivered.some((entry) => entry.method === "sendRichMessage"),
@@ -112,7 +112,7 @@ it("queues a follow-up until the active turn completes and delivers both answers
   f.server.event("turn-completed", "turn-1", {
     correlationId: first,
     text: "first answer",
-    data: { status: "completed" },
+    outcome: "completed",
   });
   await waitUntil(() => f.server.submissions.length === 2);
   const second = f.server.submissions[1]?.correlationId;
@@ -120,7 +120,7 @@ it("queues a follow-up until the active turn completes and delivers both answers
   f.server.event("turn-completed", "turn-2", {
     correlationId: second,
     text: "second answer",
-    data: { status: "completed" },
+    outcome: "completed",
   });
   await waitUntil(
     () =>
@@ -140,7 +140,7 @@ it("applies an approval only once when duplicate callback updates arrive", async
   f.server.event("approval-requested", "turn-1", {
     correlationId,
     requestId: "request-1",
-    data: { command: "echo hello" },
+    approvalDetail: "echo hello",
   });
   await waitUntil(() =>
     f.server.delivered.some((entry) =>
@@ -159,7 +159,7 @@ it("applies an approval only once when duplicate callback updates arrive", async
   await waitUntil(() => f.server.decisions.length === 1);
   await new Promise((resolveWait) => setTimeout(resolveWait, 200));
   expect(f.server.decisions).toEqual([
-    { requestId: "request-1", decision: "accept" },
+    { requestId: "request-1", decision: { kind: "approval", approved: true } },
   ]);
 }, 30000);
 

@@ -159,7 +159,7 @@ it.each(["busy", "busy-dynamic-header"])(
         expect.objectContaining({
           kind: "turn-completed",
           turnId: "turn-1",
-          data: { status: "aborted", reason: "interrupted" },
+          outcome: "interrupted",
         }),
       );
     } finally {

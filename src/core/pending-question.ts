@@ -1,30 +1,18 @@
 import { z } from "zod";
-import type { AdapterEvent } from "../adapters/contract.ts";
+import type { AdapterEvent, AdapterQuestion } from "../adapters/contract.ts";
 import type { Store, PendingRequest } from "../store/index.ts";
 import type { RuntimeContext } from "./context.ts";
 
-const questionSchema = z
-  .object({
-    id: z.string().min(1),
-    question: z.string(),
-    isSecret: z.boolean().default(false),
-    options: z
-      .array(z.object({ label: z.string(), description: z.string() }))
-      .nullable()
-      .optional(),
-  })
-  .loose();
-const requestSchema = z
-  .object({ questions: z.array(questionSchema).min(1) })
-  .loose();
 const progressSchema = z.record(
   z.string(),
   z.object({ answers: z.array(z.string()).min(1) }),
 );
-export type Question = z.infer<typeof questionSchema>;
+export type Question = AdapterQuestion;
 export type Answers = z.infer<typeof progressSchema>;
 export function readQuestions(event: AdapterEvent): Question[] {
-  const questions = requestSchema.parse(event.data).questions;
+  const questions = event.questions ?? [];
+  if (!questions.length)
+    throw new Error("The question request has no questions");
   if (questions.some((question) => question.isSecret))
     throw new Error("Secret questions cannot be relayed safely");
   return questions;
@@ -49,18 +37,18 @@ const payloadSchema = z.strictObject({
   externalTurnId: z.string(),
   detail: z.string(),
   summary: z.string(),
+  // Older payloads kept every Codex field; parsing drops the ones the bridge
+  // never read.
   questions: z.array(
-    z
-      .object({
-        id: z.string(),
-        question: z.string(),
-        isSecret: z.boolean(),
-        options: z
-          .array(z.object({ label: z.string(), description: z.string() }))
-          .nullable()
-          .optional(),
-      })
-      .loose(),
+    z.object({
+      id: z.string(),
+      question: z.string(),
+      isSecret: z.boolean(),
+      options: z
+        .array(z.object({ label: z.string(), description: z.string() }))
+        .nullable()
+        .optional(),
+    }),
   ),
 });
 export type Payload = z.infer<typeof payloadSchema>;
@@ -68,21 +56,7 @@ export function parsePayload(row: PendingRequest): Payload {
   return payloadSchema.parse(JSON.parse(row.payload) as unknown);
 }
 export function detail(event: AdapterEvent): string {
-  const value = z
-    .object({
-      command: z.string().optional(),
-      reason: z.string().optional(),
-      itemId: z.string().optional(),
-    })
-    .loose()
-    .safeParse(event.data);
-  if (!value.success) return "Approval requested";
-  return (
-    value.data.command ??
-    value.data.reason ??
-    value.data.itemId ??
-    "Approval requested"
-  );
+  return event.approvalDetail ?? "Approval requested";
 }
 export function live(row: PendingRequest, ctx: RuntimeContext): boolean {
   const turn = ctx.store.getTurn(row.turnId);

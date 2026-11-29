@@ -69,7 +69,7 @@ function placement() {
       correlationId: f.id,
       cursor: "done",
       text: "answer",
-      data: { status: "completed" },
+      outcome: "completed",
     });
   return { ...f, order, followup, steer, complete };
 }

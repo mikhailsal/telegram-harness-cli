@@ -109,14 +109,14 @@ export async function recover(engine: TurnEngine) {
     sessionId: "thread",
     turnId: "turn-1",
     cursor: "turn-1/complete",
-    data: { status: "interrupted" },
+    outcome: "interrupted",
   });
   await engine.event({
     kind: "turn-started",
     sessionId: "thread",
     turnId: "recovery",
     cursor: "recovery/start",
-    data: { rootTurnId: "turn-1" },
+    rootTurnId: "turn-1",
   });
   await engine.event({
     kind: "turn-completed",

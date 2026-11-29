@@ -138,7 +138,7 @@ function setup(mode: "draft" | "message" = "draft") {
       turnId: "turn",
       correlationId: id,
       cursor: "progress",
-      data: { kind: "thinking" },
+      progress: { kind: "thinking" },
     });
   const complete = (text = "done") =>
     engine.event({

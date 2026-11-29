@@ -156,7 +156,7 @@ const notFound = (turnId = "turn-7"): AdapterEvent => ({
   sessionId: "thread",
   cursor: `turn-error/${turnId}`,
   turnId,
-  data: { code: "modelNotFound" },
+  errorCode: "modelNotFound",
 });
 async function notify(f: Fixture, event: AdapterEvent) {
   if (event.turnId) telegramTurn(f.store, event.turnId);
@@ -175,7 +175,7 @@ it("notifies once per turn, holds the queue and repairs on one tap", async () =>
   );
   await notify(f, notFound());
   await notify(f, notFound());
-  await notify(f, { ...notFound("turn-8"), data: { code: "other" } });
+  await notify(f, { ...notFound("turn-8"), errorCode: "other" });
   expect(f.texts()).toHaveLength(1);
   expect(f.texts()[0]).toContain("retired is not available");
   expect(f.texts()[0]).toContain("Your last message was not processed");

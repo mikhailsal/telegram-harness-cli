@@ -109,8 +109,7 @@ it("reports a request_user_input_async question as a marked output", () => {
     cursor: "10",
     turnId: "turn",
     text,
-    data: {
-      delivery: "async",
+    asyncQuestion: {
       itemId: "call_1",
       questions: [{ title: "Cats or dogs?", options: ["cats", "dogs"] }],
     },
@@ -148,6 +147,6 @@ it("reports an async message without an ID or questions", () => {
       }),
       "s",
       "13",
-    )?.data,
-  ).toEqual({ delivery: "async", itemId: null, questions: null });
+    )?.asyncQuestion,
+  ).toEqual({ itemId: null, questions: null });
 });

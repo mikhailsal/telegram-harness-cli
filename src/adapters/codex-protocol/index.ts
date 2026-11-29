@@ -17,9 +17,9 @@ import { readHistory, readPendingState } from "./thread.ts";
 import { listModels, readSettings, turnErrorEvent } from "./settings.ts";
 import { itemProgress, ReasoningProgress } from "./progress.ts";
 import type { Notification } from "./schema.ts";
+import { requestFields, requestResult } from "./requests.ts";
 import {
   commandResult,
-  questionResponse,
   notification,
   threadResult,
   turnResult,
@@ -184,9 +184,7 @@ export class ProtocolAdapter implements HarnessAdapter {
     const request = this.approvals.get(decision.requestId);
     if (request === undefined || this.sentApprovals.has(decision.requestId))
       throw new Error("Approval is not pending");
-    const result = request.question
-      ? questionResponse.parse(decision.decision)
-      : { decision: decision.decision };
+    const result = requestResult(request.question, decision.decision);
     this.sentApprovals.add(decision.requestId);
     const resolved = new Promise<void>((resolve, reject) =>
       this.approvalWaiters.set(decision.requestId, { resolve, reject }),
@@ -295,7 +293,7 @@ export class ProtocolAdapter implements HarnessAdapter {
       cursor: `approval/${requestId}`,
       ...(message.params.turnId ? { turnId: message.params.turnId } : {}),
       requestId,
-      data: message.params,
+      ...requestFields(message.params, question),
     });
   }
   private approvalResolved(id: string | number): void {

@@ -16,7 +16,7 @@ it("reports a Codex interruption truthfully and answers the continuation under t
       sessionId: "thread",
       turnId: "turn-1",
       cursor: "turn-1/complete",
-      data: { status: "interrupted" },
+      outcome: "interrupted",
     });
     // protects=a harness-reported interruption names Codex, not the bridge; fails_when=the old "bridge restarted" text is used; no_claim=Telegram rendering (channel is a fake)
     expect(lastDelivery(deliverChunk).plain).toBe(
@@ -27,7 +27,7 @@ it("reports a Codex interruption truthfully and answers the continuation under t
       sessionId: "thread",
       turnId: "recovery",
       cursor: "recovery/start",
-      data: { rootTurnId: "turn-1" },
+      rootTurnId: "turn-1",
     });
     await engine.event({
       kind: "turn-completed",
@@ -62,7 +62,7 @@ it("keeps the bridge restart wording for turns the bridge lost", async () => {
       sessionId: "thread",
       cursor: `lost/${turn?.id ?? ""}`,
       correlationId: turn?.id ?? "",
-      data: { status: "interrupted" },
+      outcome: "interrupted",
     });
     // protects=the supervisor's own restart path still says the bridge restarted; fails_when=it uses the Codex wording; no_claim=supervisor detection of lost turns (event injected directly)
     expect(lastDelivery(deliverChunk).plain).toBe(
@@ -82,7 +82,7 @@ it("leaves a turn whose root is not a Telegram turn as a terminal task", async (
       sessionId: "thread",
       turnId: "local",
       cursor: "local/start",
-      data: { rootTurnId: "unknown-root" },
+      rootTurnId: "unknown-root",
     });
     await engine.event({
       kind: "turn-completed",
@@ -162,7 +162,7 @@ function start(engine: TurnEngine, turnId: string, rootTurnId: string) {
     sessionId: "thread",
     turnId,
     cursor: `${turnId}/start`,
-    data: { rootTurnId },
+    rootTurnId,
   });
 }
 function linkOf(store: ReturnType<typeof setup>["store"], external: string) {

@@ -35,7 +35,7 @@ const notFound: AdapterEvent = {
   sessionId: "thread",
   cursor: "turn-error/turn-7",
   turnId: "turn-7",
-  data: { code: "modelNotFound" },
+  errorCode: "modelNotFound",
 };
 async function notify(f: Fixture) {
   telegramTurn(f.store, "turn-7");

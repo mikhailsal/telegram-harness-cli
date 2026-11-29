@@ -24,8 +24,7 @@ export function noticeModelUnavailable(
   serialize: Serialize | undefined,
   event: AdapterEvent,
 ): void {
-  const code = (event.data as { code?: unknown } | undefined)?.code;
-  if (code !== "modelNotFound" || !event.turnId) return;
+  if (event.errorCode !== "modelNotFound" || !event.turnId) return;
   const key = `settings-notice/${event.turnId}`;
   if (ctx.store.getCursor(key)) return;
   ctx.store.setCursor(key, "1");

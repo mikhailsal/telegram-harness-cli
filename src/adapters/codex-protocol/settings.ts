@@ -70,6 +70,6 @@ export function turnErrorEvent(
     cursor: `turn-error/${parsed.data.turnId}`,
     turnId: parsed.data.turnId,
     text: parsed.data.error.message,
-    data: { code: typeof info === "string" ? info : "other" },
+    errorCode: info === "modelNotFound" ? "modelNotFound" : "other",
   };
 }

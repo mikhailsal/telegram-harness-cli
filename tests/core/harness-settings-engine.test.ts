@@ -213,7 +213,7 @@ it("holds queued turns after modelNotFound until the owner taps recover", async 
     sessionId: "thread",
     turnId: "turn-1",
     cursor: "turn-error/turn-1",
-    data: { code: "modelNotFound" },
+    errorCode: "modelNotFound",
   });
   await settingsIdle(f.context);
   expect(f.store.getCursor("adapter-cursor")).toBeUndefined();
@@ -222,7 +222,7 @@ it("holds queued turns after modelNotFound until the owner taps recover", async 
     sessionId: "thread",
     turnId: "turn-1",
     cursor: "c1",
-    data: { status: "failed" },
+    outcome: "failed",
   });
   expect(f.submit).toHaveBeenCalledTimes(1);
   expect(f.context.adapterReady).toBe(true);

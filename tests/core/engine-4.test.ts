@@ -290,7 +290,6 @@ it("preserves a pending request replayed inside the recovery batch", async () =>
         turnId: "turn-1",
         requestId: "replayed",
         cursor: "approval/replayed",
-        data: {},
       },
     ]);
     now.setTime(now.getTime() + 31000);

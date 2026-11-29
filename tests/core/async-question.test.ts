@@ -11,7 +11,7 @@ function asyncOutput(cursor: string, text = question): AdapterEvent {
     turnId: "turn-1",
     cursor,
     text,
-    data: { delivery: "async" },
+    asyncQuestion: { itemId: null, questions: null },
   };
 }
 

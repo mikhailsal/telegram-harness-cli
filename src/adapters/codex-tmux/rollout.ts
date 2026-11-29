@@ -71,7 +71,7 @@ function turnEvent(
     return {
       kind: "progress",
       ...base,
-      data: {
+      progress: {
         kind: "thinking",
         ...(typeof payload.text === "string"
           ? { detail: payload.text.split("\n")[0] }
@@ -84,7 +84,7 @@ function turnEvent(
     return {
       kind: "turn-completed",
       ...base,
-      data: { status: "aborted", reason: payload.reason },
+      outcome: "interrupted",
     };
   if (payload.type === "task_complete") {
     const text = str(payload.last_agent_message);
@@ -109,12 +109,11 @@ function asyncMessage(
     .map((part: unknown) => str(record(part)?.text) ?? "")
     .join("");
   if (!text) return undefined;
-  const data = {
-    delivery: "async",
+  const asyncQuestion = {
     itemId: str(item.id) ?? null,
     questions: item.questions ?? null,
   };
-  return { kind: "output", ...base, text, data };
+  return { kind: "output", ...base, text, asyncQuestion };
 }
 
 export async function readRollout(
@@ -154,7 +153,7 @@ export async function readRollout(
   }
 }
 
+// Only turn_aborted ends a tmux turn as interrupted.
 export function isAbort(event: AdapterEvent): boolean {
-  const data = record(event.data);
-  return data?.status === "aborted";
+  return event.kind === "turn-completed" && event.outcome === "interrupted";
 }

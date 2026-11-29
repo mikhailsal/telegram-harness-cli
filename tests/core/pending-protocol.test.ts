@@ -115,7 +115,7 @@ it("routes requestUserInput and returns the answers object on the wire", async (
     });
     await f.adapter.approve({
       requestId: "2",
-      decision: { answers: { q: { answers: ["yes"] } } },
+      decision: { kind: "answers", answers: { q: { answers: ["yes"] } } },
     });
     expect(f.results.find((message) => message.id === 2)?.result).toEqual({
       answers: { q: { answers: ["yes"] } },

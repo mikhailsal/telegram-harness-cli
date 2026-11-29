@@ -151,7 +151,7 @@ export function setup() {
       turnId: "turn",
       correlationId: id,
       cursor: "p",
-      data: { kind: "thinking" },
+      progress: { kind: "thinking" },
     });
   const command = stopCommand(now());
   return { store, api, engine, interrupt, progress, command, id, context };

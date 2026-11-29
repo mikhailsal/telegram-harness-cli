@@ -1,4 +1,4 @@
-import type { AdapterEvent } from "../contract.ts";
+import type { AdapterEvent, AdapterProgress } from "../contract.ts";
 import type { Item, Notification } from "./schema.ts";
 
 function readAction(item: Item): string | undefined {
@@ -16,7 +16,7 @@ export function itemProgress(
   turnId: string,
   item: Item,
 ): AdapterEvent | undefined {
-  let data: { kind: string; detail?: string } | undefined;
+  let data: AdapterProgress | undefined;
   if (item.type === "contextCompaction") data = { kind: "compacting" };
   if (item.type === "reasoning") data = { kind: "thinking" };
   if (item.type === "commandExecution") {
@@ -41,7 +41,7 @@ export function itemProgress(
     sessionId,
     turnId,
     cursor: `${turnId}/progress/${item.id}`,
-    data,
+    progress: data,
   };
 }
 
@@ -55,7 +55,7 @@ export function reasoningProgress(
     sessionId,
     turnId,
     cursor: `${turnId}/reasoning`,
-    data: { kind: "thinking", detail: text },
+    progress: { kind: "thinking", detail: text },
   };
 }
 export class ReasoningProgress {

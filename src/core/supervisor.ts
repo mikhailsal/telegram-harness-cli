@@ -173,7 +173,7 @@ export class Supervisor {
         sessionId: session.externalId,
         cursor: `lost/${turn.id}`,
         correlationId: turn.id,
-        data: { status: "interrupted" },
+        outcome: "interrupted",
       });
     }
   }

@@ -22,7 +22,7 @@ async function interruptedThenUnbound(engine: TurnEngine): Promise<void> {
     sessionId: "thread",
     turnId: "turn-1",
     cursor: "turn-1/complete",
-    data: { status: "interrupted" },
+    outcome: "interrupted",
   });
   // The next message is submitted, but Codex has not named its turn yet.
   await engine.accept([message(9, "and check the tests")], 10);
@@ -33,7 +33,7 @@ function recoveryStarted(engine: TurnEngine): Promise<void> {
     sessionId: "thread",
     turnId: "recovery",
     cursor: "recovery/start",
-    data: { rootTurnId: "turn-1" },
+    rootTurnId: "turn-1",
   });
 }
 function submissionInput(engine: TurnEngine, id: string): Promise<void> {

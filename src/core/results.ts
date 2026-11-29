@@ -6,13 +6,7 @@ import { continuedTurnId } from "./continuation.js";
 
 type Completion = "completed" | "failed" | "interrupted";
 export function completionStatus(event: AdapterEvent): Completion {
-  const data =
-    typeof event.data === "object" && event.data !== null
-      ? (event.data as { status?: unknown })
-      : {};
-  if (data.status === "aborted" || data.status === "interrupted")
-    return "interrupted";
-  return data.status === "failed" ? "failed" : "completed";
+  return event.outcome ?? "completed";
 }
 export function completionText(
   ctx: RuntimeContext,

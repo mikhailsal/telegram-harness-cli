@@ -194,7 +194,7 @@ it("persists inbox and FIFO, correlates a final answer and then submits the next
       sessionId: "thread",
       turnId: "turn-1",
       cursor: "done",
-      data: { status: "completed" },
+      outcome: "completed",
     });
     expect(deliverChunk).toHaveBeenCalledTimes(1);
     await engine.event({

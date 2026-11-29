@@ -204,7 +204,7 @@ it("cancels queued work silently and interrupts only the active turn", async () 
       sessionId: "thread",
       turnId: "turn-1",
       cursor: "stopped",
-      data: { status: "aborted" },
+      outcome: "interrupted",
     });
     expect(store.listTurns(["cancelled"])).toHaveLength(2);
     expect(deliverChunk).not.toHaveBeenCalled();

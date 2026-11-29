@@ -187,13 +187,19 @@ async function checkApproval(
     kind: "approval-requested",
     requestId: "7",
   });
-  await adapter.approve({ requestId: "7", decision: "accept" });
+  await adapter.approve({
+    requestId: "7",
+    decision: { kind: "approval", approved: true },
+  });
   expect((await iterator.next()).value).toMatchObject({
     kind: "approval-resolved",
     requestId: "7",
   });
   await expect(
-    adapter.approve({ requestId: "7", decision: "accept" }),
+    adapter.approve({
+      requestId: "7",
+      decision: { kind: "approval", approved: true },
+    }),
   ).rejects.toThrow("not pending");
 }
 it("reconciles history, prevents duplicates, and awaits approval acknowledgement", async () => {

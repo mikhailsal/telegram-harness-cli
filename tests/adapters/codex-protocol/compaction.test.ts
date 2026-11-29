@@ -13,7 +13,7 @@ it("associates compaction progress with its actual protocol turn", () => {
     sessionId: "thread",
     turnId: "compact-turn",
     cursor: "compact-turn/progress/compact-item",
-    data: { kind: "compacting" },
+    progress: { kind: "compacting" },
   });
   expect(
     itemProgress("thread", "other-turn", { id: "unknown", type: "unrelated" }),
@@ -42,7 +42,7 @@ it("preserves compaction identity when replaying a completed turn", () => {
   ]);
   expect(events[2]).toMatchObject({
     turnId: "turn",
-    data: { kind: "compacting" },
+    progress: { kind: "compacting" },
   });
   expect(events[3]?.text).toBe("result");
 });
