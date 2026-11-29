@@ -8,8 +8,13 @@ answered the agent's requests. The sanitized frames are in
 
 It used 14 model turns on Gemini 3.8 Flash at the low thinking level. Twelve
 of them ran in an isolated app-data dir, which was deleted afterwards. Two
-ran in the main store; those conversations were deleted by id
-(`agy conversations clean <id>`). No conversation from the spike remains.
+ran in the main store. The spike's conversations there (`e4ecf19c`,
+`8c64a0c3` and `d3226b6f`, named in the table below) were deleted by id with
+`agy conversations clean <id>`. That command removes the conversation but
+leaves its `brain/<id>` folder, which holds the transcript, and the ids in
+`cache/conversation_metadata.json` and `cache/last_conversations.json`.
+Those leftovers are still in the store. A harness that cleans up its
+conversations has to remove `brain/<id>` as well.
 
 ## Results
 
