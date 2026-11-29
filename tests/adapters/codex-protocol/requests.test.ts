@@ -21,6 +21,18 @@ it("reads the card text and the questions of a Codex request", () => {
     requestFields({ questions: [{ id: "q", question: "Why?" }] }, true),
   ).toEqual({ questions: [{ id: "q", question: "Why?", isSecret: false }] });
   expect(requestFields({ questions: [] }, true)).toEqual({});
+  // protects=a malformed request that asks for a secret still counts as secret, as it did before the typed fields; fails_when=a malformed sibling hides the secret and the turn is not refused; no_claim=the refusal itself (tests of the secret path in core)
+  const secret = { id: "a", question: "Password?", isSecret: true };
+  for (const questions of [
+    [secret, { id: "", question: "x" }],
+    [{ isSecret: true }],
+  ])
+    expect(requestFields({ questions }, true)).toEqual({
+      questions: [{ id: "", question: "", isSecret: true }],
+    });
+  expect(
+    requestFields({ questions: [{ id: "", isSecret: false }] }, true),
+  ).toEqual({});
 });
 
 it("answers Codex with accept, decline or the collected answers", () => {
