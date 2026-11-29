@@ -15,6 +15,7 @@ import type {
 import type { ProtocolTransport } from "../../src/adapters/codex-protocol/transport.ts";
 import { ProtocolCommandMonitor } from "./live-checks.ts";
 import type { HistorySnapshot } from "./live-checks.ts";
+import type { CodexMode } from "../../src/harnesses/ids.ts";
 
 const descriptorSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("protocol"), sessionId: z.string() }).loose(),
@@ -126,7 +127,7 @@ export async function openHistory(
   buildRoot: string,
   root: string,
   config: Config,
-  adapter: "protocol" | "tmux",
+  adapter: CodexMode,
   state: LiveState | undefined,
 ): Promise<LiveHistory> {
   const descriptor = ownedDescriptor(state, root);

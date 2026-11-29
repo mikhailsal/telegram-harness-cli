@@ -22,6 +22,7 @@ import type {
   Resources,
   RestartEnvironment,
 } from "./live-setup.ts";
+import type { CodexMode } from "../../src/harnesses/ids.ts";
 
 async function waitForOwnedTurn(
   root: string,
@@ -221,7 +222,7 @@ async function exercise(
   }
 }
 export async function acceptance(
-  adapter: "protocol" | "tmux",
+  adapter: CodexMode,
   buildRoot: string,
   settings: HarnessSettings,
 ): Promise<void> {

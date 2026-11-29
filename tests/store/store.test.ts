@@ -183,3 +183,29 @@ it("upgrades every previous schema and refuses future schemas", () => {
   future.close();
   expect(() => openStore(futurePath)).toThrow(/Unsupported database version/);
 });
+it("names the Codex mode of every saved session row after the upgrade", () => {
+  const path = join(directory, "sessions.sqlite");
+  const db = new DatabaseSync(path);
+  migrate(db, 3);
+  db.prepare("INSERT INTO entities VALUES (?, ?, ?, ?)").run(
+    "e",
+    directory,
+    "1",
+    "2026-10-31T10:00:00Z",
+  );
+  const insert = db.prepare(
+    "INSERT INTO harness_sessions VALUES (?, 'e', ?, ?, '2026-10-31T10:00:00Z', NULL)",
+  );
+  insert.run("a", "protocol", "thread");
+  insert.run("b", "tmux", "local");
+  insert.run("c", "codex-tmux", "done");
+  db.close();
+  const upgraded = openStore(path);
+  // protects=an existing Codex session keeps its row and its mode after the upgrade; fails_when=a row keeps the bare mode or another row changes; no_claim=none beyond protects
+  expect(upgraded.listSessions("e").map((row) => row.harness)).toEqual([
+    "codex-protocol",
+    "codex-tmux",
+    "codex-tmux",
+  ]);
+  upgraded.close();
+});

@@ -10,6 +10,7 @@ import {
   worktreeFingerprint,
 } from "./release.ts";
 import type { BuildResult, LiveRecord } from "./release.ts";
+import { codexModes, type CodexMode } from "../src/harnesses/ids.ts";
 
 const recordPath = ".quality/test-live.json";
 function command(program: string, args: string[]): string {
@@ -40,7 +41,7 @@ export interface LiveSettings {
   effort: string;
 }
 type Acceptance = (
-  adapter: "protocol" | "tmux",
+  adapter: CodexMode,
   root: string,
   settings: LiveSettings,
 ) => Promise<void>;
@@ -200,7 +201,7 @@ export async function runAcceptance(
   process.env.THC_LIVE_SYNTHETIC_TOKEN = "123:synthetic";
   const { acceptance } = await ops.scenario(state.build.root);
   verifyCompletion(record, state.build, ops);
-  for (const adapter of ["protocol", "tmux"] as const) {
+  for (const adapter of codexModes) {
     await acceptance(adapter, state.build.root, settings);
     record.adapters[adapter] = "passed";
   }

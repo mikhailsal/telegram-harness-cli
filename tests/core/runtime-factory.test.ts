@@ -41,7 +41,7 @@ it("restores the exact protocol session and refuses an adapter mismatch", async 
   const empty = await openAdapter(directory, configuration("protocol"), store);
   expect(empty).toBeInstanceOf(ProtocolAdapter);
   expect(() => empty.attach()).toThrow(/No active session/);
-  persistAdapter(empty, store, "thread-123");
+  persistAdapter(empty, configuration("protocol"), store, "thread-123");
   await empty.close();
   const restored = await openAdapter(
     directory,
@@ -127,7 +127,7 @@ it("refuses to persist a protocol adapter with no session identity", async () =>
     store,
   );
   expect(() => {
-    persistAdapter(adapter, store);
+    persistAdapter(adapter, configuration("protocol"), store);
   }).toThrow(/session id/i);
   expect(store.getCursor("adapter-descriptor")).toBeUndefined();
   await adapter.close();
@@ -158,4 +158,33 @@ it("rejects a tampered tmux server descriptor before launching a process", async
   await expect(
     openAdapter(directory, configuration("tmux"), store),
   ).rejects.toThrow(/server/i);
+});
+it("refuses to open a saved session that another harness owns", async () => {
+  store.putSession({
+    id: "s",
+    entityId: "e",
+    harness: "other-harness",
+    externalId: "x",
+    startedAt: at,
+    endedAt: null,
+  });
+  store.setCursor("active-session", "s");
+  // protects=a saved session of one harness is never handed to another; fails_when=the bridge resumes a foreign session id; no_claim=none beyond protects
+  await expect(
+    openAdapter(directory, configuration("protocol"), store),
+  ).rejects.toThrow(/harness differs/);
+  await expect(
+    probeAdapterSearch(directory, configuration("protocol"), store),
+  ).rejects.toThrow(/harness differs/);
+  store.putSession({
+    id: "s",
+    entityId: "e",
+    harness: "other-harness",
+    externalId: "x",
+    startedAt: at,
+    endedAt: at,
+  });
+  const fresh = await openAdapter(directory, configuration("protocol"), store);
+  expect(fresh).toBeInstanceOf(ProtocolAdapter);
+  await fresh.close();
 });
