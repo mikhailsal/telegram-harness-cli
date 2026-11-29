@@ -69,8 +69,9 @@ release brings new commands or only fixes.
    `chore: release X.Y.Z`. It changes only the version
    (`npm version X.Y.Z --no-git-tag-version`), renames `## [Unreleased]` to
    `## [X.Y.Z] - YYYY-MM-DD`, and turns `**Completed:** unreleased` into
-   `**Completed:** vX.Y.Z` in `TODOS.md`. It goes through `/ship` and the
-   quality gate like any other pull request and merges with a squash. From
+   `**Completed:** vX.Y.Z` in `docs/todos-completed.md`. It goes through
+   `/ship` and the quality gate like any other pull request and merges with a
+   squash. From
    this merge until the tag is pushed, only fixes for this release merge, so
    the tag holds exactly what `## [X.Y.Z]` lists.
 2. **Live acceptance** on the merged commit of `main`: a clean

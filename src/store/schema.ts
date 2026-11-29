@@ -26,6 +26,8 @@ const migrations = [
    DROP TABLE messages_fts;
    CREATE VIRTUAL TABLE messages_fts USING fts5(text, content='messages', content_rowid='rowid', tokenize='trigram');
    INSERT INTO messages_fts(messages_fts) VALUES('rebuild');`,
+  // Session rows name the harness as well as the mode.
+  `UPDATE harness_sessions SET harness = 'codex-' || harness WHERE harness IN ('protocol', 'tmux');`,
 ];
 
 export const SCHEMA_VERSION = migrations.length;

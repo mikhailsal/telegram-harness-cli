@@ -1,11 +1,10 @@
 import { randomUUID } from "node:crypto";
 import type { HarnessAdapter } from "../adapters/contract.js";
 import { catalog } from "../channels/index.js";
-import { RpcError } from "../adapters/codex-protocol/transport.js";
-import { CodexTmuxAdapter } from "../adapters/codex-tmux/index.js";
+import type { HarnessDefinition } from "../harnesses/contract.js";
+import { harnessDefinition } from "../harnesses/registry.js";
 import type { RuntimeContext } from "./context.js";
 import type { TurnEngine } from "./engine.js";
-import { describeAdapter, managedDescriptorSchema } from "./adapter.js";
 import { sendWelcome } from "./runtime-poll.js";
 import { delay, stopped, untilAbort } from "./runtime-util.js";
 
@@ -16,14 +15,6 @@ export interface SupervisorOptions {
   factory: AdapterFactory;
   freshFactory: AdapterFactory;
   startDaemon: () => Promise<void>;
-}
-function daemonUnavailable(error: unknown): boolean {
-  return (
-    error instanceof Error &&
-    /socket|connect|offline|daemon|websocket|ECONNREFUSED|ENOENT/i.test(
-      error.message,
-    )
-  );
 }
 export class Supervisor {
   private readonly ctx: RuntimeContext;
@@ -38,6 +29,9 @@ export class Supervisor {
     this.engine = engine;
     this.options = options;
   }
+  private get harness(): HarnessDefinition {
+    return harnessDefinition(this.ctx.config);
+  }
   private async activate(
     adapter: HarnessAdapter,
     previousSessionId?: string,
@@ -51,7 +45,7 @@ export class Supervisor {
     const row = {
       id,
       entityId: this.ctx.entityId,
-      harness: this.ctx.config.codex.adapter,
+      harness: this.harness.sessionKind(this.ctx.config),
       externalId: session.id,
       startedAt: now,
       endedAt: null,
@@ -59,7 +53,7 @@ export class Supervisor {
     if (
       !this.ctx.store.activateSession(
         row,
-        describeAdapter(adapter, session.id),
+        this.harness.describe(adapter, session.id),
         previousSessionId,
         session.cursor ?? "",
         rotationUpdateId,
@@ -111,25 +105,17 @@ export class Supervisor {
     const session = id ? this.ctx.store.getSession(id) : undefined;
     if (session?.endedAt !== null)
       throw new Error("Saved adapter session is missing or closed");
-    const saved = managedDescriptorSchema.parse(
-      JSON.parse(descriptor) as unknown,
-    );
-    const externalId =
-      saved.kind === "protocol" ? saved.sessionId : saved.descriptor.localId;
-    if (session.externalId !== externalId)
+    if (session.externalId !== this.harness.externalId(descriptor))
       throw new Error("Saved adapter session identity does not match");
     this.ctx.sessionId = session.id;
     const cursor = this.ctx.store.getCursor("adapter-cursor");
     return adapter.reconcile(cursor === "" ? undefined : cursor);
   }
-  private missingRollout(error: unknown): boolean {
+  private sessionLost(error: unknown): boolean {
     const session = this.ctx.store.getSession(this.ctx.sessionId);
     return (
-      error instanceof RpcError &&
-      error.code === -32600 &&
-      this.ctx.config.codex.adapter === "protocol" &&
       session !== undefined &&
-      error.message === `no rollout found for thread id ${session.externalId}`
+      this.harness.sessionLost(error, session.externalId, this.ctx.config)
     );
   }
   private canReplaceIdle(): boolean {
@@ -173,7 +159,7 @@ export class Supervisor {
         sessionId: session.externalId,
         cursor: `lost/${turn.id}`,
         correlationId: turn.id,
-        data: { status: "interrupted" },
+        outcome: "interrupted",
       });
     }
   }
@@ -187,7 +173,7 @@ export class Supervisor {
     try {
       return { adapter, replay: await this.restore(adapter, descriptor) };
     } catch (error) {
-      if (!this.missingRollout(error)) throw error;
+      if (!this.sessionLost(error)) throw error;
       if (!this.canReplaceIdle()) {
         if (!this.hasMaterializedHistory() || !this.canInterruptLostTurns())
           throw error;
@@ -273,9 +259,7 @@ export class Supervisor {
     if (!adapter) await this.ctx.adapter.close().catch(() => undefined);
     if (
       !stopped(this.ctx.signal) &&
-      this.ctx.config.codex.adapter === "protocol" &&
-      this.ctx.config.codex.daemon_autostart &&
-      daemonUnavailable(error)
+      this.harness.mayStartService(error, this.ctx.config)
     )
       await untilAbort(
         this.options.startDaemon().catch(() => undefined),
@@ -286,10 +270,7 @@ export class Supervisor {
   private async notifyAuth(error: unknown): Promise<void> {
     if (!(error instanceof Error) || stopped(this.ctx.signal)) return;
     const auth = /login|auth/i.test(error.message);
-    const unavailable =
-      this.ctx.config.codex.adapter === "protocol" &&
-      !this.ctx.config.codex.daemon_autostart &&
-      daemonUnavailable(error);
+    const unavailable = this.harness.serviceDown(error, this.ctx.config);
     if (!auth && !unavailable) return;
     const language =
       this.ctx.store.getCursor("language") === "ru" ? "ru" : "en";
@@ -320,17 +301,15 @@ export class Supervisor {
     try {
       await this.activate(next, this.ctx.sessionId, updateId);
     } catch (error) {
-      if (next instanceof CodexTmuxAdapter)
-        await next.terminateSession().catch(() => undefined);
+      await this.harness.terminate(next).catch(() => undefined);
       await next.close();
       throw error;
     }
     this.ctx.adapter = next;
     this.ctx.adapterReady = true;
-    if (prior instanceof CodexTmuxAdapter)
-      await prior.terminateSession().catch(() => {
-        this.ctx.log("adapter.previous-session-cleanup-failed");
-      });
+    await this.harness.terminate(prior).catch(() => {
+      this.ctx.log("adapter.previous-session-cleanup-failed");
+    });
     await prior.close().catch(() => undefined);
   }
 }

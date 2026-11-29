@@ -2,6 +2,7 @@ import { readFile, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { isAbsolute, join, resolve } from "node:path";
 import { z } from "zod";
+import { codexModes, harnessIds } from "../harnesses/ids.js";
 
 export const tokenSchema = z.union([
   z.strictObject({ file: z.string().min(1) }),
@@ -41,9 +42,10 @@ export const configSchema = z.strictObject({
   language: z.enum(["auto", "ru", "en"]).default("auto"),
   update_check: z.boolean().default(true),
   sandbox: z.enum(["read-only", "workspace-write", "danger-full-access"]),
+  harness: z.enum(harnessIds).default("codex"),
   codex: z
     .strictObject({
-      adapter: z.enum(["protocol", "tmux"]).default("protocol"),
+      adapter: z.enum(codexModes).default("protocol"),
       daemon_autostart: z.boolean().default(true),
       executable: z.string().min(1).default("codex"),
       home: z.string().min(1).optional(),

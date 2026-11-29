@@ -15,6 +15,7 @@ import type {
 import { FakeServices } from "../fakes/servers.ts";
 import { inspect, openHistory, turnFor, waitFor } from "./live-runtime.ts";
 import type { LiveState, LiveHistory, RunnerState } from "./live-runtime.ts";
+import type { CodexMode } from "../../src/harnesses/ids.ts";
 
 interface Running {
   state: RunnerState;
@@ -23,7 +24,7 @@ interface Running {
 export interface RestartEnvironment {
   root: string;
   server: Pick<FakeServices, "input">;
-  adapter: "protocol" | "tmux";
+  adapter: CodexMode;
   history: LiveHistory;
   running: Running;
   start(): Running;
@@ -76,7 +77,7 @@ const descriptorReadySchema = z
 
 function descriptorReady(
   state: LiveState | undefined,
-  adapter: "protocol" | "tmux",
+  adapter: CodexMode,
 ): boolean {
   const raw = state?.cursors["adapter-descriptor"];
   if (!raw) return false;
@@ -200,10 +201,7 @@ function markers(): {
     permissionMarker: `THC-PERMISSION-${nonce}`,
   };
 }
-function liveConfig(
-  runtime: RuntimeModules,
-  adapter: "protocol" | "tmux",
-): Config {
+function liveConfig(runtime: RuntimeModules, adapter: CodexMode): Config {
   return runtime.parseConfig({
     token: { env: "THC_LIVE_SYNTHETIC_TOKEN" },
     allowlist: [1],
@@ -243,7 +241,7 @@ export async function waitForHistory(
 export async function setup(
   resources: Resources,
   buildRoot: string,
-  adapter: "protocol" | "tmux",
+  adapter: CodexMode,
   settings: HarnessSettings,
 ): Promise<LiveEnvironment> {
   const server = new FakeServices();
@@ -296,7 +294,7 @@ export async function setup(
 async function materializedHistory(
   resources: Resources,
   buildRoot: string,
-  adapter: "protocol" | "tmux",
+  adapter: CodexMode,
   config: Config,
   running: Running,
 ): Promise<LiveHistory> {

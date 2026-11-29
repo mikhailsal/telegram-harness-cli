@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import type { AdapterEvent } from "../adapters/contract.ts";
+import type { AdapterEvent, ApprovalAnswer } from "../adapters/contract.ts";
 import { catalog, sendApproval, transientIntent } from "../channels/index.ts";
 import type { ChannelEvent, Language } from "../channels/types.ts";
 import type { PendingRequest } from "../store/index.ts";
@@ -195,7 +195,12 @@ export class PendingManager {
     )
       return this.stale(event);
     await this.acknowledge(event.callbackId);
-    await this.answer(row, data, decision, "answered");
+    await this.answer(
+      row,
+      data,
+      { kind: "approval", approved: decision === "accept" },
+      "answered",
+    );
     return true;
   }
   private async questionDecision(
@@ -228,7 +233,7 @@ export class PendingManager {
   private async answer(
     row: PendingRequest,
     data: Payload,
-    decision: unknown,
+    decision: ApprovalAnswer,
     completed: "answered" | "expired",
   ): Promise<void> {
     try {
@@ -291,7 +296,8 @@ export class PendingManager {
       )
     )
       return false;
-    if (final) await this.answer(row, data, result, "answered");
+    if (final)
+      await this.answer(row, data, { kind: "answers", answers }, "answered");
     else await this.show(row);
     return true;
   }
@@ -362,7 +368,12 @@ export class PendingManager {
     for (const row of this.ctx.store.listRequests(["pending"])) {
       if (row.expiresAt && row.expiresAt <= now.toISOString()) {
         if (this.ctx.store.answerRequest(row.id, "decline", now.toISOString()))
-          await this.answer(row, parsePayload(row), "decline", "expired");
+          await this.answer(
+            row,
+            parsePayload(row),
+            { kind: "approval", approved: false },
+            "expired",
+          );
         continue;
       }
       await this.show(row);

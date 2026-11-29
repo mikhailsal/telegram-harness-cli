@@ -56,10 +56,6 @@ export const commandResult = z
   .object({ exitCode: z.number(), stdout: z.string(), stderr: z.string() })
   .loose();
 
-export const questionResponse = z.object({
-  answers: z.record(z.string(), z.object({ answers: z.array(z.string()) })),
-});
-
 export const pendingStatus = z.object({
   thread: z.object({
     status: z.discriminatedUnion("type", [

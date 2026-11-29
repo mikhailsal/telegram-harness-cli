@@ -56,7 +56,7 @@ it("renders ephemeral progress, queue, stall and recovery states", async () => {
       sessionId: "s",
       turnId: "external",
       cursor: "p",
-      data: { kind: "thinking", detail: "Investigating the issue" },
+      progress: { kind: "thinking", detail: "Investigating the issue" },
     });
     await vi.advanceTimersByTimeAsync(1);
     expect(draft.mock.lastCall?.[2]).toContain(
@@ -135,13 +135,13 @@ it("limits tool and reasoning text in transient status", async () => {
       ["read", "src/example.ts", "Reading"],
       ["file-change", "", "Editing files"],
       ["thinking", "x".repeat(80), "Thinking"],
-    ]) {
+    ] as const) {
       statuses.event({
         kind: "progress",
         sessionId: "s",
         turnId: "external",
-        cursor: kind ?? "",
-        data: { kind, detail },
+        cursor: kind,
+        progress: { kind, detail },
       });
       await vi.advanceTimersByTimeAsync(1000);
       expect(draft.mock.lastCall?.[2]).toContain(prefix);
@@ -160,7 +160,7 @@ it("removes cancelled statuses and shows submission for the next turn", async ()
       kind: "progress",
       sessionId: "s",
       cursor: "p",
-      data: { kind: "unknown" },
+      progress: { kind: "thinking" },
     });
     await vi.advanceTimersByTimeAsync(1);
     store.setCursor(`user-stop/${id}`, "1");

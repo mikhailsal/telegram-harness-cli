@@ -1,0 +1,12 @@
+import type { Config } from "../core/config.js";
+import { codexHarness } from "./codex.js";
+import type { HarnessDefinition } from "./contract.js";
+import type { HarnessId } from "./ids.js";
+
+const definitions: Record<HarnessId, HarnessDefinition> = {
+  codex: codexHarness,
+};
+
+export function harnessDefinition(config: Config): HarnessDefinition {
+  return definitions[config.harness];
+}

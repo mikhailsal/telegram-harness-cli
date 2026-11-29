@@ -8,14 +8,14 @@ async function linkedRecovery(engine: ReturnType<typeof setup>["engine"]) {
     sessionId: "thread",
     turnId: "turn-1",
     cursor: "turn-1/complete",
-    data: { status: "interrupted" },
+    outcome: "interrupted",
   });
   await engine.event({
     kind: "turn-started",
     sessionId: "thread",
     turnId: "recovery",
     cursor: "recovery/start",
-    data: { rootTurnId: "turn-1" },
+    rootTurnId: "turn-1",
   });
 }
 
@@ -33,7 +33,7 @@ it("asks the original user, not the latest chat, to approve a continuation's com
       turnId: "recovery",
       requestId: "approve-1",
       cursor: "approval/approve-1",
-      data: { command: "git push" },
+      approvalDetail: "git push",
     });
     const [request] = store.listRequests(["pending"]);
     const payload = JSON.parse(request?.payload ?? "{}") as {

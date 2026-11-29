@@ -45,6 +45,14 @@ it("validates strict configuration without exposing secret values", () => {
     ),
   ).toBe("/tmp/custom-codex-home");
 });
+it("defaults the harness to codex and rejects an unknown harness", () => {
+  // protects=an existing config without a harness key still selects Codex and an unknown harness id is refused; fails_when=the default is dropped or any string is accepted; no_claim=a second harness exists
+  expect(parseConfig(valid).harness).toBe("codex");
+  expect(parseConfig({ ...valid, harness: "codex" }).harness).toBe("codex");
+  expect(() => parseConfig({ ...valid, harness: "agy" })).toThrow(
+    ConfigurationError,
+  );
+});
 it("reads config and enforces private token files and environment validation", async () => {
   const root = await mkdtemp(join(tmpdir(), "thc-config-"));
   try {

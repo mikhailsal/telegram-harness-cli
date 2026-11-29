@@ -106,14 +106,14 @@ function fixture() {
 }
 async function startCompact(f: ReturnType<typeof fixture>): Promise<void> {
   await f.event("turn-started");
-  await f.event("progress", { data: { kind: "compacting" } });
+  await f.event("progress", { progress: { kind: "compacting" } });
 }
 it("silently completes standalone compact while retaining the classification across restart", async () => {
   const f = fixture();
   try {
     await startCompact(f);
     await f.restart();
-    await f.event("turn-completed", { data: { status: "completed" } });
+    await f.event("turn-completed", { outcome: "completed" });
     expect(f.delivered).toEqual([]);
     expect(f.store.listTurns(["completed"])).toHaveLength(1);
     expect(f.store.listOutbox(["pending", "sent", "failed"])).toEqual([]);
@@ -125,7 +125,7 @@ it("reports failed standalone compaction", async () => {
   const f = fixture();
   try {
     await startCompact(f);
-    await f.event("turn-completed", { data: { status: "failed" } });
+    await f.event("turn-completed", { outcome: "failed" });
     expect(f.delivered).toEqual([expect.stringContaining("compaction failed")]);
   } finally {
     await f.close();
@@ -135,10 +135,10 @@ it("keeps a real terminal task answer even if the turn compacts", async () => {
   const f = fixture();
   try {
     await f.event("turn-started");
-    await f.event("progress", { data: { kind: "compacting" } });
+    await f.event("progress", { progress: { kind: "compacting" } });
     await f.event("input", { text: "real terminal task" });
     await f.event("output", { text: "terminal answer" });
-    await f.event("turn-completed", { data: { status: "completed" } });
+    await f.event("turn-completed", { outcome: "completed" });
     expect(f.delivered.join(" ")).toContain("terminal answer");
   } finally {
     await f.close();
@@ -149,7 +149,7 @@ it("keeps output from a terminal turn even if no input event was observed", asyn
   try {
     await startCompact(f);
     await f.event("output", { text: "visible terminal output" });
-    await f.event("turn-completed", { data: { status: "completed" } });
+    await f.event("turn-completed", { outcome: "completed" });
     expect(f.delivered.join(" ")).toContain("visible terminal output");
   } finally {
     await f.close();
@@ -168,8 +168,8 @@ it("fails open when the beginning of a terminal turn was not observed", async ()
       sessionId: "s",
       externalTurnId: "external",
     });
-    await f.event("progress", { data: { kind: "compacting" } });
-    await f.event("turn-completed", { data: { status: "completed" } });
+    await f.event("progress", { progress: { kind: "compacting" } });
+    await f.event("turn-completed", { outcome: "completed" });
     expect(f.delivered).toHaveLength(1);
   } finally {
     await f.close();
@@ -188,9 +188,9 @@ it("keeps a Telegram task answer when it auto-compacts", async () => {
       sessionId: "s",
       externalTurnId: "external",
     });
-    await f.event("progress", { data: { kind: "compacting" } });
+    await f.event("progress", { progress: { kind: "compacting" } });
     await f.event("output", { text: "telegram answer" });
-    await f.event("turn-completed", { data: { status: "completed" } });
+    await f.event("turn-completed", { outcome: "completed" });
     expect(f.delivered).toEqual(["telegram answer"]);
   } finally {
     await f.close();

@@ -5,6 +5,7 @@ import { cp, mkdir, mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
+import { codexModes, type CodexMode } from "../src/harnesses/ids.ts";
 
 const MAX_AGE = 24 * 60 * 60 * 1000;
 export interface BuildResult {
@@ -27,7 +28,7 @@ export interface LiveRecord extends Omit<RecordContext, "now"> {
   schema: number;
   date: string;
   codex: string;
-  adapters: Partial<Record<"protocol" | "tmux", string>>;
+  adapters: Partial<Record<CodexMode, string>>;
   result: string;
   dirty: boolean;
   /** The pinned model ("default" for Codex's own) and reasoning effort. */
@@ -219,8 +220,7 @@ export function validateRecord(value: unknown, expected: RecordContext): void {
 function validateAdapters(record: Partial<LiveRecord>): void {
   if (
     record.result !== "passed" ||
-    record.adapters?.protocol !== "passed" ||
-    record.adapters.tmux !== "passed"
+    !codexModes.every((mode) => record.adapters?.[mode] === "passed")
   )
     throw new Error("Both live adapters must pass");
 }

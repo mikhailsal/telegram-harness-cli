@@ -220,7 +220,7 @@ export class AdapterEvents {
       throw new Error("Cannot route approval without an authorized chat");
     const language =
       this.ctx.store.getCursor("language") === "ru" ? "ru" : "en";
-    if (event.kind === "question-requested" && hasSecretQuestion(event.data)) {
+    if (event.kind === "question-requested" && hasSecretQuestion(event)) {
       await this.rejectSecret(event, turn, language);
       return;
     }
@@ -346,20 +346,6 @@ export class AdapterEvents {
     }
   }
 }
-function hasSecretQuestion(data: unknown): boolean {
-  if (
-    !data ||
-    typeof data !== "object" ||
-    !("questions" in data) ||
-    !Array.isArray(data.questions)
-  )
-    return false;
-  return data.questions.some((question: unknown) =>
-    Boolean(
-      question &&
-      typeof question === "object" &&
-      "isSecret" in question &&
-      question.isSecret === true,
-    ),
-  );
+function hasSecretQuestion(event: AdapterEvent): boolean {
+  return event.questions?.some((question) => question.isSecret) ?? false;
 }

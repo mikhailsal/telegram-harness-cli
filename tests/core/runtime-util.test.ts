@@ -12,7 +12,10 @@ it("never submits or approves while the adapter is disconnected", async () => {
     adapter.submit({ correlationId: "x", text: "task" }),
   ).rejects.toThrow(/disconnected/);
   await expect(
-    adapter.approve({ requestId: "r", decision: "accept" }),
+    adapter.approve({
+      requestId: "r",
+      decision: { kind: "approval", approved: true },
+    }),
   ).rejects.toThrow(/disconnected/);
   await expect(adapter.reconcile()).rejects.toThrow(/disconnected/);
   await expect(adapter.interrupt("t")).rejects.toThrow(/disconnected/);

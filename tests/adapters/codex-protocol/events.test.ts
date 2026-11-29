@@ -83,14 +83,14 @@ it("maps started command and reasoning items to ephemeral progress", () => {
     }),
   ).toMatchObject({
     kind: "progress",
-    data: { kind: "command", detail: "npm test" },
+    progress: { kind: "command", detail: "npm test" },
   });
   expect(itemProgress("s", "t", { id: "2", type: "reasoning" })).toMatchObject({
     kind: "progress",
-    data: { kind: "thinking" },
+    progress: { kind: "thinking" },
   });
   expect(itemProgress("s", "t", { id: "3", type: "fileChange" })).toMatchObject(
-    { data: { kind: "file-change" } },
+    { progress: { kind: "file-change" } },
   );
 });
 
@@ -103,27 +103,27 @@ it("summarizes reasoning deltas and recognizes file reads", () => {
     });
   expect(
     reasoning.update("s", notificationFor("1", "**Checking")),
-  ).toMatchObject({ data: { detail: "Checking" } });
+  ).toMatchObject({ progress: { detail: "Checking" } });
   expect(
     reasoning.update("s", notificationFor("1", " tests**\nLong text")),
-  ).toMatchObject({ data: { detail: "Checking tests" } });
+  ).toMatchObject({ progress: { detail: "Checking tests" } });
   expect(
     reasoning.update("s", notificationFor("2", "Next item")),
-  ).toMatchObject({ data: { detail: "Next item" } });
+  ).toMatchObject({ progress: { detail: "Next item" } });
   expect(
     itemProgress("s", "t", {
       id: "3",
       type: "commandExecution",
       commandActions: [{ type: "read", path: "src/a.ts" }],
     }),
-  ).toMatchObject({ data: { kind: "read", detail: "src/a.ts" } });
+  ).toMatchObject({ progress: { kind: "read", detail: "src/a.ts" } });
   expect(
     itemProgress("s", "t", {
       id: "4",
       type: "commandExecution",
       commandActions: [{ type: "read", name: "a.ts" }],
     }),
-  ).toMatchObject({ data: { detail: "a.ts" } });
+  ).toMatchObject({ progress: { detail: "a.ts" } });
   expect(
     reasoning.update(
       "s",
@@ -153,11 +153,13 @@ it("starts a new reasoning title for each summary part", () => {
       }),
     );
   expect(part(0, "**Reading the config**")).toMatchObject({
-    data: { detail: "Reading the config" },
+    progress: { detail: "Reading the config" },
   });
-  expect(part(1, "**Checking")).toMatchObject({ data: { detail: "Checking" } });
+  expect(part(1, "**Checking")).toMatchObject({
+    progress: { detail: "Checking" },
+  });
   expect(part(1, " the tests**")).toMatchObject({
-    data: { detail: "Checking the tests" },
+    progress: { detail: "Checking the tests" },
   });
 });
 
@@ -183,7 +185,7 @@ describe("turn chains", () => {
         turnId: "recovery",
         kind: "turn-started",
         cursor: "recovery/start",
-        data: { rootTurnId: "original" },
+        rootTurnId: "original",
       },
     ]);
   });
@@ -227,8 +229,7 @@ describe("async questions", () => {
       kind: "output",
       cursor: "turn/item/call_1",
       text: "Cats or dogs?\n- cats\n- dogs",
-      data: {
-        delivery: "async",
+      asyncQuestion: {
         itemId: "call_1",
         questions: [{ title: "Cats or dogs?", options: ["cats", "dogs"] }],
       },
@@ -240,8 +241,8 @@ describe("async questions", () => {
         id: "call_2",
         text: "Still working",
         delivery: "async",
-      })?.data,
-    ).toEqual({ delivery: "async", itemId: "call_2", questions: null });
+      })?.asyncQuestion,
+    ).toEqual({ itemId: "call_2", questions: null });
     // protects=ordinary answers keep a data-free output event; fails_when=a null delivery is reported as async; no_claim=none beyond protects
     expect(
       itemEvent("thread", "turn", {

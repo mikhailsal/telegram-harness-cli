@@ -13,7 +13,6 @@ const maxOptions = 10;
 // longer options in full, and a button label stops at `maxLabel`.
 const shortOption = 40;
 const maxLabel = 64;
-const asyncSchema = z.object({ delivery: z.literal("async") }).loose();
 const itemSchema = z
   .object({
     itemId: z.string().min(1),
@@ -51,7 +50,7 @@ export function buttonLabel(text: string): string {
     : chars.join("");
 }
 export function isAsyncOutput(event: AdapterEvent): boolean {
-  return event.kind === "output" && asyncSchema.safeParse(event.data).success;
+  return event.kind === "output" && event.asyncQuestion !== undefined;
 }
 function buttons(
   id: string,
@@ -142,7 +141,7 @@ export function queueAsyncOutput(
     silent: false as const,
     format: messageFormat(ctx, turn, chatId),
   };
-  const item = itemSchema.safeParse(event.data);
+  const item = itemSchema.safeParse(event.asyncQuestion);
   if (!item.success) {
     if (event.text?.trim())
       enqueueMidTurn(ctx, turn, { ...base, marker, text: event.text });

@@ -320,7 +320,7 @@ it("holds queued work until a secret-question interrupt is confirmed", async () 
       turnId: "turn-1",
       requestId: "secret",
       cursor: "q2",
-      data: { questions: [{ id: "q", question: "secret", isSecret: true }] },
+      questions: [{ id: "q", question: "secret", isSecret: true }],
     });
     expect(store.listTurns(["failed"])).toHaveLength(1);
     expect(submit).toHaveBeenCalledTimes(1);

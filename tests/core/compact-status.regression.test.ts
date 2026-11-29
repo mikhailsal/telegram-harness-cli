@@ -9,7 +9,7 @@ async function verifyNoticeCleanup(f: ReturnType<typeof setup>): Promise<void> {
     sessionId: "s",
     turnId: "compact",
     cursor: "replay",
-    data: { status: "completed" },
+    outcome: "completed",
   });
   expect(f.api.messages.size).toBe(1);
   await f.engine.accept([f.command], 2);
@@ -19,7 +19,7 @@ async function verifyNoticeCleanup(f: ReturnType<typeof setup>): Promise<void> {
     sessionId: "s",
     turnId: "compact",
     cursor: "replay-after-cleanup",
-    data: { status: "completed" },
+    outcome: "completed",
   });
   expect(f.api.messages.size).toBe(0);
 }
@@ -40,7 +40,7 @@ it("confirms completed compaction once and removes the notice on the next reques
       sessionId: "s",
       turnId: "compact",
       cursor: "compact-progress",
-      data: { kind: "compacting" },
+      progress: { kind: "compacting" },
     });
     await vi.advanceTimersByTimeAsync(1);
     expect(draft.mock.lastCall?.[2]).toContain("Compacting context");
@@ -51,7 +51,7 @@ it("confirms completed compaction once and removes the notice on the next reques
       sessionId: "s",
       turnId: "compact",
       cursor: "complete",
-      data: { status: "completed" },
+      outcome: "completed",
     });
     expect(f.api.visible).toBe(false);
     expect(f.api.messages.size).toBe(1);
@@ -75,7 +75,7 @@ it("keeps a normal answer when the Telegram turn compacts its own context", asyn
       turnId: "turn",
       correlationId: f.id,
       cursor: "auto-compact",
-      data: { kind: "compacting" },
+      progress: { kind: "compacting" },
     });
     await vi.advanceTimersByTimeAsync(1);
     await f.engine.event({
@@ -85,7 +85,7 @@ it("keeps a normal answer when the Telegram turn compacts its own context", asyn
       correlationId: f.id,
       cursor: "complete",
       text: "answer",
-      data: { status: "completed" },
+      outcome: "completed",
     });
     expect(f.store.listOutbox(["sent"])).toHaveLength(1);
     expect(f.api.messages.size).toBe(1);
@@ -96,7 +96,7 @@ it("keeps a normal answer when the Telegram turn compacts its own context", asyn
   }
 });
 
-it.each(["failed", "interrupted"])(
+it.each(["failed", "interrupted"] as const)(
   "does not confirm %s compaction",
   async (status) => {
     const f = setup();
@@ -113,7 +113,7 @@ it.each(["failed", "interrupted"])(
         sessionId: "s",
         turnId: "compact",
         cursor: "progress",
-        data: { kind: "compacting" },
+        progress: { kind: "compacting" },
       });
       expect(f.api.messages.size).toBe(0);
       await f.engine.event({
@@ -121,7 +121,7 @@ it.each(["failed", "interrupted"])(
         sessionId: "s",
         turnId: "compact",
         cursor: "done",
-        data: { status },
+        outcome: status,
       });
       expect([...f.api.messages.values()]).not.toContainEqual(
         expect.objectContaining({ text: "Context compacted." }),
@@ -148,7 +148,7 @@ it("repairs a completed compaction after a crash before notification", async () 
       sessionId: "s",
       turnId: "compact",
       cursor: "progress",
-      data: { kind: "compacting" },
+      progress: { kind: "compacting" },
     });
     const turn = f.store
       .listTurns(["active"])
@@ -161,7 +161,7 @@ it("repairs a completed compaction after a crash before notification", async () 
       sessionId: "s",
       turnId: "compact",
       cursor: "done",
-      data: { status: "completed" },
+      outcome: "completed",
     });
     expect([...f.api.messages.values()][0]).toMatchObject({
       text: "Context compacted.",

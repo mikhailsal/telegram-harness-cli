@@ -4,17 +4,12 @@ import {
   type ServerResponse,
 } from "node:http";
 import { once } from "node:events";
+import type { AdapterEvent } from "../../src/adapters/contract.js";
 
-interface FakeEvent {
+type FakeEvent = Omit<AdapterEvent, "kind" | "turnId"> & {
   kind: string;
-  sessionId: string;
-  cursor: string;
   turnId: string;
-  correlationId?: string;
-  requestId?: string;
-  text?: string;
-  data?: unknown;
-}
+};
 export class FakeServices {
   readonly updates: object[] = [];
   readonly submissions: { correlationId: string; text: string }[] = [];

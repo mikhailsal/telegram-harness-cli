@@ -40,6 +40,26 @@ export interface AdapterSession {
   id: string;
   cursor?: string;
 }
+export type ProgressKind =
+  "thinking" | "command" | "read" | "file-change" | "compacting";
+export interface AdapterProgress {
+  kind: ProgressKind;
+  detail?: string;
+}
+export type TurnOutcome = "completed" | "failed" | "interrupted";
+/** A blocking question the harness waits on; answered through approve(). */
+export interface AdapterQuestion {
+  id: string;
+  question: string;
+  isSecret: boolean;
+  options?: { label: string; description: string }[] | null | undefined;
+}
+/** A question the agent sends alongside its output and does not wait on.
+ * The core validates `questions` before it offers buttons. */
+export interface AsyncQuestion {
+  itemId: string | null;
+  questions: unknown;
+}
 export interface AdapterEvent {
   kind:
     | "input"
@@ -58,16 +78,32 @@ export interface AdapterEvent {
   correlationId?: string;
   text?: string;
   requestId?: string;
-  data?: unknown;
+  /** progress: what the agent is doing now. */
+  progress?: AdapterProgress;
+  /** turn-completed: how the turn ended; absent means completed. */
+  outcome?: TurnOutcome;
+  /** turn-started: the earlier turn this one continues. */
+  rootTurnId?: string;
+  /** turn-error: modelNotFound when the harness rejected the turn's model. */
+  errorCode?: "modelNotFound" | "other";
+  /** question-requested: the questions, in order. */
+  questions?: AdapterQuestion[];
+  /** approval-requested: the command or reason shown on the card. */
+  approvalDetail?: string;
+  /** output: set when this output is a question sent alongside the work. */
+  asyncQuestion?: AsyncQuestion;
 }
 export interface AdapterAttachment {
   command: string;
   args: string[];
   env?: Record<string, string>;
 }
+export type ApprovalAnswer =
+  | { kind: "approval"; approved: boolean }
+  | { kind: "answers"; answers: Record<string, { answers: string[] }> };
 export interface ApprovalDecision {
   requestId: string;
-  decision: unknown;
+  decision: ApprovalAnswer;
 }
 export interface HarnessAdapter {
   readonly capabilities: ReadonlySet<AdapterCapability>;

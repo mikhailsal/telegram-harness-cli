@@ -7,8 +7,7 @@ import type { RuntimeContext } from "./context.js";
 // task: it continues the Telegram turn that its rootTurnId names, so its answer
 // belongs under that user's message.
 export function rootTurnId(event: AdapterEvent): string | undefined {
-  const data = event.data as { rootTurnId?: unknown } | undefined;
-  return typeof data?.rootTurnId === "string" ? data.rootTurnId : undefined;
+  return event.rootTurnId;
 }
 export function continuedTurnId(store: Store, turn: Turn): string | undefined {
   return store.getCursor(`continues/${turn.id}`);

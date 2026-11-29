@@ -178,7 +178,7 @@ function makeContext(
     log,
     persistAdapter: () => {
       const session = store.getSession(ctx.sessionId);
-      persistAdapter(ctx.adapter, store, session?.externalId);
+      persistAdapter(ctx.adapter, ctx.config, store, session?.externalId);
     },
     rotateSession: () =>
       Promise.reject(new Error("Runtime supervisor is not initialized")),

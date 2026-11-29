@@ -33,8 +33,7 @@ export function itemEvent(
     // A request_user_input_async question, sent to the owner mid-turn. The
     // item ID is the tool call that the owner's answer names.
     if (item.delivery === "async")
-      result.data = {
-        delivery: "async",
+      result.asyncQuestion = {
         itemId: item.id,
         questions: item.questions ?? null,
       };
@@ -42,12 +41,20 @@ export function itemEvent(
   }
   return undefined;
 }
+// Codex reports "completed", "failed", "interrupted" or "aborted"; an
+// unknown status counts as completed, as before.
+export function turnOutcome(status: unknown): Pick<AdapterEvent, "outcome"> {
+  if (status === "aborted" || status === "interrupted")
+    return { outcome: "interrupted" };
+  if (status === "failed") return { outcome: "failed" };
+  return { outcome: "completed" };
+}
 export function historyEvents(sessionId: string, turn: Turn): AdapterEvent[] {
   const started = event(sessionId, turn.id, "turn-started", "start");
   // A turn Codex starts on behalf of an earlier one (for example after its
   // daemon restarted) names the first turn of that chain.
   if (turn.rootTurnId && turn.rootTurnId !== turn.id)
-    started.data = { rootTurnId: turn.rootTurnId };
+    started.rootTurnId = turn.rootTurnId;
   const events = [started];
   for (const item of turn.items) {
     const normalized = itemEvent(sessionId, turn.id, item);
@@ -60,7 +67,7 @@ export function historyEvents(sessionId: string, turn: Turn): AdapterEvent[] {
   if (turn.status !== "inProgress")
     events.push({
       ...event(sessionId, turn.id, "turn-completed", "complete"),
-      data: { status: turn.status },
+      ...turnOutcome(turn.status),
     });
   return events;
 }

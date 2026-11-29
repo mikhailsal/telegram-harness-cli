@@ -70,7 +70,7 @@ async function setup() {
     turnId: "remote",
     cursor: "request",
     requestId: "1",
-    data: { command: "safe" },
+    approvalDetail: "safe",
   };
   return { root, store, now, manager, event, send };
 }

@@ -1,5 +1,8 @@
 import { expect, it, vi } from "vitest";
-import type { AdapterEvent } from "../../src/adapters/contract.js";
+import type {
+  AdapterEvent,
+  AsyncQuestion,
+} from "../../src/adapters/contract.js";
 import type { ChannelEvent, InlineButton } from "../../src/channels/index.js";
 import { message, setup } from "./continuation-fixture.js";
 
@@ -7,16 +10,14 @@ const questions = [
   { title: "Cats or dogs?", options: ["cats", "dogs"] },
   { title: "Which name?", options: null },
 ];
-function asked(
-  data: unknown = { delivery: "async", itemId: "call_1", questions },
-) {
+function asked(asyncQuestion: AsyncQuestion = { itemId: "call_1", questions }) {
   return {
     kind: "output",
     sessionId: "thread",
     turnId: "turn-1",
     cursor: "turn-1/item/call_1",
     text: "Cats or dogs?\n- cats\n- dogs\n\nWhich name?",
-    data,
+    asyncQuestion,
   } satisfies AdapterEvent;
 }
 function tap(updateId: number, data: string, messageId = 100): ChannelEvent {
@@ -216,7 +217,6 @@ it("keeps questions it cannot offer as buttons readable as text", async () => {
     );
     await engine.event({
       ...asked({
-        delivery: "async",
         itemId: "call_1",
         questions: [
           { title: "Pick one", options: many },
@@ -226,7 +226,7 @@ it("keeps questions it cannot offer as buttons readable as text", async () => {
       }),
     });
     await engine.event({
-      ...asked({ delivery: "async", questions: "oops" }),
+      ...asked({ itemId: null, questions: "oops" }),
       cursor: "turn-1/item/call_2",
       text: "Free text",
     });
@@ -260,7 +260,6 @@ it("lists long options in the message and answers with the full option", async (
     await engine.accept([message(7, "ask me")], 8);
     await engine.event(
       asked({
-        delivery: "async",
         itemId: "call_1",
         questions: [{ title: "Which prices?", options: [long, "Official"] }],
       }),

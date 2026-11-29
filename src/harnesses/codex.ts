@@ -1,0 +1,122 @@
+import { ProtocolAdapter } from "../adapters/codex-protocol/index.js";
+import { RpcError } from "../adapters/codex-protocol/transport.js";
+import { CodexTmuxAdapter } from "../adapters/codex-tmux/index.js";
+import type { HarnessAdapter } from "../adapters/contract.js";
+import { sandboxPolicy } from "../core/codex.js";
+import type { Config } from "../core/config.js";
+import type { Store } from "../store/index.js";
+import {
+  parseDescriptor,
+  protocolAdapter,
+  tmuxAdapter,
+} from "./codex-adapters.js";
+import type { HarnessContext, HarnessDefinition } from "./contract.js";
+
+const sessionKinds = new Set(["codex-protocol", "codex-tmux"]);
+
+function daemonUnavailable(error: unknown): boolean {
+  return (
+    error instanceof Error &&
+    /socket|connect|offline|daemon|websocket|ECONNREFUSED|ENOENT/i.test(
+      error.message,
+    )
+  );
+}
+function snapshot(adapter: HarnessAdapter, sessionId: string): string {
+  return JSON.stringify(
+    adapter instanceof CodexTmuxAdapter
+      ? { kind: "tmux", descriptor: adapter.snapshot() }
+      : { kind: "protocol", sessionId },
+  );
+}
+async function open(context: HarnessContext): Promise<HarnessAdapter> {
+  const stored = context.store.getCursor("adapter-descriptor");
+  const saved = stored ? parseDescriptor(stored) : undefined;
+  const mode = context.config.codex.adapter;
+  if (saved && saved.kind !== mode)
+    throw new Error(
+      "Configured adapter differs from the saved session; finish the session before switching",
+    );
+  if (mode === "tmux") return tmuxAdapter(context, saved);
+  return protocolAdapter(
+    context,
+    saved?.kind === "protocol" ? saved.sessionId : undefined,
+  );
+}
+function persist(adapter: HarnessAdapter, store: Store, sessionId?: string) {
+  if (adapter instanceof CodexTmuxAdapter) {
+    store.setCursor("adapter-descriptor", snapshot(adapter, ""));
+    return;
+  }
+  if (sessionId)
+    store.setCursor("adapter-descriptor", snapshot(adapter, sessionId));
+  else if (!store.getCursor("adapter-descriptor"))
+    throw new Error("Protocol session id is required before persistence");
+}
+async function probeSearch(context: HarnessContext) {
+  const adapter = await open(context);
+  try {
+    await adapter.reconcile(context.store.getCursor("adapter-cursor"));
+    if (!(adapter instanceof ProtocolAdapter))
+      throw new Error(
+        "This adapter cannot execute a search probe inside the agent context",
+      );
+    const env = Object.fromEntries(
+      Object.entries(process.env).filter(
+        (entry): entry is [string, string] => entry[1] !== undefined,
+      ),
+    );
+    return await adapter.commandExec(
+      [
+        "bash",
+        "-lc",
+        "command -v thc >/dev/null && thc search __thc_doctor_probe__ --limit 1",
+      ],
+      {
+        cwd: context.directory,
+        env,
+        sandboxPolicy: sandboxPolicy(context.config.sandbox, context.directory),
+      },
+    );
+  } finally {
+    await adapter.close();
+  }
+}
+
+export const codexHarness: HarnessDefinition = {
+  id: "codex",
+  displayName: "Codex",
+  sessionKind: (config: Config) => `codex-${config.codex.adapter}`,
+  ownsSession: (kind) => sessionKinds.has(kind),
+  open,
+  fresh: async (context) =>
+    context.config.codex.adapter === "protocol"
+      ? protocolAdapter(context)
+      : tmuxAdapter(context),
+  describe: snapshot,
+  persist,
+  externalId: (descriptor) => {
+    const saved = parseDescriptor(descriptor);
+    return saved.kind === "protocol"
+      ? saved.sessionId
+      : saved.descriptor.localId;
+  },
+  // A protocol thread whose rollout Codex deleted cannot be resumed.
+  sessionLost: (error, externalId, config) =>
+    error instanceof RpcError &&
+    error.code === -32600 &&
+    config.codex.adapter === "protocol" &&
+    error.message === `no rollout found for thread id ${externalId}`,
+  mayStartService: (error, config) =>
+    config.codex.adapter === "protocol" &&
+    config.codex.daemon_autostart &&
+    daemonUnavailable(error),
+  serviceDown: (error, config) =>
+    config.codex.adapter === "protocol" &&
+    !config.codex.daemon_autostart &&
+    daemonUnavailable(error),
+  terminate: async (adapter) => {
+    if (adapter instanceof CodexTmuxAdapter) await adapter.terminateSession();
+  },
+  probeSearch,
+};

@@ -13,7 +13,7 @@ async function complete(
   project.server.event("turn-completed", turnId, {
     correlationId,
     text,
-    data: { status: "completed" },
+    outcome: "completed",
   });
   await waitUntil(() =>
     JSON.stringify(project.server.delivered).includes(text),

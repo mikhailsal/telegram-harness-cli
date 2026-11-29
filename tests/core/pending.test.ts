@@ -31,7 +31,7 @@ const event: AdapterEvent = {
   cursor: "approval/7",
   turnId: "external-turn",
   requestId: "7",
-  data: { command: "echo safe" },
+  approvalDetail: "echo safe",
 };
 async function setup(timeout: number | null = null) {
   const root = await mkdtemp(join(tmpdir(), "thc-pending-"));
@@ -113,7 +113,7 @@ it("persists approval and checks user, chat, message and turn before CAS", async
     await f.manager.decision(callback(row.id));
     expect(f.approve).toHaveBeenCalledExactlyOnceWith({
       requestId: "7",
-      decision: "accept",
+      decision: { kind: "approval", approved: true },
     });
     expect(f.store.getRequest(row.id)?.status).toBe("answered");
     f.context.config.timezone = "UTC";
@@ -194,16 +194,15 @@ function questionFixture(base: AdapterEvent): AdapterEvent {
     ...base,
     kind: "question-requested",
     requestId: "9",
-    data: {
-      questions: [
-        {
-          id: "first",
-          question: "Choose",
-          options: [{ label: "Blue", description: "Color" }],
-        },
-        { id: "second", question: "Explain", options: null },
-      ],
-    },
+    questions: [
+      {
+        id: "first",
+        question: "Choose",
+        isSecret: false,
+        options: [{ label: "Blue", description: "Color" }],
+      },
+      { id: "second", question: "Explain", isSecret: false, options: null },
+    ],
   };
 }
 it("collects several question answers and sends the structured response once", async () => {
@@ -233,6 +232,7 @@ it("collects several question answers and sends the structured response once", a
     expect(f.approve).toHaveBeenCalledExactlyOnceWith({
       requestId: "9",
       decision: {
+        kind: "answers",
         answers: {
           first: { answers: ["Blue"] },
           second: { answers: ["because"] },
@@ -253,16 +253,14 @@ it("refuses secret questions rather than leaking responses into chat history", a
         {
           ...f.event,
           kind: "question-requested",
-          data: {
-            questions: [
-              {
-                id: "secret",
-                question: "password",
-                isSecret: true,
-                options: null,
-              },
-            ],
-          },
+          questions: [
+            {
+              id: "secret",
+              question: "password",
+              isSecret: true,
+              options: null,
+            },
+          ],
         },
         "turn",
         "chat",
@@ -286,7 +284,7 @@ it("declines an expired approval only when timeout is configured", async () => {
     await f.manager.tick();
     expect(f.approve).toHaveBeenCalledExactlyOnceWith({
       requestId: "7",
-      decision: "decline",
+      decision: { kind: "approval", approved: false },
     });
     expect(f.store.getRequest(row.id)?.status).toBe("expired");
   } finally {
@@ -348,12 +346,10 @@ it("does not apply a committed partial text answer twice after a crash", async (
       ...f.event,
       kind: "question-requested",
       requestId: "two",
-      data: {
-        questions: [
-          { id: "first", question: "First", options: null },
-          { id: "second", question: "Second", options: null },
-        ],
-      },
+      questions: [
+        { id: "first", question: "First", isSecret: false, options: null },
+        { id: "second", question: "Second", isSecret: false, options: null },
+      ],
     };
     await f.manager.request(event, "turn", "chat", "user", "en");
     const row = f.store.listRequests(["pending"])[0];

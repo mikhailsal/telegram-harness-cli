@@ -58,7 +58,7 @@ function upgrade(directory: string) {
   );
 }
 it("a separate process upgrades each supported database and preserves visible history with a consistent backup", () => {
-  for (const version of [1, 2]) {
+  for (const version of [1, 2, 3]) {
     const fixture = legacy(version);
     const result = upgrade(fixture.directory);
     expect(result.status, result.stderr).toBe(0);

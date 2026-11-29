@@ -26,7 +26,7 @@ it("closes a native preview on typed stop without persisting an answer or acknow
       turnId: "turn",
       cursor: "cancelled",
       text: "racing answer",
-      data: { status: "aborted" },
+      outcome: "interrupted",
     });
     expect(f.store.getTurn(f.id)?.status).toBe("cancelled");
     expect(f.store.getTurn(f.id)?.result).toBe("");

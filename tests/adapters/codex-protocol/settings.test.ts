@@ -242,11 +242,11 @@ it("maps a final turn error to one non-fatal turn-error event", async () => {
         cursor: "turn-error/turn-9",
         turnId: "turn-9",
         text: "model missing",
-        data: { code: "modelNotFound" },
+        errorCode: "modelNotFound",
       },
       expect.objectContaining({
         cursor: "turn-error/turn-10",
-        data: { code: "other" },
+        errorCode: "other",
       }),
     ]);
   } finally {
