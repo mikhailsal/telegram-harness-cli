@@ -8,6 +8,8 @@
   multiline paste, and the decision to disable automatic retyping.
 - [Codex originator live smoke](spikes/codex-live-smoke.md): a minimal
   real-provider check of the tmux originator override.
+- [agy M0 spike](spikes/agy-m0.md): Antigravity CLI over ACP and in the
+  TUI, the sandbox mismatch, and the store decisions for the agy harness.
 
 ## Decisions
 
