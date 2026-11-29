@@ -69,6 +69,7 @@
 - [CLI guide](cli.md)
 - [Testing guide](testing.md)
 - [Release checklist](release-checklist.md)
+- [Completed TODOs](todos-completed.md)
 - [Releasing and versioning](releasing.md)
 
 - [Telegram history skill](../skills/telegram-history/SKILL.md)
