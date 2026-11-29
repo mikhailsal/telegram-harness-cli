@@ -17,8 +17,8 @@ const questionRequest = z
   .loose();
 const rawQuestions = z.object({ questions: z.array(z.unknown()) }).loose();
 const secretQuestion = z.object({ isSecret: z.literal(true) }).loose();
-// Stands for a secret question in a malformed request. The bridge refuses
-// secret questions before it shows anything, so this text never reaches chat.
+// Stands for the questions of a request that asks for a secret. The bridge
+// refuses such a request before it shows anything, so this never reaches chat.
 const refusedSecret = { id: "", question: "", isSecret: true };
 const approvalRequest = z
   .object({
@@ -29,16 +29,17 @@ const approvalRequest = z
   .loose();
 
 // The fields of a Codex approval or requestUserInput request that the bridge
-// shows. Malformed questions leave `questions` out, and the bridge refuses
-// the request; one that still asks for a secret is refused as a secret.
+// shows. A request that asks for a secret is refused as a secret whatever
+// its other fields hold, as the core did before it read typed fields.
+// Malformed questions leave `questions` out, and the bridge refuses them.
 export function requestFields(
   params: unknown,
   question: boolean,
 ): Pick<AdapterEvent, "questions" | "approvalDetail"> {
   if (question) {
-    const parsed = questionRequest.safeParse(params);
-    if (parsed.success) return { questions: parsed.data.questions };
-    return asksSecret(params) ? { questions: [refusedSecret] } : {};
+    if (asksSecret(params)) return { questions: [refusedSecret] };
+    const parsed = parseQuietly(questionRequest, params);
+    return parsed ? { questions: parsed.questions } : {};
   }
   const parsed = approvalRequest.safeParse(params);
   if (!parsed.success) return {};
@@ -47,11 +48,21 @@ export function requestFields(
   return detail === undefined ? {} : { approvalDetail: detail };
 }
 
+// Zod can throw a RangeError on a huge malformed request; such a request is
+// malformed like any other, not a reason to stop the message handler.
+function parseQuietly<T>(schema: z.ZodType<T>, params: unknown): T | undefined {
+  try {
+    const parsed = schema.safeParse(params);
+    return parsed.success ? parsed.data : undefined;
+  } catch {
+    return undefined;
+  }
+}
 function asksSecret(params: unknown): boolean {
-  const raw = rawQuestions.safeParse(params);
+  const raw = parseQuietly(rawQuestions, params);
   return (
-    raw.success &&
-    raw.data.questions.some((item) => secretQuestion.safeParse(item).success)
+    raw?.questions.some((item) => secretQuestion.safeParse(item).success) ??
+    false
   );
 }
 

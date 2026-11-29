@@ -24,6 +24,7 @@ it("reads the card text and the questions of a Codex request", () => {
   // protects=a malformed request that asks for a secret still counts as secret, as it did before the typed fields; fails_when=a malformed sibling hides the secret and the turn is not refused; no_claim=the refusal itself (tests of the secret path in core)
   const secret = { id: "a", question: "Password?", isSecret: true };
   for (const questions of [
+    [secret],
     [secret, { id: "", question: "x" }],
     [{ isSecret: true }],
   ])
@@ -32,6 +33,14 @@ it("reads the card text and the questions of a Codex request", () => {
     });
   expect(
     requestFields({ questions: [{ id: "", isSecret: false }] }, true),
+  ).toEqual({});
+  // protects=a huge malformed request neither throws out of the message handler nor hides a secret; fails_when=validation runs before the secret check or its RangeError escapes; no_claim=the size where zod overflows (100000 options did on Node 24)
+  const options = Array.from({ length: 100000 }, () => ({ label: 1 }));
+  expect(requestFields({ questions: [{ ...secret, options }] }, true)).toEqual({
+    questions: [{ id: "", question: "", isSecret: true }],
+  });
+  expect(
+    requestFields({ questions: [{ id: "b", question: "?", options }] }, true),
   ).toEqual({});
 });
 
