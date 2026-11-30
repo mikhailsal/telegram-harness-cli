@@ -9,7 +9,7 @@ import type {
   HarnessModel,
   HarnessSettings,
 } from "../contract.ts";
-import { EventQueue } from "./queue.ts";
+import { EventQueue } from "../event-queue.ts";
 import { ProtocolTransport, RpcError } from "./transport.ts";
 import { CompactRejectedError, SteerRejectedError } from "../contract.ts";
 import { historyEvents, itemEvent } from "./events.ts";
