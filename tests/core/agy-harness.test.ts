@@ -9,7 +9,7 @@ import {
   writeFile,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { afterEach, expect, it } from "vitest";
 import { parseConfig } from "../../src/core/config.ts";
 import { AcpRpcError } from "../../src/adapters/agy-acp/transport.ts";
@@ -358,6 +358,7 @@ setInterval(() => {}, 1000);
       directory,
       stderrPath,
       env: {
+        PATH: dirname(process.execPath),
         THC_ACP_TEST_BOT_TOKEN: "secret",
         THC_ACP_TEST_PRESERVED: "yes",
       },

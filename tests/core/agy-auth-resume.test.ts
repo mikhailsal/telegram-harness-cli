@@ -1,5 +1,6 @@
 import { expect, it } from "vitest";
 import { startBridge } from "../../src/core/runtime.js";
+import { untilAbort } from "../../src/core/runtime-util.js";
 import {
   channel,
   config,
@@ -10,6 +11,31 @@ import {
   inspect,
   waitFor,
 } from "./runtime-fixture.js";
+
+class StopChannel extends FakeChannel {
+  private readonly stopQueued = Promise.withResolvers<boolean>();
+
+  override async poll(
+    offset: number,
+    signal?: AbortSignal,
+  ): ReturnType<FakeChannel["poll"]> {
+    if (offset === event.updateId + 1 && signal)
+      await untilAbort(this.stopQueued.promise, signal);
+    return super.poll(offset, signal);
+  }
+
+  sendStop(): void {
+    this.updates.push({
+      ...event,
+      kind: "command",
+      command: "stop",
+      arguments: "",
+      updateId: event.updateId + 1,
+      messageId: event.messageId + 1,
+    });
+    this.stopQueued.resolve(true);
+  }
+}
 
 class DelayedAuthFailure extends FakeAdapter {
   private first: string | undefined;
@@ -118,7 +144,7 @@ it("preserves the next queued prompt when auth expires during an active prompt",
 });
 
 it("keeps a stopped turn cancelled when its prompt is rejected before authentication", async () => {
-  const fake = new FakeChannel();
+  const fake = new StopChannel();
   fake.updates = [event];
   const signedOut = new DelayedAuthFailure();
   const run = startAuthRun(fake, signedOut);
@@ -126,14 +152,7 @@ it("keeps a stopped turn cancelled when its prompt is rejected before authentica
     await waitFor(
       () => inspect((store) => store.listTurns(["active"]).length) === 1,
     );
-    fake.updates.push({
-      ...event,
-      kind: "command",
-      command: "stop",
-      arguments: "",
-      updateId: event.updateId + 1,
-      messageId: event.messageId + 1,
-    });
+    fake.sendStop();
     await waitFor(
       () =>
         inspect((store) =>
