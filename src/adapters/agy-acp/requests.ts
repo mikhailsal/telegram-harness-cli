@@ -4,15 +4,29 @@ import type { AdapterQuestion, ApprovalAnswer } from "../contract.ts";
 const permission = z.object({
   sessionId: z.string().min(1),
   toolCall: z.object({
-    kind: z.enum(["edit", "execute", "other"]),
-    name: z.string().min(1),
-    title: z.string().min(1).optional(),
+    kind: z
+      .enum([
+        "read",
+        "edit",
+        "delete",
+        "move",
+        "search",
+        "execute",
+        "think",
+        "fetch",
+        "switch_mode",
+        "other",
+      ])
+      .nullish()
+      .transform((kind) => kind ?? "other"),
+    name: z.string().min(1).nullish(),
+    title: z.string().min(1).nullish(),
     rawInput: z
       .object({
         CommandLine: z.string().min(1).optional(),
         BypassSandbox: z.boolean().optional(),
       })
-      .optional(),
+      .nullish(),
     locations: z
       .array(
         z.object({
@@ -22,7 +36,8 @@ const permission = z.object({
             .regex(/^(?![a-z][a-z\d+.-]*:)/iu),
         }),
       )
-      .default([]),
+      .nullish()
+      .transform((locations) => locations ?? []),
   }),
   options: z.array(z.object({ kind: z.string(), optionId: z.string().min(1) })),
 });
@@ -87,7 +102,10 @@ function parseApproval(value: unknown): AcpApprovalRequest | undefined {
     sessionId,
     tool: toolCall,
     approvalDetail: [
-      toolCall.rawInput?.CommandLine ?? toolCall.title ?? toolCall.name,
+      toolCall.rawInput?.CommandLine ??
+        toolCall.title ??
+        toolCall.name ??
+        toolCall.kind,
       ...toolCall.locations.map(({ path }) => path),
     ].join("\n"),
     allowOptionId,

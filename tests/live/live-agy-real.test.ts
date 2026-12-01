@@ -3,7 +3,12 @@ import { existsSync } from "node:fs";
 import { mkdir, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
+import { AcpPendingRequests } from "../../src/adapters/agy-acp/pending.ts";
+import {
+  parseAcpRequest,
+  requestResult,
+} from "../../src/adapters/agy-acp/requests.ts";
 import { parseConfig, type Config } from "../../src/core/config.ts";
 import { startBridge } from "../../src/core/runtime.ts";
 import { openAgyAdapter } from "../../src/harnesses/agy.ts";
@@ -121,6 +126,40 @@ function deliveredAnswer(root: string, update: number, marker: string) {
   if (answers?.length) return { database, answers };
 }
 
+function recordRejectedWrite(target: string) {
+  const receive = Object.getOwnPropertyDescriptor(
+    AcpPendingRequests.prototype,
+    "receive",
+  )?.value as AcpPendingRequests["receive"] | undefined;
+  if (!receive) throw new Error("Cannot observe ACP permission responses");
+  let rejected = false;
+  const spy = vi.spyOn(AcpPendingRequests.prototype, "receive");
+  spy.mockImplementation(function (this: AcpPendingRequests, ...args) {
+    const [message, , , , , respond] = args;
+    const request = parseAcpRequest(message.method, message.params);
+    if (
+      request?.kind !== "approval" ||
+      !JSON.stringify(message.params).includes(target)
+    )
+      return receive.apply(this, args);
+    const denial = requestResult(request, {
+      kind: "approval",
+      approved: false,
+    });
+    args[5] = async (id, result) => {
+      await respond(id, result);
+      if (JSON.stringify(result) === JSON.stringify(denial)) rejected = true;
+    };
+    return receive.apply(this, args);
+  });
+  return {
+    rejected: () => rejected,
+    restore: () => {
+      spy.mockRestore();
+    },
+  };
+}
+
 async function queuedAfterRestart(
   paths: Paths,
   config: Config,
@@ -171,6 +210,7 @@ async function denyWrite(
   update: number,
   services: FakeServices,
   state: RunnerState,
+  decisionSource?: ReturnType<typeof recordRejectedWrite>,
 ): Promise<void> {
   services.input(update, writePrompt(target));
   const decision = await waitFor(
@@ -183,6 +223,10 @@ async function denyWrite(
     state,
     waitBudget,
   );
+  if (decisionSource) {
+    expect(decision).toBe("finished");
+    expect(decisionSource.rejected()).toBe(true);
+  }
   if (decision !== "finished")
     services.updates.push(
       approvalCallback(
@@ -210,6 +254,7 @@ it.skipIf(!paths)(
       throw new Error("The isolated Antigravity profiles are required");
     const config = await workspace(paths);
     const services = new FakeServices();
+    const outsideDecision = recordRejectedWrite(paths.outside);
     let running: ReturnType<typeof launch> | undefined;
     await services.start();
     try {
@@ -221,7 +266,14 @@ it.skipIf(!paths)(
           running = run;
         },
       );
-      await denyWrite(paths.root, paths.outside, 3, services, restarted.state);
+      await denyWrite(
+        paths.root,
+        paths.outside,
+        3,
+        services,
+        restarted.state,
+        outsideDecision,
+      );
       await restarted.stop();
       running = launch(paths, { ...config, sandbox: "read-only" }, services);
       const target = join(paths.root, "read-only.txt");
@@ -230,6 +282,7 @@ it.skipIf(!paths)(
       try {
         await running?.stop();
       } finally {
+        outsideDecision.restore();
         await services.close();
       }
     }

@@ -119,7 +119,7 @@ it("resumes the ACP session and interrupts old work without resubmitting it", as
       "interrupted",
     );
     expect(fake.deliveries).toEqual([
-      "⚠️ Task interrupted when the bridge restarted",
+      "⚠️ The Antigravity task was interrupted",
       "visible answer",
     ]);
   } finally {

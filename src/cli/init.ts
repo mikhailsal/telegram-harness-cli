@@ -374,6 +374,7 @@ async function completeInit(
       home: deps.home,
       packageRoot: deps.packageRoot,
       exec: deps.exec,
+      requireAntigravity: config.harness === "agy" || prior?.harness === "agy",
     },
     await packageVersion(deps.packageRoot),
     await installedTarget(args, directory, existing),

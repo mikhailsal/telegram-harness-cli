@@ -2,14 +2,18 @@ import {
   mkdtempSync,
   mkdirSync,
   readFileSync,
+  readdirSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, expect, it } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { run, type CliDependencies } from "../../src/cli/main.js";
-import { openStore } from "../../src/store/index.js";
+import { processIdentity } from "../../src/core/agy-attach.js";
+import { offlineAdapter } from "../../src/core/runtime-util.js";
+import { codexHarness } from "../../src/harnesses/codex.js";
+import { openStore, SCHEMA_VERSION } from "../../src/store/index.js";
 
 let directory: string;
 let output: string;
@@ -22,11 +26,17 @@ beforeEach(() => {
   const settings = join(directory, "home", ".gemini", "antigravity-cli");
   mkdirSync(settings, { recursive: true });
   writeFileSync(join(settings, "settings.json"), '{"toolPermission":"strict"}');
-  for (const path of ["dist/cli", "node_modules", "skills/telegram-history"])
+  for (const path of [
+    "dist/cli",
+    "dist/harnesses",
+    "node_modules",
+    "skills/telegram-history",
+  ])
     mkdirSync(join(pkg, path), { recursive: true });
   writeFileSync(join(pkg, "package.json"), JSON.stringify({ version }));
   writeFileSync(join(pkg, "package-lock.json"), "{}");
   writeFileSync(join(pkg, "dist", "cli", "main.js"), "export {};");
+  writeFileSync(join(pkg, "dist", "harnesses", "agy.js"), "export {};");
   writeFileSync(
     join(pkg, "skills", "telegram-history", "SKILL.md"),
     "# History\n",
@@ -51,12 +61,23 @@ afterEach(() => {
   rmSync(directory, { recursive: true, force: true });
 });
 
+function seedCodexInstall(version: string): void {
+  const installed = join(directory, "home", ".local", "share", "thc", version);
+  mkdirSync(join(installed, "dist", "cli"), { recursive: true });
+  writeFileSync(join(installed, "dist", "cli", "main.js"), "export {};");
+  writeFileSync(join(installed, "package.json"), JSON.stringify({ version }));
+  writeFileSync(
+    join(installed, "version.json"),
+    JSON.stringify({ version, schema: SCHEMA_VERSION }),
+  );
+}
+
 it("sets up an Antigravity-only project and probes ACP without Codex", async () => {
   const programs: string[] = [];
   const probes: string[] = [];
   deps.exec = (file) => {
     programs.push(file);
-    return Promise.resolve({ stdout: "1.5.20", stderr: "" });
+    return Promise.resolve({ stdout: "1.5.21", stderr: "" });
   };
   deps.probeAgy = (options) => {
     probes.push(options.executable);
@@ -92,7 +113,7 @@ it("sets up an Antigravity-only project and probes ACP without Codex", async () 
   expect(JSON.parse(output)).toMatchObject({
     token: "ok",
     agy: true,
-    version: { version: "1.5.20", fixture: "1.5.20", matches: true },
+    version: { version: "1.5.21", fixture: "1.5.21", matches: true },
     acp: "ok",
     toolPermission: "strict",
     status: { harness: "agy", network: "open" },
@@ -129,7 +150,7 @@ it("rejects a restricted setup when the default agy settings auto-approve", asyn
   expect(() => readFileSync(join(directory, ".thc", "config.json"))).toThrow();
 });
 
-it("switches an idle project and retains the prior session and queued turn", async () => {
+function seedSwitchState(): string {
   const folder = join(directory, ".thc");
   mkdirSync(folder);
   const configPath = join(folder, "config.json");
@@ -141,6 +162,8 @@ it("switches an idle project and retains the prior session and queued turn", asy
       sandbox: "read-only",
     }),
   );
+  seedCodexInstall("1.2.2");
+  writeFileSync(join(folder, "version"), "1.2.2\n");
   const database = join(folder, "store.db");
   const time = "2026-11-29T00:00:00.000Z";
   const store = openStore(database);
@@ -165,11 +188,26 @@ it("switches an idle project and retains the prior session and queued turn", asy
     createdAt: time,
   });
   store.close();
+  return database;
+}
+
+it("switches an idle project and retains the prior session and queued turn", async () => {
+  const database = seedSwitchState();
+  const folder = join(directory, ".thc");
+  const configPath = join(folder, "config.json");
   deps.probeAgy = () => Promise.resolve();
-  expect(await run(["init", "--harness", "agy", "--no-start"], deps)).toBe(0);
+  expect(
+    await run(["init", "--harness", "agy", "--update", "--no-start"], deps),
+  ).toBe(0);
   expect(JSON.parse(readFileSync(configPath, "utf8"))).toMatchObject({
     harness: "agy",
   });
+  expect(readFileSync(join(folder, "version"), "utf8")).toBe(`${version}\n`);
+  const unitDirectory = join(directory, "home", ".config", "systemd", "user");
+  const [unit] = readdirSync(unitDirectory);
+  expect(readFileSync(join(unitDirectory, unit ?? ""), "utf8")).toContain(
+    join("thc", version, "dist", "cli", "main.js"),
+  );
   const reopened = openStore(database);
   try {
     expect(reopened.getSession("old-session")?.endedAt).not.toBeNull();
@@ -179,3 +217,117 @@ it("switches an idle project and retains the prior session and queued turn", asy
     reopened.close();
   }
 });
+
+it.each([
+  { from: "codex", to: "agy", pinned: "1.2.2", selected: "1.2.2" },
+  { from: "codex", to: "agy", pinned: version, selected: version },
+  { from: "agy", to: "codex", pinned: version, selected: "1.2.2" },
+])(
+  "preserves the $from config and pin when switching to $to with incompatible build $selected",
+  async ({ from, to, pinned, selected }) => {
+    const folder = join(directory, ".thc");
+    mkdirSync(folder);
+    const config = JSON.stringify({
+      harness: from,
+      token: { file: join(directory, "token") },
+      allowlist: [123],
+      sandbox: "read-only",
+    });
+    const configPath = join(folder, "config.json");
+    writeFileSync(configPath, config);
+    seedCodexInstall(selected);
+    writeFileSync(join(folder, "version"), `${pinned}\n`);
+    deps.probeAgy = () => Promise.resolve();
+    const target = selected === pinned ? [] : ["--to", selected];
+    expect(
+      await run(
+        ["init", "--harness", to, ...target, "--no-start", "--json"],
+        deps,
+      ),
+    ).toBe(4);
+    const { error } = JSON.parse(output) as {
+      error: { code: string; fix: string };
+    };
+    expect(error.code).toBe("E_DEPENDENCY");
+    expect(error.fix).toContain("--update");
+    expect(readFileSync(configPath, "utf8")).toBe(config);
+    expect(readFileSync(join(folder, "version"), "utf8")).toBe(`${pinned}\n`);
+  },
+);
+
+function seedTmux(startTime: string): void {
+  const folder = join(directory, ".thc");
+  mkdirSync(folder);
+  writeFileSync(
+    join(folder, "config.json"),
+    JSON.stringify({
+      token: { file: join(directory, "token") },
+      allowlist: [123],
+      sandbox: "read-only",
+      codex: { adapter: "tmux" },
+    }),
+  );
+  const store = openStore(join(folder, "store.db"));
+  const at = "2026-11-29T00:00:00.000Z";
+  try {
+    store.putEntity({ id: "project", directory, botId: "bot", createdAt: at });
+    expect(
+      store.activateSession(
+        {
+          id: "tmux-session",
+          entityId: "project",
+          harness: "codex-tmux",
+          externalId: "tmux-id",
+          startedAt: at,
+          endedAt: null,
+        },
+        JSON.stringify({
+          kind: "tmux",
+          descriptor: {
+            server: "test-server",
+            localId: "tmux-id",
+            cwd: directory,
+            identity: {
+              paneId: "%0",
+              pid: String(process.pid),
+              executable: "codex",
+              startTime,
+            },
+            threadId: "",
+            rolloutPath: "",
+            cursor: 0,
+            startedAt: 0,
+            originator: "test",
+          },
+        }),
+      ),
+    ).toBe(true);
+  } finally {
+    store.close();
+  }
+}
+
+it.each([true, false])(
+  "terminates a verified owned tmux pane on switch only if it still exists: %s",
+  async (stillOwned) => {
+    const identity = await processIdentity(process.pid);
+    if (!identity) throw new Error("Expected test identity");
+    seedTmux(stillOwned ? identity.start : "previous-process");
+    const close = vi.fn(() => Promise.resolve());
+    const adapter = { ...offlineAdapter(), close };
+    const terminate = vi
+      .spyOn(codexHarness, "terminate")
+      .mockResolvedValue(undefined);
+    deps.openAdapter = vi.fn(() => Promise.resolve(adapter));
+    deps.probeAgy = () => Promise.resolve();
+    try {
+      expect(await run(["init", "--harness", "agy", "--no-start"], deps)).toBe(
+        0,
+      );
+      expect(terminate).toHaveBeenCalledTimes(Number(stillOwned));
+      expect(close).toHaveBeenCalledTimes(Number(stillOwned));
+    } finally {
+      terminate.mockRestore();
+    }
+  },
+);

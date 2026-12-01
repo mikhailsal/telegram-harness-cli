@@ -182,6 +182,25 @@ it("fails closed on malformed or non-strict settings for restricted modes", asyn
   ).toMatchObject({ autoApprove: false, args: [] });
 });
 
+it("rejects write targets reached through a dangling link or parent traversal", async () => {
+  const project = await root();
+  const outside = await root();
+  await symlink(join(outside, "missing.txt"), join(project, "dangling"));
+  await symlink(outside, join(project, "outside"));
+  const policy = agySafety(config("workspace-write"), project, {
+    toolPermission: "strict",
+  });
+  const edit = (path: string) =>
+    policy.allowTool({
+      kind: "edit",
+      name: "write_file",
+      locations: [{ path }],
+    });
+  await expect(edit("dangling")).resolves.toBe(false);
+  await expect(edit("outside/../target.txt")).resolves.toBe(false);
+  await expect(edit("new/..notes")).resolves.toBe(true);
+});
+
 async function fakeAgyExecutable(directory: string): Promise<string> {
   const executable = join(directory, "fake-agy.js");
   await writeFile(

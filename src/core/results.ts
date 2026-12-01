@@ -13,10 +13,9 @@ function interruptedText(
   strings: (typeof catalog)[keyof typeof catalog],
   cursor: string,
 ): string {
+  if (ctx.config.harness === "agy") return strings.agyInterrupted;
   if (cursor.startsWith("lost/")) return strings.interruptedRestart;
-  return ctx.config.harness === "agy"
-    ? strings.agyInterrupted
-    : strings.interrupted;
+  return strings.interrupted;
 }
 export function completionText(
   ctx: RuntimeContext,

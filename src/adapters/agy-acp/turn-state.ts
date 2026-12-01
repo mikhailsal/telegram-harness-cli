@@ -13,6 +13,7 @@ export interface AcpActiveTurn extends AcpTurnState {
   chunks: string[];
   cursor: number;
   cancelling: boolean;
+  touched: Set<number>;
 }
 
 export function ensureNewInput(
@@ -31,6 +32,7 @@ export function newAcpTurn(correlationId: string): AcpActiveTurn {
     generation: 0,
     cursor: 0,
     cancelling: false,
+    touched: new Set(),
     steering: undefined,
   };
 }
@@ -73,24 +75,30 @@ export function promptResult(
   return { kind: "finish", outcome };
 }
 
+export interface RejectedAcpSteer {
+  kind: "steer-rejected";
+  correlationId: string;
+  priorOutcome?: TurnOutcome;
+}
+
 export type PromptFailure =
-  | { kind: "ignore" | "failed" }
-  | {
-      kind: "steer-rejected";
-      correlationId: string;
-      priorOutcome?: TurnOutcome;
-    };
+  { kind: "failed"; correlationId: string } | RejectedAcpSteer;
 
 export function promptFailure(
-  turn: AcpTurnState,
+  turn: AcpActiveTurn,
   generation: number,
-): PromptFailure {
+  auth: boolean,
+): PromptFailure | undefined {
   if (
     generation !== turn.generation &&
     turn.steering?.generation !== generation
   )
-    return { kind: "ignore" };
+    return;
   const steering = turn.steering;
+  if (generation === turn.generation && steering && !auth) {
+    steering.priorOutcome = "failed";
+    return;
+  }
   if (steering?.generation === generation) {
     turn.steering = undefined;
     return {
@@ -101,5 +109,5 @@ export function promptFailure(
         : { priorOutcome: steering.priorOutcome }),
     };
   }
-  return { kind: "failed" };
+  return { kind: "failed", correlationId: turn.correlationId };
 }

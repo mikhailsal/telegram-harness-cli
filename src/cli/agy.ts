@@ -9,7 +9,7 @@ import {
 import type { CliDependencies } from "./context.js";
 import { CliError } from "./errors.js";
 
-const testedVersion = "1.5.20";
+const testedVersion = "1.5.21";
 
 export async function programVersion(
   executable: string,

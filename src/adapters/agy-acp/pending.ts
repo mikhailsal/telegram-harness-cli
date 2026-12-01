@@ -91,7 +91,12 @@ export class AcpPendingRequests {
     emit: Emit,
   ): Promise<void> {
     const pending = this.requests.get(decision.requestId);
-    if (!turn || turn.cancelling || !pending)
+    if (
+      !turn ||
+      turn.cancelling ||
+      pending?.generation !== turn.generation ||
+      !decision.requestId.startsWith(`${turn.id}/`)
+    )
       throw new Error("ACP request is no longer pending");
     const result = requestResult(pending.request, decision.decision);
     this.requests.delete(decision.requestId);

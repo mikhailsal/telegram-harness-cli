@@ -6,7 +6,7 @@ export interface AcpAdapterOptions extends Omit<AcpProcessOptions, "args"> {
   args?: readonly string[];
   botTokenEnv?: string;
   allowTool?: (tool: AcpApprovalRequest["tool"]) => Promise<boolean>;
-  mode?: "auto";
+  mode?: "auto" | "default";
 }
 
 export function acpProcessOptions(

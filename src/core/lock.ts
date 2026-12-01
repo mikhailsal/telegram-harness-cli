@@ -9,7 +9,7 @@ import {
   unlink,
   type FileHandle,
 } from "node:fs/promises";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { z } from "zod";
 import { atomicJson, isMissing, readJson } from "./state.ts";
 
@@ -84,9 +84,10 @@ export async function readLockOwner(
   }
 }
 
-async function lock(handle: FileHandle): Promise<void> {
+async function lock(handle: FileHandle, wait = false): Promise<void> {
   await new Promise<void>((accept, reject) => {
-    const child = spawn("flock", ["-n", "-E", "73", "3"], {
+    const flags = wait ? [] : ["-n", "-E", "73"];
+    const child = spawn("flock", [...flags, "3"], {
       stdio: ["ignore", "ignore", "ignore", handle.fd],
     });
     child.once("error", reject);
@@ -100,6 +101,21 @@ async function lock(handle: FileHandle): Promise<void> {
         );
     });
   });
+}
+
+/** Serializes short state transactions with a lock released on process exit. */
+export async function withFileLock<T>(
+  path: string,
+  operation: () => Promise<T>,
+): Promise<T> {
+  await mkdir(dirname(path), { recursive: true, mode: 0o700 });
+  const handle = await open(path, "a+", 0o600);
+  try {
+    await lock(handle, true);
+    return await operation();
+  } finally {
+    await handle.close();
+  }
 }
 
 export async function acquireDirectoryLock(

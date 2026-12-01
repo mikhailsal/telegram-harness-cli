@@ -104,3 +104,18 @@ it("only configures auto mode when the agent advertised the option", async () =>
     throw new Error("must not configure an unadvertised mode");
   });
 });
+
+it("can reset an advertised auto session mode to default", async () => {
+  const settings = new AcpSettings();
+  settings.update(
+    configOptions.configOptions.map((option) =>
+      option.id === "mode" ? { ...option, currentValue: "auto" } : option,
+    ),
+  );
+  const calls: string[] = [];
+  await settings.configureMode("default", (id, value) => {
+    calls.push(`${id}=${value}`);
+    return Promise.resolve({});
+  });
+  expect(calls).toEqual(["mode=default"]);
+});

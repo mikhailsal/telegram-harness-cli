@@ -293,7 +293,6 @@ export class TurnEngine {
     );
   }
   private async pump(): Promise<void> {
-    if (this.pausedForAttach) return;
     if (!this.ctx.adapterReady) {
       this.statuses.refresh();
       return;
@@ -301,6 +300,9 @@ export class TurnEngine {
     if (await this.pendingSecretInterrupt()) return;
     const active = activeTurn(this.ctx);
     if (await this.settleStopped(active)) return;
+    // Attaching stops new work and steer, but an already active turn must
+    // still accept Telegram stop and secret-question safety interrupts.
+    if (this.pausedForAttach) return;
     if (active) {
       if (this.ctx.store.getCursor(`user-stop/${active.id}`) !== "1")
         await steerTurn(this.ctx, this.statuses, active);

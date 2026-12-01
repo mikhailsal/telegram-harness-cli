@@ -19,6 +19,15 @@ export async function openAcpSession(
   return sessionResult.parse(await transport.call("session/new", params));
 }
 
+export function requireAcpSession(
+  ready: boolean,
+  sessionId: string | undefined,
+): string {
+  if (!ready || !sessionId)
+    throw new Error("Open the ACP session before submitting");
+  return sessionId;
+}
+
 /** Performs only the ACP protocol handshake, without opening a conversation. */
 export async function initializeAcp(transport: AcpTransport): Promise<void> {
   initializeResult.parse(

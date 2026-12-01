@@ -69,11 +69,9 @@ it("refuses a cancelled handoff and preserves the granted executable arguments",
     await expect(runAgyTerminal([], replace)).rejects.toThrow(
       "Invalid attach invocation",
     );
-    await updateAgyAttach(directory, request.id, "resume");
-    await expect(runAgyTerminal(argv, replace)).rejects.toThrow("ended before");
-    expect(replace).not.toHaveBeenCalled();
     const owner = await processIdentity(process.pid);
     if (!owner) throw new Error("The test process has no identity");
+    await updateAgyAttach(directory, request.id, "parked");
     await updateAgyAttach(directory, request.id, "running", owner);
     await runAgyTerminal(argv, replace);
     expect(replace).toHaveBeenCalledWith(
@@ -81,6 +79,12 @@ it("refuses a cancelled handoff and preserves the granted executable arguments",
       ["sh", "-c", 'exec "$@"', "thc-attach", "agy", "--conversation", "s"],
       expect.any(Object),
     );
+    await updateAgyAttach(directory, request.id, "resume");
+    expect(await updateAgyAttach(directory, request.id, "running", owner)).toBe(
+      false,
+    );
+    await expect(runAgyTerminal(argv, replace)).rejects.toThrow("ended before");
+    expect(replace).toHaveBeenCalledOnce();
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }

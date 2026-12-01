@@ -1,0 +1,105 @@
+import { expect, it } from "vitest";
+import { startBridge } from "../../src/core/runtime.js";
+import {
+  channel,
+  config,
+  directory,
+  event,
+  FakeAdapter,
+  FakeChannel,
+  inspect,
+  waitFor,
+} from "./runtime-fixture.js";
+
+class DelayedAuthFailure extends FakeAdapter {
+  private first: string | undefined;
+
+  override submit({
+    correlationId,
+  }: {
+    correlationId: string;
+  }): Promise<{ turnId: string }> {
+    this.submitted++;
+    if (this.first) return Promise.reject(new Error("ACP is unavailable"));
+    this.first = correlationId;
+    return Promise.resolve({ turnId: "turn-before-auth" });
+  }
+
+  expire(): void {
+    if (!this.first) throw new Error("Expected an active turn");
+    this.events.push(
+      {
+        kind: "submit-auth-required",
+        sessionId: "thread",
+        cursor: "auth-hold",
+        errorCode: "authenticationRequired",
+      },
+      {
+        kind: "turn-completed",
+        sessionId: "thread",
+        cursor: "auth-failed",
+        correlationId: this.first,
+        outcome: "failed",
+      },
+      {
+        kind: "error",
+        sessionId: "thread",
+        cursor: "auth-disconnect",
+        errorCode: "authenticationRequired",
+      },
+    );
+    this.wake?.();
+  }
+}
+
+it("preserves the next queued prompt when auth expires during an active prompt", async () => {
+  const fake = new FakeChannel();
+  fake.updates = [
+    event,
+    { ...event, updateId: event.updateId + 1, messageId: 21 },
+  ];
+  const signedOut = new DelayedAuthFailure();
+  const signedIn = Object.assign(new FakeAdapter(), {
+    pendingState: (): Promise<"none"> => Promise.resolve("none"),
+  });
+  const controller = new AbortController();
+  let canConnect = false;
+  let opened = false;
+  const running = startBridge(
+    directory,
+    { ...config(), harness: "agy" },
+    {
+      channel: channel(fake),
+      adapterFactory: () => {
+        if (canConnect) return Promise.resolve(signedIn);
+        if (opened) return Promise.reject(new Error("Authentication required"));
+        opened = true;
+        return Promise.resolve(signedOut);
+      },
+      signal: controller.signal,
+      tickIntervalMs: 20,
+    },
+  );
+  try {
+    await waitFor(
+      () =>
+        signedOut.submitted === 1 &&
+        inspect((store) => store.listTurns(["queued"]).length) === 1,
+    );
+    signedOut.expire();
+    await waitFor(() =>
+      fake.notices.some((notice) => notice.includes("agy acp --login")),
+    );
+    expect(signedOut.submitted).toBe(1);
+    expect(inspect((store) => store.listTurns(["queued"]))).toHaveLength(1);
+    canConnect = true;
+    await waitFor(() => fake.deliveries.includes("visible answer"));
+    expect(signedIn.submitted).toBe(1);
+    expect(inspect((store) => store.getInbox(event.updateId + 1)?.status)).toBe(
+      "consumed",
+    );
+  } finally {
+    controller.abort();
+    await running;
+  }
+});

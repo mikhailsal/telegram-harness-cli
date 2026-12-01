@@ -124,17 +124,33 @@ export class QueueStore extends StoreBase {
         .get(),
     );
   }
-  reserveHarnessSwitch(target: string): boolean {
+  reserveHarnessSwitch(target: string, owner: string): boolean {
     return this.atomic(() => {
+      if (this.getCursor("harness-switch")) return false;
       if (this.harnessBusy()) return false;
       this.setCursor("harness-switch", target);
+      this.setCursor("harness-switch-owner", owner);
       return true;
     });
   }
+  releaseHarnessSwitch(target: string, owner: string): boolean {
+    return this.atomic(() => {
+      if (
+        this.getCursor("harness-switch") !== target ||
+        (this.getCursor("harness-switch-owner") ?? "") !== owner
+      )
+        return false;
+      this.setCursor("harness-switch", "");
+      this.setCursor("harness-switch-owner", "");
+      return true;
+    });
+  }
+  canFinishHarnessSwitch(target: string): boolean {
+    return this.getCursor("harness-switch") === target && !this.harnessBusy();
+  }
   finishHarnessSwitch(target: string, endedAt: string): boolean {
     return this.atomic(() => {
-      if (this.getCursor("harness-switch") !== target || this.harnessBusy())
-        return false;
+      if (!this.canFinishHarnessSwitch(target)) return false;
       const prior = this.getCursor("active-session");
       if (prior && !this.closeSession(prior, endedAt))
         throw new Error("Cannot close the saved session during harness switch");
@@ -144,6 +160,7 @@ export class QueueStore extends StoreBase {
         "adapter-cursor",
         "settings-blocked",
         "harness-switch",
+        "harness-switch-owner",
       ])
         this.setCursor(cursor, "");
       return true;

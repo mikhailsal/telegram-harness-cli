@@ -13,7 +13,7 @@ export async function createAdapter(
   fixture: string,
   scenario = "",
   sessionId?: string,
-  allowTool?: (tool: { name: string }) => Promise<boolean>,
+  allowTool?: (tool: { name: string | null | undefined }) => Promise<boolean>,
   acpMode?: "auto",
 ) {
   const directory = await mkdtemp(join(tmpdir(), "thc-agy-acp-"));

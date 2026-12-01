@@ -13,16 +13,19 @@ import {
   type TurnOutcome,
 } from "../contract.ts";
 import { EventQueue } from "../event-queue.ts";
-import { isAuthenticationError, steerRejected } from "./auth.ts";
+import { authenticationNotice, isAuthenticationError } from "./auth.ts";
 import { acpOutcome } from "./events.ts";
 import { AcpPendingRequests } from "./pending.ts";
 import { receiveAcpMessage } from "./receiver.ts";
+import { acpPendingState } from "./state.ts";
 import { acpProcessOptions, type AcpAdapterOptions } from "./options.ts";
-import { openAcpSession } from "./session.ts";
+import { openAcpSession, requireAcpSession } from "./session.ts";
 import {
   AcpSettings,
   configureForSubmit,
   configureInitialMode,
+  listedModels,
+  listedSettings,
 } from "./settings.ts";
 import {
   ensureNewInput,
@@ -30,6 +33,8 @@ import {
   promptFailure as settlePromptFailure,
   promptResult as settlePromptResult,
   type AcpActiveTurn,
+  type PromptFailure,
+  type RejectedAcpSteer,
 } from "./turn-state.ts";
 import { AcpTransport, type AcpIncoming } from "./transport.ts";
 
@@ -60,7 +65,6 @@ export class AcpAdapter implements HarnessAdapter {
   private ready = false;
   private dispatching = false;
   private turn: AcpActiveTurn | undefined;
-
   constructor(options: AcpAdapterOptions) {
     this.cwd = options.cwd;
     this.allowTool = options.allowTool;
@@ -107,8 +111,6 @@ export class AcpAdapter implements HarnessAdapter {
   }
   async reconcile(): Promise<AdapterEvent[]> {
     if (this.sessionId) await this.newSession();
-    // ACP does not send stable history event IDs. Replay during session/load
-    // rebuilds the agent's context without redelivering old Telegram messages.
     return [];
   }
   async submit(input: AdapterInput): Promise<{ turnId: string }> {
@@ -152,6 +154,7 @@ export class AcpAdapter implements HarnessAdapter {
       throw new SteerRejectedError();
     ensureNewInput(this.submitted, input.correlationId);
     const generation = turn.generation + 1;
+    turn.touched.delete(generation);
     turn.steering = { generation, input, priorOutcome: undefined };
     try {
       await this.prompt(turn, input, generation, false);
@@ -214,25 +217,54 @@ export class AcpAdapter implements HarnessAdapter {
     error: unknown,
   ): void {
     if (this.turn !== turn) return;
-    const result = settlePromptFailure(turn, generation);
-    if (result.kind === "steer-rejected") {
-      this.submitted.delete(result.correlationId);
-      this.emit(turn, steerRejected(result.correlationId, error));
-      if (isAuthenticationError(error)) {
-        this.authRequired(turn, result.correlationId);
-        return;
-      }
-      if (result.priorOutcome !== undefined)
-        this.finish(turn, result.priorOutcome);
-      return;
+    const auth = isAuthenticationError(error);
+    const result = settlePromptFailure(turn, generation, auth);
+    if (!result) return;
+    const touched = turn.touched.has(generation);
+    if (auth) this.beginAuthenticationRecovery(turn, result, touched);
+    if (result.kind === "steer-rejected")
+      this.finishFailedSteer(turn, result, touched, auth);
+    else if (!auth || touched) this.finish(turn, "failed");
+    if (auth) {
+      this.turn = undefined;
+      this.authenticationEvent("error");
+      void this.transport.close();
     }
-    if (result.kind === "failed") {
-      if (isAuthenticationError(error)) {
-        this.authRequired(turn, turn.correlationId);
-        return;
-      }
-      this.finish(turn, "failed");
+  }
+  private beginAuthenticationRecovery(
+    turn: AcpActiveTurn,
+    result: PromptFailure,
+    touched: boolean,
+  ): void {
+    // Pause the engine before it handles any approval or completion events.
+    this.authenticationEvent(
+      "submit-auth-required",
+      touched ? undefined : result.correlationId,
+    );
+    this.resolveRequests(turn, Infinity, true);
+    if (result.kind === "failed" && turn.steering)
+      this.interruptSteer(turn, turn.steering.input.correlationId);
+  }
+  private finishFailedSteer(
+    turn: AcpActiveTurn,
+    steer: RejectedAcpSteer,
+    touched: boolean,
+    auth: boolean,
+  ): void {
+    const { correlationId, priorOutcome } = steer;
+    if (touched) this.interruptSteer(turn, correlationId);
+    else {
+      this.submitted.delete(correlationId);
+      if (!auth) this.emit(turn, { kind: "steer-rejected", correlationId });
     }
+    if (priorOutcome !== undefined) this.finish(turn, priorOutcome);
+  }
+  private interruptSteer(turn: AcpActiveTurn, correlationId: string): void {
+    this.emit(turn, {
+      kind: "turn-completed",
+      correlationId,
+      outcome: "interrupted",
+    });
   }
   private finish(turn: AcpActiveTurn, outcome: TurnOutcome) {
     if (this.turn !== turn) return;
@@ -242,22 +274,13 @@ export class AcpAdapter implements HarnessAdapter {
     this.emit(turn, { kind: "turn-completed", outcome });
     this.turn = undefined;
   }
-  private authRequired(turn: AcpActiveTurn, correlationId: string): void {
-    if (!this.sessionId || this.turn !== turn) return;
-    this.emit(turn, {
-      kind: "submit-auth-required",
-      correlationId,
-      errorCode: "authenticationRequired",
-    });
+  private authenticationEvent(
+    kind: "submit-auth-required" | "error",
+    correlationId?: string,
+  ): void {
+    if (!this.sessionId) return;
     this.ready = false;
-    this.turn = undefined;
-    this.queue.push({
-      kind: "error",
-      sessionId: this.sessionId,
-      cursor: `authentication/${randomUUID()}`,
-      errorCode: "authenticationRequired",
-    });
-    void this.transport.close();
+    this.queue.push(authenticationNotice(this.sessionId, kind, correlationId));
   }
   async interrupt(turnId: string): Promise<void> {
     const turn = this.turn;
@@ -287,32 +310,23 @@ export class AcpAdapter implements HarnessAdapter {
   observe(): AsyncIterable<AdapterEvent> {
     return this.queue;
   }
-
   pendingState(): Promise<"none" | "some" | "unknown"> {
-    if (!this.ready) return Promise.resolve("unknown");
-    const busy =
-      this.turn !== undefined || this.dispatching || this.requests.size > 0;
-    return Promise.resolve(busy ? "some" : "none");
+    return Promise.resolve(
+      acpPendingState(
+        this.ready,
+        this.turn !== undefined || this.dispatching || this.requests.size > 0,
+      ),
+    );
   }
-
   listModels(signal: AbortSignal): Promise<HarnessModel[]> {
-    return Promise.resolve().then(() => {
-      signal.throwIfAborted();
-      return this.settings.models();
-    });
+    return Promise.resolve(listedModels(signal, this.settings));
   }
-
   currentSettings(signal: AbortSignal): Promise<HarnessSettings | undefined> {
-    return Promise.resolve().then(() => {
-      signal.throwIfAborted();
-      return this.settings.current();
-    });
+    return Promise.resolve(listedSettings(signal, this.settings));
   }
-
   attach(): Promise<never> {
     return Promise.reject(new UnsupportedCapabilityError("attach"));
   }
-
   async close(): Promise<void> {
     this.closed = true;
     this.ready = false;
@@ -321,29 +335,21 @@ export class AcpAdapter implements HarnessAdapter {
     this.queue.close();
     await this.transport.close();
   }
-
   private activeSessionId(): string {
-    if (!this.ready || !this.sessionId)
-      throw new Error("Open the ACP session before submitting");
-    return this.sessionId;
+    return requireAcpSession(this.ready, this.sessionId);
   }
-
   private receive(message: AcpIncoming): void {
-    const turn = this.turn;
     receiveAcpMessage({
       message,
       sessionId: this.sessionId,
       ready: this.ready,
-      turn,
+      turn: this.turn,
       requests: this.requests,
       allowTool: this.allowTool,
-      respond: (id, result) => this.transport.respond(id, result),
-      reject: (id, code, detail) => this.transport.reject(id, code, detail),
-      updateSettings: (options) => {
-        this.settings.update(options);
-      },
+      transport: this.transport,
+      settings: this.settings,
       emit: (active, event) => {
-        this.emit(active as AcpActiveTurn, event);
+        this.emit(active, event);
       },
       isCurrent: (active, generation) =>
         this.turn === active &&
@@ -351,7 +357,6 @@ export class AcpAdapter implements HarnessAdapter {
         active.generation === generation,
     });
   }
-
   private resolveRequests(
     turn: AcpActiveTurn,
     generation = Infinity,
@@ -366,7 +371,6 @@ export class AcpAdapter implements HarnessAdapter {
       },
     );
   }
-
   private emit(
     turn: AcpActiveTurn,
     event: Omit<AdapterEvent, "sessionId" | "cursor" | "turnId">,
@@ -380,7 +384,6 @@ export class AcpAdapter implements HarnessAdapter {
       turnId: turn.id,
     });
   }
-
   private disconnected(): void {
     this.closed = true;
     this.ready = false;

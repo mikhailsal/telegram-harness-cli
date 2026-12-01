@@ -36,17 +36,19 @@ workspace is removed after each run; the new Codex sessions follow the normal
 Codex retention policy.
 
 Run `npm run test:live -- --harness agy` to exercise the real Antigravity ACP
-process through the bridge. Sign in to Antigravity first. The runner uses the
-`agy` executable on PATH, or the executable in `THC_AGY_LIVE_EXECUTABLE`.
-It starts each run in a disposable workspace and app-data folder under
+process through the bridge. Sign in first with `agy acp --login`. The runner
+uses the `agy` executable on PATH, or the executable in `THC_AGY_LIVE_EXECUTABLE`.
+It creates a temporary workspace and a separate strict-mode profile under
 `~/.gemini/thc-live-*`, sets the reasoning level to low, and sends Telegram
-updates through a local fake Bot API. It exercises restart during a turn,
-session resume, the queued answer, and an attempted write outside the
-test workspace. On failure, it prints the scratch folders with diagnostics.
+updates through a local fake Bot API. It checks restart during a turn and
+delivery of the queued answer in the same conversation. It also checks that an
+out-of-workspace write is denied in `workspace-write` and that no file is
+created by a write attempt in `read-only`. On failure, it prints the paths to
+the retained scratch folders.
 
 Use `npm run test:live -- --harness agy --offline` to exercise the bridge and
-adapter against recorded ACP fixtures. Release tagging uses the acceptance
-record described above.
+adapter against recorded ACP fixtures. The default Codex acceptance command
+`npm run test:live` writes the record required for release tagging.
 
 Before tagging, the owner goes through this manual checklist with a separate
 test bot in a Telegram client, or decides to release without it this time (see

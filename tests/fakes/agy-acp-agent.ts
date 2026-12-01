@@ -68,9 +68,16 @@ if (
   scenario === "prompt-auth" ||
   scenario === "late-rejected-steer" ||
   scenario === "stale-permission" ||
-  scenario === "model-reject"
+  scenario === "model-reject" ||
+  scenario === "original-failed-steer" ||
+  scenario === "late-steer-auth" ||
+  scenario === "touched-steer-auth" ||
+  scenario === "repeat-steer-auth" ||
+  scenario === "auth-while-steering" ||
+  scenario === "auth-touched"
 ) {
   let firstPrompt: Id | undefined;
+  let steerCount = 0;
   let permissionId: Id | undefined;
   for await (const line of lines) {
     const message = JSON.parse(line) as Message;
@@ -112,6 +119,15 @@ if (
       firstPrompt = message.id;
       if (scenario === "prompt-auth") {
         fail(message.id, -32000, "Authentication required");
+      } else if (scenario === "auth-touched") {
+        update({
+          sessionId: "scripted",
+          update: {
+            sessionUpdate: "agent_message_chunk",
+            content: { type: "text", text: "partial" },
+          },
+        });
+        fail(message.id, -32000, "Authentication required");
       } else if (scenario === "stale-permission") {
         permissionId = "permission";
         request(permissionId, "session/request_permission", {
@@ -122,10 +138,47 @@ if (
             { optionId: "deny", kind: "reject_once" },
           ],
         });
+      } else if (scenario === "late-steer-auth") {
+        update({
+          sessionId: "scripted",
+          update: {
+            sessionUpdate: "agent_message_chunk",
+            content: { type: "text", text: "original answer" },
+          },
+        });
+        update({ sessionId: "scripted", update: { sessionUpdate: "plan" } });
       }
       continue;
     }
-    send(firstPrompt, { stopReason: "end_turn" });
+    if (scenario === "repeat-steer-auth") {
+      steerCount++;
+      if (steerCount === 1) {
+        update({
+          sessionId: "scripted",
+          update: { sessionUpdate: "tool_call", kind: "edit" },
+        });
+        fail(message.id, -32600, "Steering prompt failed");
+      } else fail(message.id, -32000, "Authentication required");
+      continue;
+    }
+    if (scenario === "auth-while-steering") {
+      fail(firstPrompt, -32000, "Authentication required");
+      fail(message.id, -32600, "No active turn to steer");
+      continue;
+    }
+    if (scenario === "original-failed-steer")
+      fail(firstPrompt, -32600, "Original prompt failed");
+    else send(firstPrompt, { stopReason: "end_turn" });
+    if (scenario === "touched-steer-auth") {
+      update({
+        sessionId: "scripted",
+        update: { sessionUpdate: "tool_call", kind: "edit" },
+      });
+    }
+    if (scenario === "late-steer-auth" || scenario === "touched-steer-auth") {
+      fail(message.id, -32000, "Authentication required");
+      continue;
+    }
     if (scenario === "late-rejected-steer")
       queueMicrotask(() => {
         fail(message.id, -32600, "No active turn to steer");
@@ -215,6 +268,12 @@ function request(
 ): void {
   process.stdout.write(
     JSON.stringify({ jsonrpc: "2.0", id, method, params }) + "\n",
+  );
+}
+
+function update(params: Record<string, unknown>): void {
+  process.stdout.write(
+    JSON.stringify({ jsonrpc: "2.0", method: "session/update", params }) + "\n",
   );
 }
 

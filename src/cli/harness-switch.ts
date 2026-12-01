@@ -1,10 +1,17 @@
 import { join } from "node:path";
 import type { Config } from "../core/config.js";
-import { processIsAlive, readAgyAttach } from "../core/agy-attach.js";
+import {
+  processIdentity,
+  processIsAlive,
+  readAgyAttach,
+} from "../core/agy-attach.js";
+import { openAdapter, recoverHarnessSwitch } from "../core/adapter.js";
 import { acquireDirectoryLock } from "../core/lock.js";
 import { atomicJson } from "../core/state.js";
 import { assertAgyProcessExited } from "../harnesses/agy.js";
-import { openStore } from "../store/index.js";
+import { parseDescriptor } from "../harnesses/codex-adapters.js";
+import { harnessDefinition } from "../harnesses/registry.js";
+import { openStore, type Store } from "../store/index.js";
 import { stop } from "./admin.js";
 import type { CliDependencies } from "./context.js";
 import { CliError } from "./errors.js";
@@ -29,6 +36,34 @@ async function assertNoAttach(directory: string): Promise<void> {
     );
 }
 
+async function releasePrevious(
+  directory: string,
+  config: Config,
+  store: Store,
+  deps: CliDependencies,
+): Promise<void> {
+  if (config.harness === "agy") return assertAgyProcessExited(store);
+  const id = store.getCursor("active-session");
+  if (!id || store.getSession(id)?.harness !== "codex-tmux") return;
+  const descriptor = parseDescriptor(
+    store.getCursor("adapter-descriptor") ?? "",
+  );
+  if (descriptor.kind !== "tmux")
+    throw new Error("The saved Codex tmux descriptor is missing");
+  const { pid, startTime } = descriptor.descriptor.identity;
+  if ((await processIdentity(Number(pid)))?.start !== startTime) return;
+  const adapter = await (deps.openAdapter ?? openAdapter)(
+    directory,
+    config,
+    store,
+  );
+  try {
+    await harnessDefinition(config).terminate(adapter);
+  } finally {
+    await adapter.close();
+  }
+}
+
 export async function switchHarness(
   directory: string,
   previous: Config,
@@ -37,17 +72,22 @@ export async function switchHarness(
 ): Promise<void> {
   const database = join(directory, ".thc", "store.db");
   const configPath = join(directory, ".thc", "config.json");
+  const identity = await processIdentity(process.pid);
+  if (!identity) throw new Error("Cannot identify the harness-switch process");
+  const owner = JSON.stringify(identity);
   const store = openStore(database);
   let savedConfig = false;
   try {
     await assertNoAttach(directory);
-    if (!store.reserveHarnessSwitch(config.harness)) throw busy();
+    await recoverHarnessSwitch(previous, store);
+    if (!store.reserveHarnessSwitch(config.harness, owner)) throw busy();
     try {
       await stop(directory, deps);
       const lock = await acquireDirectoryLock(directory);
       try {
         await assertNoAttach(directory);
-        if (previous.harness === "agy") await assertAgyProcessExited(store);
+        await releasePrevious(directory, previous, store, deps);
+        if (!store.canFinishHarnessSwitch(config.harness)) throw busy();
         await atomicJson(configPath, config);
         savedConfig = true;
         if (
@@ -63,7 +103,7 @@ export async function switchHarness(
     } finally {
       // Keep a durable intent after the config rename so the next start can
       // complete the state transition if this process exits between writes.
-      if (!savedConfig) store.setCursor("harness-switch", "");
+      if (!savedConfig) store.releaseHarnessSwitch(config.harness, owner);
     }
   } finally {
     store.close();

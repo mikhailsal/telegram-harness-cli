@@ -1,6 +1,6 @@
-import { mkdir, readFile, realpath } from "node:fs/promises";
+import { lstat, mkdir, readFile, realpath } from "node:fs/promises";
 import { homedir } from "node:os";
-import { dirname, isAbsolute, join, relative, resolve } from "node:path";
+import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { z } from "zod";
 import {
   AcpAdapter,
@@ -98,9 +98,14 @@ export function agySafety(
     network: "open",
     autoApprove,
     allowTool: async (tool) => {
+      if (
+        config.sandbox !== "danger-full-access" &&
+        tool.kind === "switch_mode"
+      )
+        return false;
       if (config.sandbox === "read-only")
-        return tool.kind !== "edit" && !isBypassSandbox(tool);
-      if (config.sandbox === "workspace-write" && tool.kind === "edit")
+        return !hasWriteLocations(tool) && !isBypassSandbox(tool);
+      if (config.sandbox === "workspace-write" && hasWriteLocations(tool))
         return locationsStayInProject(tool.locations, directory);
       return true;
     },
@@ -189,9 +194,7 @@ async function adapter(
     env: process.env,
     stderrPath: join(logDirectory, "agy-acp.stderr.log"),
     args: safety.args,
-    ...(context.config.sandbox === "danger-full-access"
-      ? { mode: "auto" as const }
-      : {}),
+    mode: context.config.sandbox === "danger-full-access" ? "auto" : "default",
     allowTool: safety.allowTool,
     onSpawn: (pid) => recordAgyProcess(context.store, pid),
     ...(sessionId ? { sessionId } : {}),
@@ -274,10 +277,19 @@ export const agyHarness: HarnessDefinition = {
     ),
 };
 
+function mutatesFiles(kind: AcpApprovalRequest["tool"]["kind"]): boolean {
+  return kind === "edit" || kind === "delete" || kind === "move";
+}
+function hasWriteLocations(tool: AcpApprovalRequest["tool"]): boolean {
+  return (
+    mutatesFiles(tool.kind) ||
+    (tool.kind === "other" && tool.locations.length > 0)
+  );
+}
 function isBypassSandbox(tool: AcpApprovalRequest["tool"]): boolean {
   return (
     tool.rawInput?.BypassSandbox === true ||
-    /bypass\s*sandbox/iu.test(`${tool.name}\n${tool.title ?? ""}`)
+    /bypass\s*sandbox/iu.test(`${tool.name ?? ""}\n${tool.title ?? ""}`)
   );
 }
 function savedProcess(
@@ -307,20 +319,31 @@ async function locationsStayInProject(
 ): Promise<boolean> {
   if (!locations.length) return false;
   const root = await realpath(directory);
+  const state = join(root, ".thc");
   for (const { path } of locations) {
+    // Resolving .. lexically can hide traversal through a symlink.
+    if (path.split(sep).includes("..")) return false;
     const candidate = isAbsolute(path) ? resolve(path) : resolve(root, path);
+    if (inside(state, candidate)) return false;
     const actual = await realpathExistingAncestor(candidate);
-    if (!inside(root, actual)) return false;
+    if (!actual || !inside(root, actual) || inside(state, actual)) return false;
   }
   return true;
 }
-async function realpathExistingAncestor(path: string): Promise<string> {
+async function realpathExistingAncestor(
+  path: string,
+): Promise<string | undefined> {
   let current = path;
   for (;;) {
     try {
       return await realpath(current);
     } catch (error) {
       if (!isMissing(error)) throw error;
+      const entry = await lstat(current).catch((failure: unknown) => {
+        if (!isMissing(failure)) throw failure;
+      });
+      // An edit can create the target of a dangling link outside the project.
+      if (entry?.isSymbolicLink()) return;
       const parent = dirname(current);
       if (parent === current) throw error;
       current = parent;
@@ -329,7 +352,7 @@ async function realpathExistingAncestor(path: string): Promise<string> {
 }
 function inside(root: string, candidate: string): boolean {
   const path = relative(root, candidate);
-  return path === "" || (!path.startsWith("..") && !isAbsolute(path));
+  return path !== ".." && !path.startsWith(`..${sep}`) && !isAbsolute(path);
 }
 async function linuxProcessStartTime(pid: number): Promise<string | undefined> {
   try {

@@ -5,7 +5,6 @@ import { afterEach, expect, it, vi } from "vitest";
 import {
   AgyAttachHandoff,
   agyAttachFile,
-  clearAgyAttach,
   processIdentity,
   readAgyAttach,
   requestAgyAttach,
@@ -38,7 +37,10 @@ it("parks the bridge before the TUI and resumes it after a normal exit", async (
 
   const identity = await processIdentity(process.pid);
   if (!identity) throw new Error("Test process has no identity");
-  await updateAgyAttach(root, request.id, "running", identity);
+  await updateAgyAttach(root, request.id, "running", {
+    ...identity,
+    start: "previous-process",
+  });
   await updateAgyAttach(root, request.id, "resume");
   await handoff.tick();
 
@@ -54,6 +56,7 @@ it("does not leave the bridge parked for a dead attached TUI", async () => {
     resume: resumed,
   });
   const request = await requestAgyAttach(root, false);
+  await updateAgyAttach(root, request.id, "parked");
   await updateAgyAttach(root, request.id, "running", {
     pid: 999_999_999,
     start: "not-a-process",
@@ -63,7 +66,6 @@ it("does not leave the bridge parked for a dead attached TUI", async () => {
 
   expect(resumed).toHaveBeenCalledOnce();
   expect(await readAgyAttach(root)).toBeUndefined();
-  await clearAgyAttach(root);
 });
 
 it("releases an engine pause when a requester dies before parking completes", async () => {
@@ -168,4 +170,78 @@ it("resumes a dead parked handoff only after recovery confirms no owner remains"
 
   expect(resumed).toHaveBeenCalledOnce();
   expect(await readAgyAttach(root)).toBeUndefined();
+});
+
+it("keeps ACP closed when a finishing TUI is still alive", async () => {
+  const root = project();
+  const owner = await processIdentity(process.pid);
+  if (!owner) throw new Error("Missing test process identity");
+  const request = await requestAgyAttach(root, false);
+  await updateAgyAttach(root, request.id, "parked");
+  await updateAgyAttach(root, request.id, "running", owner);
+  await updateAgyAttach(root, request.id, "resume");
+  const resume = vi.fn(() => Promise.resolve());
+  const park = vi.fn(() => Promise.resolve(false));
+  const handoff = new AgyAttachHandoff(root, { park, resume });
+  await expect(handoff.restore()).rejects.toThrow("may own the session");
+  await handoff.tick();
+  expect(resume).not.toHaveBeenCalled();
+  expect((await readAgyAttach(root))?.phase).toBe("resume");
+});
+
+it("grants one concurrent requester ownership of the handoff", async () => {
+  const root = project();
+  const results = await Promise.allSettled([
+    requestAgyAttach(root, false),
+    requestAgyAttach(root, true),
+  ]);
+  const [winner] = results.filter((result) => result.status === "fulfilled");
+  const [loser] = results.filter((result) => result.status === "rejected");
+  expect(winner?.value).toEqual(await readAgyAttach(root));
+  expect(loser?.reason).toEqual(
+    Error("Another agy attach handoff is already in progress"),
+  );
+});
+
+it("does not grant a terminal when its requester cancels while parking", async () => {
+  const root = project();
+  const request = await requestAgyAttach(root, false);
+  const resume = vi.fn(() => Promise.resolve());
+  const handoff = new AgyAttachHandoff(root, {
+    park: async () => {
+      await updateAgyAttach(root, request.id, "resume");
+      return true;
+    },
+    resume,
+  });
+
+  await handoff.tick();
+  expect((await readAgyAttach(root))?.phase).toBe("resume");
+  await handoff.tick();
+  expect(resume).toHaveBeenCalledOnce();
+  expect(await readAgyAttach(root)).toBeUndefined();
+});
+
+it("preserves a replacement request while the bridge resumes a dead handoff", async () => {
+  const root = project();
+  const request = await requestAgyAttach(root, false);
+  await atomicJson(join(root, ".thc", agyAttachFile), {
+    ...request,
+    phase: "resume",
+    requester: { pid: 999_999_999, start: "not-a-process" },
+  });
+  const handoff = new AgyAttachHandoff(root, {
+    park: () => Promise.resolve(true),
+    resume: async () => {
+      const next = await requestAgyAttach(root, true);
+      expect(next.id).not.toBe(request.id);
+    },
+  });
+
+  await handoff.tick();
+
+  expect(await readAgyAttach(root)).toMatchObject({
+    phase: "requested",
+    now: true,
+  });
 });

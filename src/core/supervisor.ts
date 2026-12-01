@@ -1,17 +1,18 @@
 import { randomUUID } from "node:crypto";
 import type { HarnessAdapter } from "../adapters/contract.js";
 import { catalog, transientIntent } from "../channels/index.js";
-import type { HarnessDefinition } from "../harnesses/contract.js";
 import { harnessDefinition } from "../harnesses/registry.js";
+import type { RequestStatus, TurnStatus } from "../store/index.js";
 import type { RuntimeContext } from "./context.js";
 import type { TurnEngine } from "./engine.js";
 import { sendWelcome } from "./runtime-poll.js";
 import { delay, stopped, untilAbort } from "./runtime-util.js";
-import { offlineAdapter } from "./runtime-util.js";
-
-export type AdapterFactory = (
-  context: RuntimeContext,
-) => Promise<HarnessAdapter>;
+import { SupervisorAttach } from "./supervisor-attach.js";
+type AdapterPromise = Promise<HarnessAdapter>;
+export type AdapterFactory = (context: RuntimeContext) => AdapterPromise;
+type AdapterEvents = import("../adapters/contract.js").AdapterEvent[];
+const activeStatuses: TurnStatus[] = ["submitting", "active", "uncertain"];
+const pendingRequestStatuses: RequestStatus[] = ["pending", "answering"];
 export interface SupervisorOptions {
   factory: AdapterFactory;
   freshFactory: AdapterFactory;
@@ -21,7 +22,7 @@ export class Supervisor {
   private readonly ctx: RuntimeContext;
   private readonly engine: TurnEngine;
   private readonly options: SupervisorOptions;
-  private attachParked = false;
+  private readonly attach: SupervisorAttach;
   private resumeAttach: (() => void) | undefined;
   constructor(
     ctx: RuntimeContext,
@@ -31,8 +32,9 @@ export class Supervisor {
     this.ctx = ctx;
     this.engine = engine;
     this.options = options;
+    this.attach = new SupervisorAttach(ctx, engine);
   }
-  private get harness(): HarnessDefinition {
+  private get harness() {
     return harnessDefinition(this.ctx.config);
   }
   private async activate(
@@ -43,8 +45,7 @@ export class Supervisor {
     const session = await adapter.newSession();
     if (stopped(this.ctx.signal))
       throw new Error("Runtime stopped while creating a session");
-    const now = this.ctx.now().toISOString();
-    const id = randomUUID();
+    const [now, id] = [this.ctx.now().toISOString(), randomUUID()];
     const row = {
       id,
       entityId: this.ctx.entityId,
@@ -89,12 +90,13 @@ export class Supervisor {
     this.ctx.store.setCursor("runtime-ready", this.ctx.now().toISOString());
     return adapter;
   }
-  private async startFresh(
-    adapter: HarnessAdapter,
-  ): Promise<import("../adapters/contract.js").AdapterEvent[]> {
+  private async connectSerialized(): Promise<HarnessAdapter | undefined> {
+    return this.attach.open(() => this.connect());
+  }
+  private async startFresh(adapter: HarnessAdapter): Promise<AdapterEvents> {
     if (
       this.ctx.store.getCursor("active-session") ||
-      this.ctx.store.listTurns(["submitting", "active", "uncertain"]).length
+      this.ctx.store.listTurns(activeStatuses).length
     )
       throw new Error("Unresolved state requires the saved adapter descriptor");
     await this.activate(adapter);
@@ -103,7 +105,7 @@ export class Supervisor {
   private async restore(
     adapter: HarnessAdapter,
     descriptor: string,
-  ): Promise<import("../adapters/contract.js").AdapterEvent[]> {
+  ): Promise<AdapterEvents> {
     const id = this.ctx.store.getCursor("active-session");
     const session = id ? this.ctx.store.getSession(id) : undefined;
     if (session?.endedAt !== null)
@@ -116,15 +118,15 @@ export class Supervisor {
   }
   private sessionLost(error: unknown): boolean {
     const session = this.ctx.store.getSession(this.ctx.sessionId);
-    return (
-      session !== undefined &&
-      this.harness.sessionLost(error, session.externalId, this.ctx.config)
+    return Boolean(
+      session &&
+      this.harness.sessionLost(error, session.externalId, this.ctx.config),
     );
   }
   private canReplaceIdle(): boolean {
     return (
-      this.ctx.store.listTurns(["submitting", "active", "uncertain"]).length ===
-        0 && this.ctx.store.listRequests(["pending", "answering"]).length === 0
+      this.ctx.store.listTurns(activeStatuses).length === 0 &&
+      this.ctx.store.listRequests(pendingRequestStatuses).length === 0
     );
   }
   private hasMaterializedHistory(): boolean {
@@ -137,16 +139,14 @@ export class Supervisor {
   }
   private canInterruptLostTurns(): boolean {
     const now = this.ctx.now().getTime();
-    return this.ctx.store
-      .listTurns(["submitting", "active", "uncertain"])
-      .every((turn) => {
-        if (turn.sessionId !== this.ctx.sessionId) return false;
-        const updated = Date.parse(turn.updatedAt);
-        return !(
-          (turn.status === "submitting" || turn.status === "uncertain") &&
-          (!Number.isFinite(updated) || now - updated < 30000)
-        );
-      });
+    return this.ctx.store.listTurns(activeStatuses).every((turn) => {
+      if (turn.sessionId !== this.ctx.sessionId) return false;
+      const updated = Date.parse(turn.updatedAt);
+      return !(
+        (turn.status === "submitting" || turn.status === "uncertain") &&
+        (!Number.isFinite(updated) || now - updated < 30000)
+      );
+    });
   }
   private async interruptLostTurns(): Promise<void> {
     const session = this.ctx.store.getSession(this.ctx.sessionId);
@@ -171,7 +171,7 @@ export class Supervisor {
     descriptor: string,
   ): Promise<{
     adapter: HarnessAdapter;
-    replay: import("../adapters/contract.js").AdapterEvent[];
+    replay: AdapterEvents;
   }> {
     try {
       const replay = await this.restore(adapter, descriptor);
@@ -247,9 +247,7 @@ export class Supervisor {
         void iterator.return().catch(() => undefined);
     }
   }
-  private async observeActive(
-    adapter: HarnessAdapter,
-  ): Promise<HarnessAdapter | undefined> {
+  private async observeActive(adapter: HarnessAdapter) {
     await this.observe(adapter);
     if (this.ctx.adapter !== adapter) return this.ctx.adapter;
     if (!stopped(this.ctx.signal)) throw new Error("Adapter connection ended");
@@ -258,12 +256,12 @@ export class Supervisor {
     let wait = 1000;
     let nextAdapter: HarnessAdapter | undefined;
     while (!stopped(this.ctx.signal)) {
-      if (this.attachParked) {
+      if (this.attach.isParked) {
         nextAdapter = undefined;
         await untilAbort(
           new Promise<void>((resolve) => {
             this.resumeAttach = resolve;
-            if (!this.attachParked) resolve();
+            if (!this.attach.isParked) resolve();
           }),
           this.ctx.signal,
         );
@@ -272,9 +270,13 @@ export class Supervisor {
       let adapter: HarnessAdapter | undefined;
       try {
         adapter =
-          nextAdapter ?? (await untilAbort(this.connect(), this.ctx.signal));
+          nextAdapter ??
+          (await untilAbort(this.connectSerialized(), this.ctx.signal));
         nextAdapter = undefined;
-        if (!adapter) return;
+        if (!adapter) {
+          if (stopped(this.ctx.signal)) return;
+          continue;
+        }
         wait = 1000;
         nextAdapter = await this.observeActive(adapter);
         if (nextAdapter) continue;
@@ -291,30 +293,10 @@ export class Supervisor {
     }
   }
   async parkForAttach(now: boolean): Promise<boolean> {
-    const idle = await this.engine.pauseForAttach();
-    if (!idle) {
-      if (now) {
-        for (const turn of this.ctx.store.listTurns([
-          "submitting",
-          "active",
-          "uncertain",
-        ])) {
-          if (turn.externalTurnId)
-            await this.ctx.adapter.interrupt(turn.externalTurnId);
-        }
-      }
-      return false;
-    }
-    this.attachParked = true;
-    this.ctx.adapterReady = false;
-    const adapter = this.ctx.adapter;
-    this.ctx.adapter = offlineAdapter();
-    await adapter.close();
-    return true;
+    return this.attach.park(now);
   }
   async resumeAfterAttach(): Promise<void> {
-    await this.engine.resumeAfterAttach();
-    this.attachParked = false;
+    await this.attach.resume();
     this.resumeAttach?.();
     this.resumeAttach = undefined;
   }
@@ -372,8 +354,8 @@ export class Supervisor {
       return;
     const prior = this.ctx.adapter;
     if (
-      this.ctx.store.listTurns(["submitting", "active", "uncertain"]).length ||
-      this.ctx.store.listRequests(["pending", "answering"]).length
+      this.ctx.store.listTurns(activeStatuses).length ||
+      this.ctx.store.listRequests(pendingRequestStatuses).length
     )
       throw new Error("Cannot rotate an active session");
     const next = await this.options.freshFactory(this.ctx);

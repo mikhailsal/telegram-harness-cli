@@ -69,7 +69,7 @@ export class AcpSettings {
   }
 
   configureMode(
-    mode: "auto",
+    mode: "auto" | "default",
     setOption: (configId: string, value: string) => Promise<unknown>,
   ): Promise<void> {
     return this.set("mode", mode, setOption);
@@ -91,10 +91,26 @@ export class AcpSettings {
 
 export async function configureInitialMode(
   settings: AcpSettings,
-  mode: "auto" | undefined,
+  mode: "auto" | "default" | undefined,
   setOption: (configId: string, value: string) => Promise<unknown>,
 ): Promise<void> {
   if (mode) await settings.configureMode(mode, setOption);
+}
+
+export function listedModels(
+  signal: AbortSignal,
+  settings: AcpSettings,
+): HarnessModel[] {
+  signal.throwIfAborted();
+  return settings.models();
+}
+
+export function listedSettings(
+  signal: AbortSignal,
+  settings: AcpSettings,
+): HarnessSettings | undefined {
+  signal.throwIfAborted();
+  return settings.current();
 }
 
 export async function configureForSubmit(
