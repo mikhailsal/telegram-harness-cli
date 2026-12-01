@@ -5,7 +5,12 @@ import type { RuntimeContext } from "./context.js";
 import { chatMessageFormat, messageFormat, turnChatId } from "./format.js";
 
 type Event = Pick<ChannelEvent, "updateId" | "chatId" | "userId" | "sentAt">;
-export const desiredCursor = "harness-settings/desired";
+export function desiredCursor(ctx: RuntimeContext): string {
+  // Keep the Codex key so configuration saved by older versions still applies.
+  return ctx.config.harness === "codex"
+    ? "harness-settings/desired"
+    : `harness-settings/desired/${ctx.config.harness}`;
+}
 const desiredSchema = z
   .object({
     model: z.string().min(1).optional(),
@@ -43,7 +48,7 @@ function oneOf(value: unknown, allowed: readonly string[]): string {
 const settings: Record<
   Setting,
   {
-    cursor: (chatId: string) => string;
+    cursor: (chatId: string, ctx: RuntimeContext) => string;
     encode: (value: unknown) => string;
   }
 > = {
@@ -56,7 +61,7 @@ const settings: Record<
     encode: (value) => oneOf(value, ["rich", "regular"]),
   },
   harness: {
-    cursor: () => desiredCursor,
+    cursor: (_chatId, ctx) => desiredCursor(ctx),
     encode: (value) => {
       const parsed = desiredSchema.safeParse(value);
       if (!parsed.success) throw new Error("Invalid setting value");
@@ -84,7 +89,7 @@ export function applySetting<K extends Setting>(
   };
   const applied = ctx.store.applySetting(
     event.updateId,
-    entry.cursor(event.chatId),
+    entry.cursor(event.chatId, ctx),
     stored,
     JSON.stringify(audit),
   );
@@ -97,7 +102,7 @@ export function applySetting<K extends Setting>(
 export function desiredSettings(
   ctx: RuntimeContext,
 ): DesiredSettings | undefined {
-  const raw = ctx.store.getCursor(desiredCursor);
+  const raw = ctx.store.getCursor(desiredCursor(ctx));
   if (!raw) return undefined;
   let value: unknown;
   try {
@@ -146,7 +151,10 @@ export function recordExecution(
     action,
     mode: effectiveSettings(ctx, chatId).mode,
     format: messageFormat(ctx, turn, chatId),
-    adapter: ctx.config.codex.adapter,
+    adapter:
+      ctx.config.harness === "codex"
+        ? ctx.config.codex.adapter
+        : ctx.config.agy.adapter,
     model: sent?.model ?? "none",
     effort: sent?.effort ?? "none",
     serviceTier:

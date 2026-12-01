@@ -33,7 +33,6 @@ export class Commands {
   private readonly ctx: RuntimeContext;
   private readonly delivery: CommandDelivery;
   async run(event: Command): Promise<void> {
-    const strings = catalog[event.language];
     const active = this.ctx.store.listTurns([
       "submitting",
       "active",
@@ -64,7 +63,7 @@ export class Commands {
           event.chatId,
           this.ctx.now(),
         ),
-        strings.welcome,
+        this.welcome(event),
       );
       return;
     }
@@ -72,10 +71,18 @@ export class Commands {
       await this.status(event);
       return;
     }
-    if (event.command === "help") await this.reply(event, strings.welcome);
+    if (event.command === "help") await this.reply(event, this.welcome(event));
+  }
+  private welcome(event: Command): string {
+    const strings = catalog[event.language];
+    return this.ctx.config.harness === "agy"
+      ? strings.agyWelcome
+      : strings.welcome;
   }
   private async settingsCommand(event: Command): Promise<boolean> {
     if (event.command === "format") await showFormat(this.ctx, event);
+    else if (event.command === "fast" && this.ctx.config.harness === "agy")
+      await this.reply(event, catalog[event.language].agyFastUnsupported);
     else if (["model", "effort", "fast"].includes(event.command))
       await runSettingsCommand(this.ctx, this.delivery.serialize, event);
     else return false;
@@ -98,7 +105,13 @@ export class Commands {
       !compact ||
       !this.ctx.adapter.capabilities.has("compact")
     ) {
-      await this.reply(event, catalog[event.language].compactRejected);
+      const strings = catalog[event.language];
+      await this.reply(
+        event,
+        this.ctx.config.harness === "agy"
+          ? strings.agyCompactUnsupported
+          : strings.compactRejected,
+      );
       return;
     }
     const key = `compact-intent/${String(event.updateId)}`;
@@ -156,11 +169,13 @@ export class Commands {
       mode === "steer" ? strings.chooseSteer : strings.chooseQueue;
     const session = this.ctx.store.getSession(this.ctx.sessionId);
     const update = await this.availableUpdate();
+    const agy = this.ctx.config.harness === "agy";
     await this.reply(
       event,
       [
         `${strings.statusFolder}: ${this.ctx.directory}`,
-        `${strings.statusHarness}: ${this.ctx.config.codex.adapter}`,
+        `${strings.statusHarness}: ${agy ? "Antigravity ACP" : this.ctx.config.codex.adapter}`,
+        ...(agy ? [strings.agyNetwork] : []),
         `${strings.statusMode}: ${modeLabel}`,
         ...(configurable
           ? settingsStatusLines(this.ctx, event.language, running)

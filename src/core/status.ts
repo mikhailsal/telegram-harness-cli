@@ -68,7 +68,7 @@ export class TurnStatuses {
   private label(turn: Turn, now: number): string {
     const strings =
       catalog[this.ctx.store.getCursor("language") === "ru" ? "ru" : "en"];
-    if (!this.ctx.adapterReady) return strings.reconnecting;
+    if (!this.ctx.adapterReady) return this.reconnecting(strings);
     if (
       this.ctx.store
         .listRequests(["pending", "answering"])
@@ -83,6 +83,13 @@ export class TurnStatuses {
     if (this.current?.kind === "compacting") return strings.compacting;
     if (turn.source === "terminal") return this.terminalLabel(turn, strings);
     return activityLabel(this.current, strings);
+  }
+  private reconnecting(
+    strings: (typeof catalog)[keyof typeof catalog],
+  ): string {
+    return this.ctx.config.harness === "agy"
+      ? strings.agyReconnecting
+      : strings.reconnecting;
   }
   private terminalLabel(turn: Turn, strings: (typeof catalog)["en"]): string {
     return continuedTurnId(this.ctx.store, turn)

@@ -20,6 +20,11 @@ export async function openAdapter(
   config: Config,
   store: Store,
 ): Promise<HarnessAdapter> {
+  if (
+    store.getCursor("harness-switch") === config.harness &&
+    !store.finishHarnessSwitch(config.harness, new Date().toISOString())
+  )
+    throw new Error("An unfinished harness switch requires an idle project");
   checkSavedHarness(config, store);
   return harnessDefinition(config).open({ directory, config, store });
 }

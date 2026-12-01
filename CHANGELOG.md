@@ -3,6 +3,15 @@
 All notable changes to `thc` are listed here. Versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- Antigravity CLI can run the Telegram bridge over ACP. Choose it with
+  `thc init --harness agy`. Telegram shows tool approvals and questions, and
+  `thc attach` hands the session to the Antigravity terminal until you exit.
+  See [Antigravity setup](docs/agy.md) for the sandbox rules.
+
 ## [0.3.0] - 2026-11-28
 
 ### Added

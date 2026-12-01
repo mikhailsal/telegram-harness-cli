@@ -13,6 +13,14 @@ export async function openAcpSession(
   cwd: string,
   sessionId: string | undefined,
 ): Promise<z.infer<typeof sessionResult>> {
+  await initializeAcp(transport);
+  const params = { cwd, mcpServers: [] };
+  if (sessionId) return restoreSession(transport, { ...params, sessionId });
+  return sessionResult.parse(await transport.call("session/new", params));
+}
+
+/** Performs only the ACP protocol handshake, without opening a conversation. */
+export async function initializeAcp(transport: AcpTransport): Promise<void> {
   initializeResult.parse(
     await transport.call("initialize", {
       protocolVersion: 1,
@@ -24,9 +32,6 @@ export async function openAcpSession(
       clientInfo: { name: "telegram-harness-cli", version: "0.0.0" },
     }),
   );
-  const params = { cwd, mcpServers: [] };
-  if (sessionId) return restoreSession(transport, { ...params, sessionId });
-  return sessionResult.parse(await transport.call("session/new", params));
 }
 
 async function restoreSession(
@@ -36,7 +41,7 @@ async function restoreSession(
   const value = await transport
     .call("session/resume", params)
     .catch((error: unknown) => {
-      if (!(error instanceof AcpRpcError) || error.code !== -32601) throw error;
+      if (!canLoadAfterResumeFailure(error)) throw error;
       // Load replays saved history while the adapter is still opening.
       return transport.call("session/load", params);
     });
@@ -44,4 +49,14 @@ async function restoreSession(
   if (result.sessionId && result.sessionId !== params.sessionId)
     throw new Error("ACP resumed a different session");
   return { sessionId: params.sessionId, configOptions: result.configOptions };
+}
+
+function canLoadAfterResumeFailure(error: unknown): boolean {
+  return (
+    error instanceof AcpRpcError &&
+    (error.code === -32601 ||
+      (error.code === -32603 &&
+        error.message ===
+          "Failed to read session UUID; retry, or load it with session/load"))
+  );
 }

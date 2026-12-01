@@ -1,10 +1,125 @@
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { Store } from "../store/index.js";
 import type { Config } from "../core/config.js";
 import type { Arguments } from "./arguments.js";
 import { allowedFlags } from "./arguments.js";
 import type { CliDependencies } from "./context.js";
 import { CliError } from "./errors.js";
+
+async function attachAgy(
+  args: Arguments,
+  deps: CliDependencies,
+  directory: string,
+  config: Config,
+): Promise<void> {
+  const handoff = await import("../core/agy-attach.js");
+  const request = await handoff.requestAgyAttach(
+    directory,
+    args.flags.has("now"),
+  );
+  try {
+    await waitForAgyPark(handoff, request.id, deps, directory, config);
+    const session = await agySession(directory);
+    await runAgyTui(
+      handoff,
+      request.id,
+      session.externalId,
+      deps,
+      directory,
+      config,
+    );
+  } finally {
+    await handoff.updateAgyAttach(directory, request.id, "resume");
+  }
+}
+async function waitForAgyPark(
+  handoff: typeof import("../core/agy-attach.js"),
+  id: string,
+  deps: CliDependencies,
+  directory: string,
+  config: Config,
+): Promise<void> {
+  const deadline = deps.now() + config.attach_wait_timeout * 1000;
+  for (;;) {
+    const state = await handoff.readAgyAttach(directory);
+    if (state?.id !== id)
+      throw new CliError(
+        "E_DEPENDENCY",
+        "The bridge did not retain the attach handoff",
+        "thc status",
+        4,
+      );
+    if (state.phase === "parked") return;
+    if (deps.now() >= deadline)
+      throw new CliError(
+        "E_DEPENDENCY",
+        "The running bridge did not park before the attach timeout",
+        "thc status",
+        4,
+      );
+    await deps.sleep(250);
+  }
+}
+async function agySession(directory: string) {
+  const { assertAgyProcessExited } = await import("../harnesses/agy.js");
+  const store = new Store(join(directory, ".thc", "store.db"), true);
+  try {
+    await assertAgyProcessExited(store);
+    const active = store.getCursor("active-session");
+    const session = active ? store.getSession(active) : undefined;
+    if (session) return session;
+  } finally {
+    store.close();
+  }
+  throw new CliError(
+    "E_DEPENDENCY",
+    "The bridge has no active agy session to attach",
+    "thc status",
+    4,
+  );
+}
+async function runAgyTui(
+  handoff: typeof import("../core/agy-attach.js"),
+  id: string,
+  externalId: string,
+  deps: CliDependencies,
+  directory: string,
+  config: Config,
+): Promise<void> {
+  const { agySafety, agyTuiArgs, readAgySettings } =
+    await import("../harnesses/agy.js");
+  agySafety(config, directory, await readAgySettings());
+  const tokenEnv = "env" in config.token ? config.token.env : undefined;
+  const env = Object.fromEntries(
+    Object.entries(deps.env).filter(([key]) => key !== tokenEnv),
+  );
+  await deps.exec(
+    process.execPath,
+    [
+      fileURLToPath(new URL("./agy-terminal.js", import.meta.url)),
+      directory,
+      id,
+      config.agy.executable,
+      ...agyTuiArgs(config),
+      "--conversation",
+      externalId,
+    ],
+    {
+      cwd: directory,
+      env,
+      inherit: true,
+      onSpawn: async (pid) => {
+        const identity = await handoff.processIdentity(pid);
+        if (
+          !identity ||
+          !(await handoff.updateAgyAttach(directory, id, "running", identity))
+        )
+          throw new Error("The bridge lost the attach handoff");
+      },
+    },
+  );
+}
 
 async function waitForTurn(
   store: Store,
@@ -45,6 +160,10 @@ export async function attach(
   config: Config,
 ): Promise<void> {
   allowedFlags(args, ["now"]);
+  if (config.harness === "agy") {
+    await attachAgy(args, deps, directory, config);
+    return;
+  }
   const path = join(directory, ".thc", "store.db");
   const store = new Store(path, true);
   try {

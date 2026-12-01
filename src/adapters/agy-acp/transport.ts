@@ -26,12 +26,25 @@ export interface AcpProcessOptions {
   cwd: string;
   env: NodeJS.ProcessEnv;
   stderrPath: string;
+  /**
+   * Lets the harness record a newly launched child before any ACP request can
+   * create or resume a session.  It is deliberately process-only: the
+   * transport knows nothing about persistence.
+   */
+  onSpawn?: (pid: number) => Promise<void>;
 }
 
 interface Pending {
   resolve: (value: unknown) => void;
   reject: (error: Error) => void;
   timer?: NodeJS.Timeout;
+}
+
+export interface AcpCall {
+  /** Resolves once the JSON-RPC frame was accepted by the child stdin. */
+  readonly written: Promise<void>;
+  /** Resolves or rejects when the ACP server eventually answers the request. */
+  readonly result: Promise<unknown>;
 }
 
 const DEFAULT_TIMEOUT_MS = 10_000;
@@ -105,6 +118,10 @@ export class AcpTransport {
       this.finish(child);
     });
 
+    await this.awaitSpawn(child);
+  }
+
+  private async awaitSpawn(child: ChildProcess): Promise<void> {
     await new Promise<void>((resolve, reject) => {
       child.once("spawn", () => {
         this.started = true;
@@ -118,6 +135,31 @@ export class AcpTransport {
       await this.closeStderr();
       throw error;
     });
+    if (this.options.onSpawn) {
+      try {
+        if (child.pid === undefined)
+          throw new Error("ACP child did not provide a process ID");
+        await this.options.onSpawn(child.pid);
+      } catch (error) {
+        await this.abortStartup(child);
+        throw error;
+      }
+    }
+  }
+
+  private async abortStartup(child: ChildProcess): Promise<void> {
+    this.closing = true;
+    const closed = new Promise<void>((resolve) => child.once("close", resolve));
+    if (child.exitCode === null && child.signalCode === null) {
+      child.kill("SIGTERM");
+      await Promise.race([
+        closed,
+        new Promise<void>((resolve) => setTimeout(resolve, CLOSE_GRACE_MS)),
+      ]);
+      child.kill("SIGKILL");
+      await closed;
+    }
+    await this.closeStderr();
   }
 
   async call(
@@ -125,8 +167,21 @@ export class AcpTransport {
     params: unknown,
     timeoutMs: number | null = DEFAULT_TIMEOUT_MS,
   ): Promise<unknown> {
+    return this.dispatch(method, params, timeoutMs).result;
+  }
+
+  /**
+   * Starts a request without waiting for its terminal ACP response.  ACP
+   * prompt calls deliberately use this: a response is the end of a turn, not
+   * an acknowledgement that a steer has been accepted.
+   */
+  dispatch(
+    method: string,
+    params: unknown,
+    timeoutMs: number | null = DEFAULT_TIMEOUT_MS,
+  ): AcpCall {
     const id = ++this.sequence;
-    return new Promise<unknown>((resolve, reject) => {
+    const result = new Promise<unknown>((resolve, reject) => {
       const pending: Pending = { resolve, reject };
       if (timeoutMs !== null) {
         pending.timer = setTimeout(() => {
@@ -135,14 +190,19 @@ export class AcpTransport {
         }, timeoutMs);
       }
       this.pending.set(id, pending);
-      void this.send({ id, method, params }).catch((error: unknown) => {
-        this.settle(
-          id,
-          undefined,
-          error instanceof Error ? error : new Error(String(error)),
-        );
-      });
     });
+    // The promise gets returned to the caller, but this handler also prevents
+    // an unobserved rejection when only `written` is awaited first.
+    void result.catch(() => undefined);
+    const written = this.send({ id, method, params });
+    void written.catch((error: unknown) => {
+      this.settle(
+        id,
+        undefined,
+        error instanceof Error ? error : new Error(String(error)),
+      );
+    });
+    return { written, result };
   }
 
   notify(method: string, params: unknown): Promise<void> {

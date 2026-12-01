@@ -25,6 +25,12 @@ import { enqueueMidTurn } from "./mid-turn.js";
 import { isAsyncOutput, queueAsyncOutput } from "./async-question.js";
 export { queueRequestSummaries } from "./request-summary.js";
 
+function isAwaitingInput(
+  status: Turn["status"],
+): status is "submitting" | "uncertain" {
+  return status === "submitting" || status === "uncertain";
+}
+
 export function activeTurn(
   ctx: RuntimeContext,
   externalId?: string,
@@ -50,7 +56,7 @@ export class AdapterEvents {
       await this.pending.resolved(event);
       return;
     }
-    if (this.errorEvent(event)) return;
+    if (this.errorEvent(event) || this.dispatchRejected(event)) return;
     const turn = this.findTurn(event);
     if (!turn) return;
     linkContinuation(this.ctx, turn, event);
@@ -72,6 +78,29 @@ export class AdapterEvents {
       return;
     }
     if (event.kind === "turn-completed") await this.completedEvent(event, turn);
+  }
+  private dispatchRejected(event: AdapterEvent): boolean {
+    switch (event.kind) {
+      case "submit-auth-required":
+        if (event.correlationId)
+          this.ctx.store.requeueAuthRejected(
+            event.correlationId,
+            this.ctx.sessionId,
+            this.ctx.now().toISOString(),
+          );
+        return true;
+      case "steer-rejected": {
+        const turn = event.correlationId ? this.findTurn(event) : undefined;
+        if (turn?.sessionId === this.ctx.sessionId)
+          this.ctx.store.requeueRejectedSteer(
+            turn.id,
+            this.ctx.now().toISOString(),
+          );
+        return true;
+      }
+      default:
+        return false;
+    }
   }
   // A mid-turn question goes out at once; any other output may be the answer.
   private output(event: AdapterEvent, turn: Turn): void {
@@ -189,11 +218,19 @@ export class AdapterEvents {
     ) {
       this.mirrorInput(event, turn);
     }
-    if (turn.status === "submitting" || turn.status === "uncertain")
-      this.ctx.store.transitionTurn(turn.id, turn.status, "active", {
-        ...(external ? { externalTurnId: external } : {}),
-        updatedAt: this.ctx.now().toISOString(),
-      });
+    if (isAwaitingInput(turn.status)) {
+      const accepted = this.ctx.store.transitionTurn(
+        turn.id,
+        turn.status,
+        "active",
+        {
+          ...(external ? { externalTurnId: external } : {}),
+          updatedAt: this.ctx.now().toISOString(),
+        },
+      );
+      if (accepted && this.ctx.store.getCursor(`followup-of/${turn.id}`))
+        consumeTurnInbox(this.ctx, turn.id);
+    }
   }
   private mirrorInput(event: AdapterEvent, turn: Turn): void {
     // A continuation's input is Codex resuming a Telegram task, not terminal

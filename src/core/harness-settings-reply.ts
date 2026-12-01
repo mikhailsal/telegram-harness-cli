@@ -126,6 +126,7 @@ export function resetConfirmation(
   state: SettingsState,
 ): string {
   return fill(language, "modelReset", {
+    agent: state.agent,
     current: runningLabel(language, state),
   });
 }

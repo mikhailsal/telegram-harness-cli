@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { HarnessModel, HarnessSettings } from "../contract.ts";
+import { isModelNotFound } from "./auth.ts";
 
 const configOptions = z.array(
   z.object({
@@ -67,16 +68,45 @@ export class AcpSettings {
     await this.set("thought_level", settings?.effort, setOption);
   }
 
+  configureMode(
+    mode: "auto",
+    setOption: (configId: string, value: string) => Promise<unknown>,
+  ): Promise<void> {
+    return this.set("mode", mode, setOption);
+  }
+
   private async set(
     id: string,
     value: string | undefined,
     setOption: (configId: string, value: string) => Promise<unknown>,
   ): Promise<void> {
     const current = this.option(id);
-    if (value === undefined || value === current?.currentValue) return;
+    if (!current || value === undefined || value === current.currentValue)
+      return;
     const response = optionResponse.safeParse(await setOption(id, value));
     if (response.success) this.options = response.data.configOptions;
-    else if (current && this.option(id) === current)
-      current.currentValue = value;
+    else if (this.option(id) === current) current.currentValue = value;
+  }
+}
+
+export async function configureInitialMode(
+  settings: AcpSettings,
+  mode: "auto" | undefined,
+  setOption: (configId: string, value: string) => Promise<unknown>,
+): Promise<void> {
+  if (mode) await settings.configureMode(mode, setOption);
+}
+
+export async function configureForSubmit(
+  settings: AcpSettings,
+  desired: HarnessSettings | undefined,
+  setOption: (configId: string, value: string) => Promise<unknown>,
+): Promise<boolean> {
+  try {
+    await settings.configure(desired, setOption);
+    return true;
+  } catch (error) {
+    if (isModelNotFound(error)) return false;
+    throw error;
   }
 }

@@ -22,6 +22,8 @@ assert.equal(command, "acp");
 assert.equal(telemetry, "--disable-telemetry");
 assert.equal(process.env.THC_ACP_TEST_BOT_TOKEN, undefined);
 assert.equal(process.env.THC_ACP_TEST_PRESERVED, "yes");
+if (process.env.THC_ACP_TEST_HOME)
+  assert.equal(process.env.HOME, process.env.THC_ACP_TEST_HOME);
 assert.ok(fixture);
 
 function transcripts(path: string): Frame[][] {
@@ -61,6 +63,160 @@ function framesFor(path: string, mode: string | undefined): Frame[] {
 const lines = createInterface({ input: process.stdin, crlfDelay: Infinity });
 const client = lines[Symbol.asyncIterator]();
 const ids = new Map<Id, Id>();
+
+if (
+  scenario === "prompt-auth" ||
+  scenario === "late-rejected-steer" ||
+  scenario === "stale-permission" ||
+  scenario === "model-reject"
+) {
+  let firstPrompt: Id | undefined;
+  let permissionId: Id | undefined;
+  for await (const line of lines) {
+    const message = JSON.parse(line) as Message;
+    if (message.method === "initialize") {
+      send(message.id, { protocolVersion: 1 });
+      continue;
+    }
+    if (message.method === "session/new") {
+      send(message.id, {
+        sessionId: "scripted",
+        configOptions:
+          scenario === "model-reject"
+            ? [
+                {
+                  id: "model",
+                  currentValue: "available",
+                  options: [{ value: "available", name: "Available" }],
+                },
+              ]
+            : [],
+      });
+      continue;
+    }
+    if (
+      scenario === "model-reject" &&
+      message.method === "session/set_config_option"
+    ) {
+      fail(message.id, -32602, "Unknown model ID: removed");
+      continue;
+    }
+    if (message.method !== "session/prompt") {
+      if (message.id === permissionId) {
+        assert.deepEqual(message.result, { outcome: { outcome: "cancelled" } });
+        continue;
+      }
+      continue;
+    }
+    if (!firstPrompt) {
+      firstPrompt = message.id;
+      if (scenario === "prompt-auth") {
+        fail(message.id, -32000, "Authentication required");
+      } else if (scenario === "stale-permission") {
+        permissionId = "permission";
+        request(permissionId, "session/request_permission", {
+          sessionId: "scripted",
+          toolCall: { name: "write_file", kind: "edit", title: "Write" },
+          options: [
+            { optionId: "allow", kind: "allow_once" },
+            { optionId: "deny", kind: "reject_once" },
+          ],
+        });
+      }
+      continue;
+    }
+    send(firstPrompt, { stopReason: "end_turn" });
+    if (scenario === "late-rejected-steer")
+      queueMicrotask(() => {
+        fail(message.id, -32600, "No active turn to steer");
+      });
+    else send(message.id, { stopReason: "end_turn" });
+  }
+  process.exit(0);
+}
+
+if (scenario === "rejected-steer") {
+  let prompts = 0;
+  let firstPromptId: Id | undefined;
+  for await (const line of lines) {
+    const message = JSON.parse(line) as Message;
+    if (message.method === "initialize") {
+      process.stdout.write(
+        JSON.stringify({
+          jsonrpc: "2.0",
+          id: message.id,
+          result: { protocolVersion: 1 },
+        }) + "\n",
+      );
+      continue;
+    }
+    if (message.method === "session/new") {
+      process.stdout.write(
+        JSON.stringify({
+          jsonrpc: "2.0",
+          id: message.id,
+          result: {
+            sessionId: "rejected-steer-session",
+            configOptions: [
+              { id: "mode", currentValue: "default", options: [] },
+            ],
+          },
+        }) + "\n",
+      );
+      continue;
+    }
+    if (message.method === "session/set_config_option") {
+      assert.ok(message.params);
+      assert.equal(message.params.configId, "mode");
+      assert.equal(message.params.value, "auto");
+      process.stdout.write(
+        JSON.stringify({ jsonrpc: "2.0", id: message.id, result: {} }) + "\n",
+      );
+      continue;
+    }
+    if (message.method === "session/prompt") {
+      prompts += 1;
+      if (prompts === 1) firstPromptId = message.id;
+      if (prompts === 2) {
+        process.stdout.write(
+          JSON.stringify({
+            jsonrpc: "2.0",
+            id: message.id,
+            error: { code: -32600, message: "No active turn to steer" },
+          }) + "\n",
+        );
+        process.stdout.write(
+          JSON.stringify({
+            jsonrpc: "2.0",
+            id: firstPromptId,
+            result: { stopReason: "end_turn" },
+          }) + "\n",
+        );
+      }
+    }
+  }
+  process.exit(0);
+}
+
+function send(id: Id | undefined, result: unknown): void {
+  process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id, result }) + "\n");
+}
+
+function fail(id: Id | undefined, code: number, message: string): void {
+  process.stdout.write(
+    JSON.stringify({ jsonrpc: "2.0", id, error: { code, message } }) + "\n",
+  );
+}
+
+function request(
+  id: Id,
+  method: string,
+  params: Record<string, unknown>,
+): void {
+  process.stdout.write(
+    JSON.stringify({ jsonrpc: "2.0", id, method, params }) + "\n",
+  );
+}
 
 function replay(frame: Message): void {
   const id =
@@ -126,5 +282,19 @@ for (const frame of framesFor(fixture, scenario)) {
     process.exit(9);
 }
 for await (const line of lines) {
+  const message = JSON.parse(line) as Message;
+  const result = message.result;
+  // agy 1.5.20 auto-closes permissions after session/cancel. A client may
+  // still send its best-effort cancelled response after that close.
+  if (
+    typeof result === "object" &&
+    result !== null &&
+    "outcome" in result &&
+    typeof result.outcome === "object" &&
+    result.outcome !== null &&
+    "outcome" in result.outcome &&
+    result.outcome.outcome === "cancelled"
+  )
+    continue;
   assert.fail(`Unexpected ACP client frame: ${line}`);
 }

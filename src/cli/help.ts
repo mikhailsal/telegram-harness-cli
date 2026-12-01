@@ -58,7 +58,7 @@ export function help(command: string): string {
     return 'Usage: thc <command> [options]\n\nCommands: init, start, stop, status, doctor, tail, render, search, around, day, explain, attach\n\nExamples:\n  thc status\n  thc search "deployment retries"';
   const options =
     command === "init"
-      ? "\n\nInteractive: hidden bot token, owner ID, and explicit sandbox choice.\nReruns keep configuration and version; running agents are left running.\nOptions:\n  --token-file PATH   Use a private token file (mode 0600)\n  --user-id ID        Authorize this Telegram user\n  --sandbox MODE     read-only | workspace-write | danger-full-access\n  --no-start         Prepare without starting the service\n  --update           Select this CLI's package version explicitly\n  --to VERSION       Select an already installed compatible version\n  --force            Replace managed project instructions\n  --dir PATH         Set the target project directory"
+      ? "\n\nInteractive: hidden bot token, owner ID, and explicit sandbox choice.\nReruns keep configuration and version; running agents are left running.\nOptions:\n  --token-file PATH   Use a private token file (mode 0600)\n  --user-id ID        Authorize this Telegram user\n  --sandbox MODE     read-only | workspace-write | danger-full-access\n  --harness AGENT    codex | agy\n  --no-start         Prepare without starting the service\n  --update           Select this CLI's package version explicitly\n  --to VERSION       Select an already installed compatible version\n  --force            Replace managed project instructions\n  --dir PATH         Set the target project directory"
       : "";
   return `Usage: thc ${command} [options]\n\n${entry[0]}\n\nExamples:\n  ${entry[1]}\n  ${entry[2]}${options}`;
 }

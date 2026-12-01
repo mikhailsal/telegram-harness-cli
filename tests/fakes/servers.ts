@@ -10,6 +10,29 @@ type FakeEvent = Omit<AdapterEvent, "kind" | "turnId"> & {
   kind: string;
   turnId: string;
 };
+const deliverMethods = new Set([
+  "sendRichMessage",
+  "sendMessage",
+  "sendDocument",
+  "sendPhoto",
+]);
+
+async function requestBody(
+  req: IncomingMessage,
+): Promise<Record<string, unknown>> {
+  const chunks: Buffer[] = [];
+  for await (const chunk of req) chunks.push(Buffer.from(chunk as Uint8Array));
+  const bytes = Buffer.concat(chunks);
+  const contentType = req.headers["content-type"];
+  if (contentType?.startsWith("multipart/form-data")) {
+    const body = new Response(new Uint8Array(bytes), {
+      headers: { "content-type": contentType },
+    });
+    return Object.fromEntries(await body.formData());
+  }
+  return JSON.parse(bytes.toString() || "{}") as Record<string, unknown>;
+}
+
 export class FakeServices {
   readonly updates: object[] = [];
   readonly submissions: { correlationId: string; text: string }[] = [];
@@ -38,13 +61,7 @@ export class FakeServices {
     req: IncomingMessage,
     res: ServerResponse,
   ): Promise<void> {
-    const chunks: Buffer[] = [];
-    for await (const chunk of req)
-      chunks.push(Buffer.from(chunk as Uint8Array));
-    const body = JSON.parse(Buffer.concat(chunks).toString() || "{}") as Record<
-      string,
-      unknown
-    >;
+    const body = await requestBody(req);
     const path = req.url ?? "";
     if (this.harness(path, body, res)) return;
     this.bot(path, body, res);
@@ -121,7 +138,7 @@ export class FakeServices {
       );
       return;
     }
-    if (method === "sendRichMessage" || method === "sendMessage") {
+    if (deliverMethods.has(method)) {
       this.delivered.push({ method, body });
       if (this.holdDelivery && method === "sendRichMessage") {
         this.held.push(res);

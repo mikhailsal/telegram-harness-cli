@@ -89,3 +89,18 @@ it("keeps an acknowledged change when the agent returns no option list", async (
   await settings.configure({ effort: "low" }, () => Promise.resolve({}));
   expect(settings.current()?.effort).toBe("low");
 });
+
+it("only configures auto mode when the agent advertised the option", async () => {
+  const settings = new AcpSettings();
+  settings.update(configOptions.configOptions);
+  const calls: string[] = [];
+  await settings.configureMode("auto", (id, value) => {
+    calls.push(`${id}=${value}`);
+    return Promise.resolve({});
+  });
+  expect(calls).toEqual(["mode=auto"]);
+  const unavailable = new AcpSettings();
+  await unavailable.configureMode("auto", () => {
+    throw new Error("must not configure an unadvertised mode");
+  });
+});

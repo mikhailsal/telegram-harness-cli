@@ -67,6 +67,7 @@
 
 - [CLI error reference](errors.md)
 - [CLI guide](cli.md)
+- [Antigravity setup](agy.md)
 - [Testing guide](testing.md)
 - [Release checklist](release-checklist.md)
 - [Completed TODOs](todos-completed.md)

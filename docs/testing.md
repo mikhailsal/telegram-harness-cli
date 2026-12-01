@@ -35,6 +35,19 @@ artifact digests are checked again after the runs. Failed or partial records can
 workspace is removed after each run; the new Codex sessions follow the normal
 Codex retention policy.
 
+Run `npm run test:live -- --harness agy` to exercise the real Antigravity ACP
+process through the bridge. Sign in to Antigravity first. The runner uses the
+`agy` executable on PATH, or the executable in `THC_AGY_LIVE_EXECUTABLE`.
+It starts each run in a disposable workspace and app-data folder under
+`~/.gemini/thc-live-*`, sets the reasoning level to low, and sends Telegram
+updates through a local fake Bot API. It exercises restart during a turn,
+session resume, the queued answer, and an attempted write outside the
+test workspace. On failure, it prints the scratch folders with diagnostics.
+
+Use `npm run test:live -- --harness agy --offline` to exercise the bridge and
+adapter against recorded ACP fixtures. Release tagging uses the acceptance
+record described above.
+
 Before tagging, the owner goes through this manual checklist with a separate
 test bot in a Telegram client, or decides to release without it this time (see
 [Releasing and versioning](releasing.md)):

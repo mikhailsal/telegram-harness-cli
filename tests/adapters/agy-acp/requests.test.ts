@@ -41,6 +41,23 @@ it("maps permission requests and only permits one-shot options", () => {
   ).toBeUndefined();
 });
 
+it("shows the recorded shell command and exposes its sandbox flag for policy", () => {
+  const request = parseAcpRequest("session/request_permission", {
+    ...permission,
+    toolCall: {
+      name: "run_command",
+      kind: "execute",
+      title: "Run terminal command",
+      rawInput: { CommandLine: "printf test", BypassSandbox: true },
+    },
+  });
+  expect(request).toMatchObject({
+    kind: "approval",
+    approvalDetail: "printf test",
+    tool: { rawInput: { BypassSandbox: true } },
+  });
+});
+
 it("maps form questions and strips the recommendation marker", () => {
   const request = parseAcpRequest("elicitation/create", {
     sessionId: "s",

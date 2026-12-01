@@ -2,7 +2,7 @@ import { readFile, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { isAbsolute, join, resolve } from "node:path";
 import { z } from "zod";
-import { codexModes, harnessIds } from "../harnesses/ids.js";
+import { agyModes, codexModes, harnessIds } from "../harnesses/ids.js";
 
 export const tokenSchema = z.union([
   z.strictObject({ file: z.string().min(1) }),
@@ -56,6 +56,12 @@ export const configSchema = z.strictObject({
       daemon_autostart: true,
       executable: "codex",
     }),
+  agy: z
+    .strictObject({
+      adapter: z.enum(agyModes).default("acp"),
+      executable: z.string().min(1).default("agy"),
+    })
+    .default({ adapter: "acp", executable: "agy" }),
 });
 
 export type Config = z.infer<typeof configSchema>;

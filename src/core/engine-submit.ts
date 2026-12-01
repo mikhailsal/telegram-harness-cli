@@ -8,26 +8,37 @@ import { sentCursor } from "./harness-settings-notice.js";
 import { acceptReaction, trackReaction } from "./interactions.js";
 import { consumeTurnInbox, nextQueuedTurn, turnText } from "./queue.js";
 
+function pendingFollowup(ctx: RuntimeContext, active: Turn): Turn | undefined {
+  const mode = ctx.store.getCursor("followup-mode") ?? ctx.config.mode;
+  const followsActive = (turn: Turn): boolean =>
+    ctx.store.getCursor(`followup-of/${turn.id}`) === active.id;
+  if (
+    ctx.store
+      .listTurns(["submitting"])
+      .some((turn) => turn.sessionId === ctx.sessionId && followsActive(turn))
+  )
+    return;
+  // A button answer can join the running task in Queue mode too.
+  return nextQueuedTurn(
+    ctx,
+    (queued) =>
+      !followsActive(queued) &&
+      (mode === "steer" || Boolean(ctx.store.questionReply(queued.id))),
+  );
+}
+
 export async function steerTurn(
   ctx: RuntimeContext,
   statuses: TurnStatuses,
   active: Turn,
 ): Promise<void> {
-  const mode = ctx.store.getCursor("followup-mode") ?? ctx.config.mode;
   if (
     !active.externalTurnId ||
     !ctx.adapter.steer ||
     !ctx.adapter.capabilities.has("steer")
   )
     return;
-  // A button answer to Codex's question joins the running task in Queue mode
-  // too, as Codex's own client sends it.
-  const turn =
-    mode === "steer"
-      ? nextQueuedTurn(ctx)
-      : nextQueuedTurn(ctx, (queued) =>
-          Boolean(ctx.store.questionReply(queued.id)),
-        );
+  const turn = pendingFollowup(ctx, active);
   if (!turn) return;
   trackReaction(ctx, turn.id);
   const text = await turnText(ctx, turn);
@@ -41,10 +52,11 @@ export async function steerTurn(
     return;
   try {
     recordExecution(ctx, turn, "steer");
-    await ctx.adapter.steer(
+    const result = await ctx.adapter.steer(
       { correlationId: turn.id, text },
       active.externalTurnId,
     );
+    if (result === "pending") return;
     ctx.store.transitionTurn(turn.id, "submitting", "active", {
       externalTurnId: active.externalTurnId,
       updatedAt: ctx.now().toISOString(),

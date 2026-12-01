@@ -3,6 +3,7 @@ import { fileURLToPath } from "node:url";
 import { homedir } from "node:os";
 import type { HarnessAdapter } from "../adapters/contract.js";
 import type { Config } from "../core/config.js";
+import type { AgyProbeOptions } from "../harnesses/agy.js";
 import type { Store } from "../store/index.js";
 import { promisify } from "node:util";
 
@@ -23,6 +24,7 @@ export interface CliDependencies {
   ) => Promise<HarnessAdapter>;
   // Doctor's model/list call to the Codex daemon at this socket.
   listCodexModels?: (socket: string, signal: AbortSignal) => Promise<void>;
+  probeAgy?: (options: AgyProbeOptions) => Promise<void>;
   notifyStartupFailure?: (directory: string, error: unknown) => Promise<void>;
   startBridge?: (directory: string, config: Config) => Promise<void>;
   packageRoot: string;
@@ -40,6 +42,7 @@ export interface CliDependencies {
       env?: NodeJS.ProcessEnv;
       timeout?: number;
       inherit?: boolean;
+      onSpawn?: (pid: number) => Promise<void> | void;
     },
   ) => Promise<CommandResult>;
   isTTY: boolean;
@@ -77,6 +80,8 @@ export function defaults(): CliDependencies {
             env: options.env,
             stdio: "inherit",
           });
+          if (child.pid !== undefined)
+            Promise.resolve(options.onSpawn?.(child.pid)).catch(reject);
           child.once("error", reject);
           child.once("exit", (code) => {
             if (code === 0) resolve();

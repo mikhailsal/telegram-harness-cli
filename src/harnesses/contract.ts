@@ -17,6 +17,12 @@ export interface SearchProbeResult {
 export interface HarnessDefinition {
   readonly id: HarnessId;
   readonly displayName: string;
+  /** How a supervisor recovers after this harness process is confirmed gone. */
+  readonly restartPolicy?: "resume-interrupted";
+  /** Check local execution policy before starting the bridge. */
+  preflight?(directory: string, config: Config): Promise<unknown>;
+  /** A safe, copyable command to repair a harness login. */
+  loginCommand?(config: Config): string;
   /** The `harness_sessions.harness` value of a new session. */
   sessionKind(config: Config): string;
   /** Whether a saved session row belongs to this harness. */

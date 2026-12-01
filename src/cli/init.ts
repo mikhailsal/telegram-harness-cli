@@ -3,6 +3,7 @@ import { join, resolve } from "node:path";
 import { Store } from "../store/index.js";
 import { writeAgentInstructions } from "./skill.js";
 import { doctor } from "./admin.js";
+import { verifyAgy } from "./agy.js";
 import { respondWithPrivateIds } from "./identity.js";
 import { configSchema, loadConfig, resolveToken } from "../core/config.js";
 import type { CliDependencies } from "./context.js";
@@ -19,15 +20,19 @@ import {
 } from "./onboarding.js";
 import { withBotBinding } from "./bot-binding.js";
 import { withSetupLock } from "./setup-lock.js";
+import { switchHarness } from "./harness-switch.js";
 import { configureUnit, isRunning, isStopping } from "./service-unit.js";
 import {
   alreadyRunning,
   assertSettingsMatch,
+  chooseHarness,
   configuredDirectory,
   installedTarget,
   markFirstRun,
   onboardingFor,
   reportCliPath,
+  requestedHarness,
+  switchedConfig,
   type Onboarding,
 } from "./init-options.js";
 
@@ -108,6 +113,7 @@ async function userIdInput(
 async function configForInit(
   args: Arguments,
   deps: CliDependencies,
+  directory: string,
   token: string,
   secret: string,
 ) {
@@ -122,6 +128,7 @@ async function configForInit(
     token: { file: token },
     allowlist: [userId],
     sandbox,
+    harness: await chooseHarness(requestedHarness(args), directory, deps),
   });
   if (!parsed.success)
     throw new CliError(
@@ -259,6 +266,7 @@ export async function init(
     "token-file",
     "user-id",
     "sandbox",
+    "harness",
     "yes",
     "no-start",
     "update",
@@ -272,6 +280,7 @@ export async function init(
       "thc init --help",
       2,
     );
+  requestedHarness(args);
   const requested = resolve(flag(args, "dir") ?? deps.cwd);
   // A project folder that does not exist yet is created, as it always was.
   await mkdir(requested, { recursive: true });
@@ -291,7 +300,9 @@ async function initialize(
     await loadConfig(directory);
   }
   const prior = existing ? await loadConfig(directory) : undefined;
-  if (prior) assertSettingsMatch(args, prior, directory);
+  const target = requestedHarness(args);
+  const switching = Boolean(prior && target && target !== prior.harness);
+  if (prior) assertSettingsMatch(args, prior, directory, switching);
   const credentials = await initCredentials(args, deps, directory, prior);
   await withBotBinding(
     deps.home,
@@ -299,7 +310,11 @@ async function initialize(
     credentials.secret,
     deps.env,
     async () => {
-      if (prior && (await alreadyRunning(args, directory, deps, isRunning))) {
+      if (
+        prior &&
+        !switching &&
+        (await alreadyRunning(args, directory, deps, isRunning))
+      ) {
         deps.stdout(
           `Already initialized and running: ${directory}. Configuration edits take effect after thc stop and thc init.\n`,
         );
@@ -345,9 +360,13 @@ async function completeInit(
 ): Promise<void> {
   const { tokenPath, secret, interactive } = credentials;
   const existing = prior !== undefined;
+  const switching = switchedConfig(args, prior);
   const config =
-    prior ?? (await configForInit(args, deps, tokenPath ?? "", secret));
-  await verifyCodex(directory, config, deps);
+    switching ??
+    prior ??
+    (await configForInit(args, deps, directory, tokenPath ?? "", secret));
+  if (config.harness === "agy") await verifyAgy(config, directory, deps);
+  else await verifyCodex(directory, config, deps);
   await checkLinger(directory, deps);
   const version = await install(
     {
@@ -360,7 +379,10 @@ async function completeInit(
     await installedTarget(args, directory, existing),
   );
   if (interactive) await persistToken(interactive.path, interactive.token);
+  if (switching && prior)
+    await switchHarness(directory, prior, switching, deps);
   await writeInstalledState(directory, version, config, args, deps, existing);
   deps.stdout(`Initialized ${directory} with thc ${version}.\n`);
+  if (config.harness === "agy") deps.stdout("Network: open (agy).\n");
   reportCliPath(deps);
 }

@@ -83,6 +83,52 @@ it("frames calls, notifications, and typed RPC results", async () => {
   }
 });
 
+it("awaits the spawn hook before exposing the subprocess", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "thc-acp-"));
+  directories.push(directory);
+  const onSpawn = vi.fn((pid: number) => {
+    expect(pid).toBeGreaterThan(0);
+    return Promise.resolve();
+  });
+  const instance = new AcpTransport(
+    {
+      executable: process.execPath,
+      args: ["-e", childProgram],
+      cwd: directory,
+      env: process.env,
+      stderrPath: join(directory, "stderr.log"),
+      onSpawn,
+    },
+    () => undefined,
+    () => undefined,
+  );
+  try {
+    await instance.start();
+    expect(onSpawn).toHaveBeenCalledTimes(1);
+  } finally {
+    await instance.close();
+  }
+});
+
+it("terminates the child when its spawn hook rejects", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "thc-acp-"));
+  directories.push(directory);
+  const instance = new AcpTransport(
+    {
+      executable: process.execPath,
+      args: ["-e", childProgram],
+      cwd: directory,
+      env: process.env,
+      stderrPath: join(directory, "stderr.log"),
+      onSpawn: () => Promise.reject(new Error("recording failed")),
+    },
+    () => undefined,
+    () => undefined,
+  );
+  await expect(instance.start()).rejects.toThrow("recording failed");
+  await expect(instance.close()).resolves.toBeUndefined();
+});
+
 it("delivers server requests but ignores malformed output", async () => {
   const { instance, onMessage } = await transport();
   try {

@@ -62,6 +62,7 @@ export class QueueStore extends StoreBase {
     rotationUpdateId?: number,
   ): boolean {
     return this.atomic(() => {
+      if (this.getCursor("harness-switch")) return false;
       const active = this.getCursor("active-session");
       if ((active === "" ? undefined : active) !== previousSessionId)
         return false;
@@ -108,6 +109,45 @@ export class QueueStore extends StoreBase {
         )
         .run(endedAt, id).changes === 1
     );
+  }
+  private harnessBusy(): boolean {
+    return Boolean(
+      this.db
+        .prepare(
+          "SELECT 1 FROM turns WHERE status IN ('submitting','active','uncertain') LIMIT 1",
+        )
+        .get() ??
+      this.db
+        .prepare(
+          "SELECT 1 FROM pending_requests WHERE status IN ('pending','answering') LIMIT 1",
+        )
+        .get(),
+    );
+  }
+  reserveHarnessSwitch(target: string): boolean {
+    return this.atomic(() => {
+      if (this.harnessBusy()) return false;
+      this.setCursor("harness-switch", target);
+      return true;
+    });
+  }
+  finishHarnessSwitch(target: string, endedAt: string): boolean {
+    return this.atomic(() => {
+      if (this.getCursor("harness-switch") !== target || this.harnessBusy())
+        return false;
+      const prior = this.getCursor("active-session");
+      if (prior && !this.closeSession(prior, endedAt))
+        throw new Error("Cannot close the saved session during harness switch");
+      for (const cursor of [
+        "active-session",
+        "adapter-descriptor",
+        "adapter-cursor",
+        "settings-blocked",
+        "harness-switch",
+      ])
+        this.setCursor(cursor, "");
+      return true;
+    });
   }
   recordInbox(row: InboxInput): boolean {
     return (
@@ -282,6 +322,26 @@ export class QueueStore extends StoreBase {
         .run(updatedAt, id).changes === 1
     );
   }
+  requeueAuthRejected(
+    id: string,
+    sessionId: string,
+    updatedAt: string,
+  ): boolean {
+    return this.atomic(() => {
+      const moved = this.db
+        .prepare(
+          "UPDATE turns SET status='queued',sessionId=NULL,externalTurnId=NULL,updatedAt=? WHERE id=? AND sessionId=? AND status IN ('submitting','active','uncertain')",
+        )
+        .run(updatedAt, id, sessionId).changes;
+      if (moved !== 1) return false;
+      this.db
+        .prepare(
+          "UPDATE inbox SET status='assigned' WHERE turnId=? AND status='consumed'",
+        )
+        .run(id);
+      return true;
+    });
+  }
   transitionTurn(
     id: string,
     expected: TurnStatus,
@@ -294,7 +354,7 @@ export class QueueStore extends StoreBase {
     return (
       this.db
         .prepare(
-          "UPDATE turns SET status=?,sessionId=?,externalTurnId=?,updatedAt=?,result=? WHERE id=? AND status=?",
+          "UPDATE turns SET status=?,sessionId=?,externalTurnId=?,updatedAt=?,result=? WHERE id=? AND status=? AND (? <> 'submitting' OR NOT EXISTS (SELECT 1 FROM meta WHERE name='harness-switch' AND value<>''))",
         )
         .run(
           next,
@@ -306,6 +366,7 @@ export class QueueStore extends StoreBase {
           patch.result === undefined ? current.result : patch.result,
           id,
           expected,
+          next,
         ).changes === 1
     );
   }

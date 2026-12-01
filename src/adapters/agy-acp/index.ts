@@ -13,41 +13,27 @@ import {
   type TurnOutcome,
 } from "../contract.ts";
 import { EventQueue } from "../event-queue.ts";
-import { acpOutcome, acpUpdate } from "./events.ts";
-import {
-  cancelledRequestResult,
-  parseAcpRequest,
-  requestResult,
-  type AcpRequest,
-} from "./requests.ts";
+import { isAuthenticationError, steerRejected } from "./auth.ts";
+import { acpOutcome } from "./events.ts";
+import { AcpPendingRequests } from "./pending.ts";
+import { receiveAcpMessage } from "./receiver.ts";
+import { acpProcessOptions, type AcpAdapterOptions } from "./options.ts";
 import { openAcpSession } from "./session.ts";
-import { AcpSettings } from "./settings.ts";
 import {
-  AcpTransport,
-  type AcpIncoming,
-  type AcpProcessOptions,
-  type AcpRequestId,
-} from "./transport.ts";
+  AcpSettings,
+  configureForSubmit,
+  configureInitialMode,
+} from "./settings.ts";
+import {
+  ensureNewInput,
+  newAcpTurn,
+  promptFailure as settlePromptFailure,
+  promptResult as settlePromptResult,
+  type AcpActiveTurn,
+} from "./turn-state.ts";
+import { AcpTransport, type AcpIncoming } from "./transport.ts";
 
-export interface AcpAdapterOptions extends Omit<AcpProcessOptions, "args"> {
-  sessionId?: string;
-  args?: readonly string[];
-  botTokenEnv?: string;
-}
-
-interface ActiveTurn {
-  id: string;
-  correlationId: string;
-  chunks: string[];
-  generation: number;
-  cursor: number;
-  cancelling: boolean;
-}
-
-interface PendingRequest {
-  id: AcpRequestId;
-  request: AcpRequest;
-}
+export type { AcpAdapterOptions } from "./options.ts";
 
 export class AcpAdapter implements HarnessAdapter {
   readonly capabilities: ReadonlySet<AdapterCapability> = new Set([
@@ -63,32 +49,25 @@ export class AcpAdapter implements HarnessAdapter {
   private readonly queue = new EventQueue<AdapterEvent>();
   private readonly transport: AcpTransport;
   private readonly settings = new AcpSettings();
-  private readonly requests = new Map<string, PendingRequest>();
+  private readonly requests = new AcpPendingRequests();
   private readonly submitted = new Set<string>();
   private readonly cwd: string;
+  private readonly allowTool: AcpAdapterOptions["allowTool"];
+  private readonly mode: AcpAdapterOptions["mode"];
   private sessionId: string | undefined;
   private opening: Promise<AdapterSession> | undefined;
   private closed = false;
   private ready = false;
   private dispatching = false;
-  private turn: ActiveTurn | undefined;
+  private turn: AcpActiveTurn | undefined;
 
   constructor(options: AcpAdapterOptions) {
     this.cwd = options.cwd;
+    this.allowTool = options.allowTool;
+    this.mode = options.mode;
     this.sessionId = options.sessionId;
-    const env = Object.fromEntries(
-      Object.entries(options.env).filter(
-        ([key]) => key !== options.botTokenEnv,
-      ),
-    );
     this.transport = new AcpTransport(
-      {
-        executable: options.executable,
-        args: ["acp", "--disable-telemetry", ...(options.args ?? [])],
-        cwd: options.cwd,
-        env,
-        stderrPath: options.stderrPath,
-      },
+      acpProcessOptions(options),
       (message) => {
         this.receive(message);
       },
@@ -97,7 +76,6 @@ export class AcpAdapter implements HarnessAdapter {
       },
     );
   }
-
   private async open(): Promise<AdapterSession> {
     try {
       await this.transport.start();
@@ -109,6 +87,13 @@ export class AcpAdapter implements HarnessAdapter {
       if (this.closed) throw new Error("ACP adapter is closed");
       this.sessionId = session.sessionId;
       this.settings.update(session.configOptions);
+      await configureInitialMode(this.settings, this.mode, (configId, value) =>
+        this.transport.call("session/set_config_option", {
+          sessionId: session.sessionId,
+          configId,
+          value,
+        }),
+      );
       this.ready = true;
       return { id: session.sessionId };
     } catch (error) {
@@ -116,100 +101,164 @@ export class AcpAdapter implements HarnessAdapter {
       throw error;
     }
   }
-
   newSession(): Promise<AdapterSession> {
     if (this.closed) return Promise.reject(new Error("ACP adapter is closed"));
     return (this.opening ??= this.open());
   }
-
   async reconcile(): Promise<AdapterEvent[]> {
     if (this.sessionId) await this.newSession();
     // ACP does not send stable history event IDs. Replay during session/load
     // rebuilds the agent's context without redelivering old Telegram messages.
     return [];
   }
-
   async submit(input: AdapterInput): Promise<{ turnId: string }> {
     const sessionId = this.activeSessionId();
     if (this.turn || this.dispatching) throw new Error("An ACP turn is active");
-    this.ensureNewInput(input);
+    ensureNewInput(this.submitted, input.correlationId);
     this.dispatching = true;
     try {
-      await this.settings.configure(input.settings, (configId, value) =>
-        this.transport.call("session/set_config_option", {
-          sessionId,
-          configId,
-          value,
-        }),
-      );
+      if (
+        !(await configureForSubmit(
+          this.settings,
+          input.settings,
+          (configId, value) =>
+            this.transport.call("session/set_config_option", {
+              sessionId,
+              configId,
+              value,
+            }),
+        ))
+      ) {
+        const turn = newAcpTurn(input.correlationId);
+        this.turn = turn;
+        this.emit(turn, { kind: "turn-started" });
+        this.emit(turn, { kind: "turn-error", errorCode: "modelNotFound" });
+        this.finish(turn, "failed");
+        return { turnId: turn.id };
+      }
       this.activeSessionId();
-      const turn = {
-        id: randomUUID(),
-        correlationId: input.correlationId,
-        chunks: [],
-        generation: 0,
-        cursor: 0,
-        cancelling: false,
-      };
+      const turn = newAcpTurn(input.correlationId);
       this.turn = turn;
       this.emit(turn, { kind: "turn-started" });
-      this.prompt(turn, input);
+      await this.prompt(turn, input, turn.generation, true);
       return { turnId: turn.id };
     } finally {
       this.dispatching = false;
     }
   }
-
-  steer(input: AdapterInput, turnId: string): Promise<void> {
-    return Promise.resolve().then(() => {
-      const turn = this.turn;
-      if (turn?.id !== turnId || turn.cancelling)
-        throw new SteerRejectedError();
-      this.ensureNewInput(input);
-      this.prompt(turn, input);
-    });
+  async steer(input: AdapterInput, turnId: string): Promise<"pending"> {
+    const turn = this.turn;
+    if (turn?.id !== turnId || turn.cancelling || turn.steering)
+      throw new SteerRejectedError();
+    ensureNewInput(this.submitted, input.correlationId);
+    const generation = turn.generation + 1;
+    turn.steering = { generation, input, priorOutcome: undefined };
+    try {
+      await this.prompt(turn, input, generation, false);
+      return "pending";
+    } catch (error) {
+      if (turn.steering.generation === generation) turn.steering = undefined;
+      throw error;
+    }
   }
-
-  private ensureNewInput(input: AdapterInput): void {
-    if (this.submitted.has(input.correlationId))
-      throw new Error("Correlation ID already submitted");
-  }
-
-  private prompt(turn: ActiveTurn, input: AdapterInput): void {
+  private async prompt(
+    turn: AcpActiveTurn,
+    input: AdapterInput,
+    generation: number,
+    accepted: boolean,
+  ): Promise<void> {
     const sessionId = this.activeSessionId();
     this.submitted.add(input.correlationId);
-    this.emit(turn, {
-      kind: "input",
-      text: input.text,
-      correlationId: input.correlationId,
-    });
-    const generation = ++turn.generation;
-    void this.transport
-      .call(
-        "session/prompt",
-        { sessionId, prompt: [{ type: "text", text: input.text }] },
-        null,
-      )
-      .then(
-        (result) => {
-          this.finish(turn, generation, acpOutcome(result));
-        },
-        () => {
-          this.finish(turn, generation, "failed");
-        },
-      );
+    if (accepted)
+      this.emit(turn, {
+        kind: "input",
+        text: input.text,
+        correlationId: input.correlationId,
+      });
+    const call = this.transport.dispatch(
+      "session/prompt",
+      { sessionId, prompt: [{ type: "text", text: input.text }] },
+      null,
+    );
+    await call.written;
+    void call.result.then(
+      (result) => {
+        this.promptResult(turn, generation, acpOutcome(result));
+      },
+      (error: unknown) => {
+        this.promptFailure(turn, generation, error);
+      },
+    );
   }
-
-  private finish(turn: ActiveTurn, generation: number, outcome: TurnOutcome) {
-    // ACP finishes the previous prompt early when steer sends a new prompt.
-    if (this.turn !== turn || turn.generation !== generation) return;
+  private promptResult(
+    turn: AcpActiveTurn,
+    generation: number,
+    outcome: TurnOutcome,
+  ): void {
+    if (this.turn !== turn) return;
+    const result = settlePromptResult(turn, generation, outcome);
+    if (result.kind !== "finish") return;
+    if (result.cancelBefore !== undefined)
+      this.resolveRequests(turn, result.cancelBefore, true);
+    if (result.acceptedInput)
+      this.emit(turn, {
+        kind: "input",
+        text: result.acceptedInput.text,
+        correlationId: result.acceptedInput.correlationId,
+      });
+    this.finish(turn, result.outcome);
+  }
+  private promptFailure(
+    turn: AcpActiveTurn,
+    generation: number,
+    error: unknown,
+  ): void {
+    if (this.turn !== turn) return;
+    const result = settlePromptFailure(turn, generation);
+    if (result.kind === "steer-rejected") {
+      this.submitted.delete(result.correlationId);
+      this.emit(turn, steerRejected(result.correlationId, error));
+      if (isAuthenticationError(error)) {
+        this.authRequired(turn, result.correlationId);
+        return;
+      }
+      if (result.priorOutcome !== undefined)
+        this.finish(turn, result.priorOutcome);
+      return;
+    }
+    if (result.kind === "failed") {
+      if (isAuthenticationError(error)) {
+        this.authRequired(turn, turn.correlationId);
+        return;
+      }
+      this.finish(turn, "failed");
+    }
+  }
+  private finish(turn: AcpActiveTurn, outcome: TurnOutcome) {
+    if (this.turn !== turn) return;
     this.resolveRequests(turn);
     if (turn.chunks.length)
       this.emit(turn, { kind: "output", text: turn.chunks.join("") });
     this.emit(turn, { kind: "turn-completed", outcome });
     this.turn = undefined;
   }
-
+  private authRequired(turn: AcpActiveTurn, correlationId: string): void {
+    if (!this.sessionId || this.turn !== turn) return;
+    this.emit(turn, {
+      kind: "submit-auth-required",
+      correlationId,
+      errorCode: "authenticationRequired",
+    });
+    this.ready = false;
+    this.turn = undefined;
+    this.queue.push({
+      kind: "error",
+      sessionId: this.sessionId,
+      cursor: `authentication/${randomUUID()}`,
+      errorCode: "authenticationRequired",
+    });
+    void this.transport.close();
+  }
   async interrupt(turnId: string): Promise<void> {
     const turn = this.turn;
     if (turn?.id !== turnId || turn.cancelling) return;
@@ -218,33 +267,23 @@ export class AcpAdapter implements HarnessAdapter {
       await this.transport.notify("session/cancel", {
         sessionId: this.activeSessionId(),
       });
-      // agy closes its pending requests itself when it handles session/cancel.
-      if (this.turn === turn) this.resolveRequests(turn);
+      if (this.turn === turn) this.resolveRequests(turn, Infinity, true);
     } catch (error) {
       turn.cancelling = false;
       throw error;
     }
   }
-
   async approve(decision: ApprovalDecision): Promise<void> {
     const turn = this.turn;
-    const pending = this.requests.get(decision.requestId);
-    if (!turn || turn.cancelling || !pending)
-      throw new Error("ACP request is no longer pending");
-    const result = requestResult(pending.request, decision.decision);
-    this.requests.delete(decision.requestId);
-    try {
-      await this.transport.respond(pending.id, result);
-    } catch (error) {
-      if (this.turn === turn) this.requests.set(decision.requestId, pending);
-      throw error;
-    }
-    this.emit(turn, {
-      kind: "approval-resolved",
-      requestId: decision.requestId,
-    });
+    await this.requests.approve(
+      decision,
+      turn,
+      (id, result) => this.transport.respond(id, result),
+      (event) => {
+        if (turn) this.emit(turn, event);
+      },
+    );
   }
-
   observe(): AsyncIterable<AdapterEvent> {
     return this.queue;
   }
@@ -290,53 +329,46 @@ export class AcpAdapter implements HarnessAdapter {
   }
 
   private receive(message: AcpIncoming): void {
-    if (message.id !== undefined) {
-      void this.receiveRequest(message, message.id).catch(() => undefined);
-      return;
-    }
-    if (message.method !== "session/update" || !this.sessionId) return;
-    const update = acpUpdate(message.params, this.sessionId);
-    if (update?.kind === "settings") this.settings.update(update.options);
-    if (!this.ready || !this.turn) return;
-    if (update?.kind === "chunk") this.turn.chunks.push(update.text);
-    if (update?.kind === "progress")
-      this.emit(this.turn, { kind: "progress", progress: update.progress });
+    const turn = this.turn;
+    receiveAcpMessage({
+      message,
+      sessionId: this.sessionId,
+      ready: this.ready,
+      turn,
+      requests: this.requests,
+      allowTool: this.allowTool,
+      respond: (id, result) => this.transport.respond(id, result),
+      reject: (id, code, detail) => this.transport.reject(id, code, detail),
+      updateSettings: (options) => {
+        this.settings.update(options);
+      },
+      emit: (active, event) => {
+        this.emit(active as AcpActiveTurn, event);
+      },
+      isCurrent: (active, generation) =>
+        this.turn === active &&
+        !active.cancelling &&
+        active.generation === generation,
+    });
   }
 
-  private async receiveRequest(message: AcpIncoming, id: AcpRequestId) {
-    const request = parseAcpRequest(message.method, message.params);
-    if (!request)
-      return this.transport.reject(id, -32602, "Unsupported ACP request");
-    const turn = this.turn;
-    if (!turn || turn.cancelling || request.sessionId !== this.sessionId)
-      return this.transport.respond(id, cancelledRequestResult(request));
-    const requestId = `${turn.id}/${typeof id}/${String(id)}`;
-    if (this.requests.has(requestId)) return;
-    this.requests.set(requestId, { id, request });
-    this.emit(
-      turn,
-      request.kind === "question"
-        ? {
-            kind: "question-requested",
-            requestId,
-            questions: request.questions,
-          }
-        : {
-            kind: "approval-requested",
-            requestId,
-            approvalDetail: request.approvalDetail,
-          },
+  private resolveRequests(
+    turn: AcpActiveTurn,
+    generation = Infinity,
+    answerCancelled = false,
+  ): void {
+    this.requests.resolve(
+      generation,
+      answerCancelled,
+      (id, result) => this.transport.respond(id, result),
+      (event) => {
+        this.emit(turn, event);
+      },
     );
   }
 
-  private resolveRequests(turn: ActiveTurn): void {
-    for (const requestId of this.requests.keys())
-      this.emit(turn, { kind: "approval-resolved", requestId });
-    this.requests.clear();
-  }
-
   private emit(
-    turn: ActiveTurn,
+    turn: AcpActiveTurn,
     event: Omit<AdapterEvent, "sessionId" | "cursor" | "turnId">,
   ): void {
     if (!this.sessionId) return;

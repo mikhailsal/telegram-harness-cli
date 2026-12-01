@@ -8,6 +8,16 @@ type Completion = "completed" | "failed" | "interrupted";
 export function completionStatus(event: AdapterEvent): Completion {
   return event.outcome ?? "completed";
 }
+function interruptedText(
+  ctx: RuntimeContext,
+  strings: (typeof catalog)[keyof typeof catalog],
+  cursor: string,
+): string {
+  if (cursor.startsWith("lost/")) return strings.interruptedRestart;
+  return ctx.config.harness === "agy"
+    ? strings.agyInterrupted
+    : strings.interrupted;
+}
 export function completionText(
   ctx: RuntimeContext,
   turn: Turn,
@@ -21,9 +31,9 @@ export function completionText(
   const final =
     status === "completed"
       ? text || strings.empty
-      : status === "interrupted" && event.cursor.startsWith("lost/")
-        ? strings.interruptedRestart
-        : strings[status];
+      : status === "interrupted"
+        ? interruptedText(ctx, strings, event.cursor)
+        : strings.failed;
   return turn.source === "terminal" && !continuedTurnId(ctx.store, turn)
     ? `${ctx.config.non_tg_marker} ${final}`
     : final;

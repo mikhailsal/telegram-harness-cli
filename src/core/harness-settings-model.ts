@@ -5,6 +5,7 @@ import type { DesiredSettings } from "./settings-audit.js";
 
 export const maxModelButtons = 24;
 export interface SettingsState {
+  agent?: string;
   models: HarnessModel[];
   running: HarnessSettings | undefined;
   desired: DesiredSettings | undefined;
@@ -100,6 +101,7 @@ export function modelCard(language: Language, state: SettingsState): Card {
   const shown = visibleModels(state).slice(0, maxModelButtons);
   const lines = [
     fill(language, "modelCard", {
+      agent: state.agent,
       model: current?.id ?? state.running?.model ?? "unknown",
       effort: effortLabel(language, currentEffort(state)),
     }),
@@ -110,7 +112,7 @@ export function modelCard(language: Language, state: SettingsState): Card {
   ];
   if (visibleModels(state).length > shown.length)
     lines.push(fill(language, "otherModels"));
-  lines.push("", fill(language, "modelHint"));
+  lines.push("", fill(language, "modelHint", { agent: state.agent }));
   return {
     text: lines.join("\n"),
     buttons: shown.map((model, index) => [

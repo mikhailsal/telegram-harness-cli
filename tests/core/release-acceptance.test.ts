@@ -3,6 +3,8 @@ import { dirname, join, resolve } from "node:path";
 import { expect, it, vi } from "vitest";
 import {
   liveOptions,
+  liveHarness,
+  runAgyAcceptance,
   newRecord,
   runAcceptance,
   runLive,
@@ -116,6 +118,37 @@ it("pins a low effort unless the run names a model or an effort", () => {
     ["--speed", "fast"],
   ])
     expect(() => args(...bad)).toThrow("Usage");
+});
+
+it("selects the offline agy lane without changing Codex options or its receipt", () => {
+  expect(liveHarness(["node", "script"])).toEqual({
+    harness: "codex",
+    offline: false,
+    args: ["node", "script"],
+  });
+  expect(
+    liveHarness(["node", "script", "--harness", "agy", "--offline"]),
+  ).toEqual({
+    harness: "agy",
+    offline: true,
+    args: ["node", "script"],
+  });
+  const calls: string[][] = [];
+  runAgyAcceptance(
+    ["node", "script", "--harness=agy", "--offline"],
+    (program, args) => {
+      calls.push([program, ...args]);
+      return "";
+    },
+  );
+  expect(calls).toHaveLength(2);
+  expect(calls.map((call) => call.at(-1))).toEqual([
+    "agy-runtime.test.ts",
+    "adapter.test.ts",
+  ]);
+  expect(() => liveHarness(["node", "script", "--harness", "tmux"])).toThrow(
+    "Usage",
+  );
 });
 
 it("rejects changed sources, artifact, dirty trees, and failed adapters", async () => {

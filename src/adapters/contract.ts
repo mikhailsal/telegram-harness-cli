@@ -70,6 +70,8 @@ export interface AdapterEvent {
     | "approval-requested"
     | "question-requested"
     | "approval-resolved"
+    | "steer-rejected"
+    | "submit-auth-required"
     | "turn-error"
     | "error";
   sessionId: string;
@@ -84,8 +86,8 @@ export interface AdapterEvent {
   outcome?: TurnOutcome;
   /** turn-started: the earlier turn this one continues. */
   rootTurnId?: string;
-  /** turn-error: modelNotFound when the harness rejected the turn's model. */
-  errorCode?: "modelNotFound" | "other";
+  /** The reason an agent rejected a turn or became unavailable. */
+  errorCode?: "modelNotFound" | "authenticationRequired" | "other";
   /** question-requested: the questions, in order. */
   questions?: AdapterQuestion[];
   /** approval-requested: the command or reason shown on the card. */
@@ -115,7 +117,11 @@ export interface HarnessAdapter {
   reconcile(cursor?: string): Promise<AdapterEvent[]>;
   attach(): Promise<AdapterAttachment>;
   close(): Promise<void>;
-  steer?(input: AdapterInput, turnId: string): Promise<void>;
+  /** A pending steer is confirmed by an input event or refused by a steer-rejected event. */
+  steer?(
+    input: AdapterInput,
+    turnId: string,
+  ): Promise<void> | Promise<"pending">;
   compact?(): Promise<void>;
   pendingState?(): Promise<"none" | "some" | "unknown">;
   listModels?(signal: AbortSignal): Promise<HarnessModel[]>;

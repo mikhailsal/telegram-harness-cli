@@ -1,71 +1,10 @@
 import assert from "node:assert/strict";
-import { chmod, copyFile, mkdtemp, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { fileURLToPath } from "node:url";
 import { expect, it } from "vitest";
-import { AcpAdapter } from "../../../src/adapters/agy-acp/index.ts";
-import {
-  SteerRejectedError,
-  type AdapterEvent,
-} from "../../../src/adapters/contract.ts";
-
-const fake = fileURLToPath(
-  new URL("../../fakes/agy-acp-agent.ts", import.meta.url),
-);
+import { SteerRejectedError } from "../../../src/adapters/contract.ts";
+import { createAdapter, submit, until } from "./fixture.ts";
 const fresh = "turn-and-denied-write";
 const saved = "kill-resume-load";
 const savedId = "0f2d30f2-4ba2-47df-a39b-b01d6a21914e";
-
-async function createAdapter(fixture: string, mode = "", sessionId?: string) {
-  const directory = await mkdtemp(join(tmpdir(), "thc-agy-acp-"));
-  const executable = join(directory, "agy.ts");
-  await copyFile(fake, executable);
-  await chmod(executable, 0o700);
-  const adapter = new AcpAdapter({
-    cwd: directory,
-    executable,
-    stderrPath: join(directory, "acp.stderr"),
-    args: [
-      fileURLToPath(
-        new URL(`../../fixtures/agy-acp/${fixture}.jsonl`, import.meta.url),
-      ),
-      mode,
-    ],
-    env: {
-      ...process.env,
-      THC_ACP_TEST_BOT_TOKEN: "test-only",
-      THC_ACP_TEST_PRESERVED: "yes",
-    },
-    botTokenEnv: "THC_ACP_TEST_BOT_TOKEN",
-    ...(sessionId === undefined ? {} : { sessionId }),
-  });
-  return {
-    adapter,
-    events: adapter.observe()[Symbol.asyncIterator](),
-    async close() {
-      await adapter.close();
-      await rm(directory, { recursive: true, force: true });
-    },
-  };
-}
-
-async function until(
-  events: AsyncIterator<AdapterEvent>,
-  kind: AdapterEvent["kind"],
-) {
-  const seen: AdapterEvent[] = [];
-  for (;;) {
-    const next = await events.next();
-    if (next.done) throw new Error(`ACP stopped before ${kind}`);
-    seen.push(next.value);
-    if (next.value.kind === kind) return { event: next.value, seen };
-  }
-}
-
-function submit(adapter: AcpAdapter, id: string) {
-  return adapter.submit({ correlationId: id, text: id });
-}
 
 it("opens a session, emits the answer once, and answers a denied tool request", async () => {
   const context = await createAdapter(fresh);
@@ -247,6 +186,159 @@ it("keeps the turn open on steer and interrupts a later turn", async () => {
       turnId: later.turnId,
       outcome: "interrupted",
     });
+  } finally {
+    await context.close();
+  }
+});
+
+it("preserves the original result when ACP definitively rejects a pending steer", async () => {
+  const context = await createAdapter(
+    fresh,
+    "rejected-steer",
+    undefined,
+    undefined,
+    "auto",
+  );
+  try {
+    await context.adapter.newSession();
+    const first = await submit(context.adapter, "first");
+    await expect(
+      context.adapter.steer(
+        { correlationId: "follow", text: "follow" },
+        first.turnId,
+      ),
+    ).resolves.toBe("pending");
+    const rejected = await until(context.events, "steer-rejected");
+    expect(rejected.event).toMatchObject({
+      turnId: first.turnId,
+      correlationId: "follow",
+    });
+    const completion = await until(context.events, "turn-completed");
+    expect(completion.event).toMatchObject({
+      turnId: first.turnId,
+      outcome: "completed",
+      correlationId: "first",
+    });
+    expect(
+      completion.seen.some(
+        (event) => event.kind === "input" && event.correlationId === "follow",
+      ),
+    ).toBe(false);
+  } finally {
+    await context.close();
+  }
+});
+
+it("denies an unauthorized tool before creating a Telegram approval card", async () => {
+  const context = await createAdapter(fresh, "", undefined, (tool) =>
+    Promise.resolve(tool.name !== "write_file"),
+  );
+  try {
+    await context.adapter.newSession();
+    await submit(context.adapter, "ping");
+    await until(context.events, "turn-completed");
+    await submit(context.adapter, "write");
+    const completion = await until(context.events, "turn-completed");
+    expect(
+      completion.seen.some((event) => event.kind === "approval-requested"),
+    ).toBe(false);
+  } finally {
+    await context.close();
+  }
+});
+
+it("emits auth recovery events in order and closes the ACP child", async () => {
+  const context = await createAdapter(fresh, "prompt-auth");
+  try {
+    await context.adapter.newSession();
+    await submit(context.adapter, "auth-turn");
+    const auth = await until(context.events, "submit-auth-required");
+    expect(auth.event).toMatchObject({
+      correlationId: "auth-turn",
+      errorCode: "authenticationRequired",
+    });
+    const error = await until(context.events, "error");
+    expect(error.event.errorCode).toBe("authenticationRequired");
+    expect(error.seen.some((event) => event.kind === "turn-completed")).toBe(
+      false,
+    );
+    expect(await context.adapter.pendingState()).toBe("unknown");
+  } finally {
+    await context.close();
+  }
+});
+
+it("normalizes an unavailable configured model before prompt dispatch", async () => {
+  const context = await createAdapter(fresh, "model-reject");
+  try {
+    await context.adapter.newSession();
+    const result = await context.adapter.submit({
+      correlationId: "missing-model",
+      text: "must not reach prompt",
+      settings: { model: "removed" },
+    });
+    const error = await until(context.events, "turn-error");
+    expect(error.event).toMatchObject({
+      turnId: result.turnId,
+      errorCode: "modelNotFound",
+    });
+    expect((await until(context.events, "turn-completed")).event).toMatchObject(
+      {
+        turnId: result.turnId,
+        outcome: "failed",
+      },
+    );
+  } finally {
+    await context.close();
+  }
+});
+
+it("keeps an already-ended original result until late steer rejection", async () => {
+  const context = await createAdapter(fresh, "late-rejected-steer");
+  try {
+    await context.adapter.newSession();
+    const first = await submit(context.adapter, "first");
+    await expect(
+      context.adapter.steer(
+        { correlationId: "follow", text: "follow" },
+        first.turnId,
+      ),
+    ).resolves.toBe("pending");
+    const rejected = await until(context.events, "steer-rejected");
+    const completed = await until(context.events, "turn-completed");
+    expect(rejected.event.correlationId).toBe("follow");
+    expect(completed.event).toMatchObject({
+      correlationId: "first",
+      outcome: "completed",
+    });
+  } finally {
+    await context.close();
+  }
+});
+
+it("cancels a stale permission when an accepted steer replaces its generation", async () => {
+  const context = await createAdapter(fresh, "stale-permission");
+  try {
+    await context.adapter.newSession();
+    const first = await submit(context.adapter, "first");
+    const pending = await until(context.events, "approval-requested");
+    assert.ok(pending.event.requestId);
+    await expect(
+      context.adapter.steer(
+        { correlationId: "follow", text: "follow" },
+        first.turnId,
+      ),
+    ).resolves.toBe("pending");
+    const completed = await until(context.events, "turn-completed");
+    expect(completed.seen).toContainEqual(
+      expect.objectContaining({
+        kind: "approval-resolved",
+        requestId: pending.event.requestId,
+      }),
+    );
+    expect(completed.seen).toContainEqual(
+      expect.objectContaining({ kind: "input", correlationId: "follow" }),
+    );
   } finally {
     await context.close();
   }

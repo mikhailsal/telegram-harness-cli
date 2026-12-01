@@ -7,6 +7,12 @@ const permission = z.object({
     kind: z.enum(["edit", "execute", "other"]),
     name: z.string().min(1),
     title: z.string().min(1).optional(),
+    rawInput: z
+      .object({
+        CommandLine: z.string().min(1).optional(),
+        BypassSandbox: z.boolean().optional(),
+      })
+      .optional(),
     locations: z
       .array(
         z.object({
@@ -81,7 +87,7 @@ function parseApproval(value: unknown): AcpApprovalRequest | undefined {
     sessionId,
     tool: toolCall,
     approvalDetail: [
-      toolCall.title ?? toolCall.name,
+      toolCall.rawInput?.CommandLine ?? toolCall.title ?? toolCall.name,
       ...toolCall.locations.map(({ path }) => path),
     ].join("\n"),
     allowOptionId,

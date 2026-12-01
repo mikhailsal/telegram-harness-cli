@@ -1,12 +1,15 @@
 import { readFile, realpath } from "node:fs/promises";
 import { isAbsolute, join, resolve } from "node:path";
-import type { Config } from "../core/config.js";
+import { parseConfig, type Config } from "../core/config.js";
+import type { HarnessId } from "../harnesses/ids.js";
 import { openStore, readStoreIdentity } from "../store/index.js";
 import type { Arguments } from "./arguments.js";
 import { flag } from "./arguments.js";
 import type { CliDependencies } from "./context.js";
 import { CliError } from "./errors.js";
+import { programVersion } from "./agy.js";
 import { sharesSchema } from "./install.js";
+import { prompt } from "./onboarding.js";
 import { exists } from "./paths.js";
 
 async function resolvesTo(path: string, target: string): Promise<boolean> {
@@ -89,6 +92,58 @@ function sameTokenFile(
 ): boolean {
   return "file" in token && resolve(directory, token.file) === resolve(path);
 }
+
+export function requestedHarness(args: Arguments): HarnessId | undefined {
+  const harness = flag(args, "harness");
+  if (harness === undefined || harness === "codex" || harness === "agy")
+    return harness;
+  throw new CliError(
+    "E_USAGE",
+    "Expected --harness codex or agy",
+    "thc init --help",
+    2,
+  );
+}
+
+export async function chooseHarness(
+  requested: HarnessId | undefined,
+  directory: string,
+  deps: CliDependencies,
+): Promise<HarnessId> {
+  if (requested) return requested;
+  const [codex, agy] = await Promise.all(
+    (["codex", "agy"] as const).map((name) =>
+      programVersion(name, directory, deps),
+    ),
+  );
+  if (!agy) return "codex";
+  if (!codex) return "agy";
+  if (!deps.isTTY) return "codex";
+  const answer = (
+    await prompt("Coding agent (codex or agy) [codex]: ")
+  ).toLowerCase();
+  if (answer === "agy") return "agy";
+  if (!answer || answer === "codex") return "codex";
+  throw new CliError(
+    "E_USAGE",
+    "Expected codex or agy",
+    "thc init --harness codex|agy",
+    2,
+  );
+}
+
+export function switchedConfig(
+  args: Arguments,
+  prior?: Config,
+): Config | undefined {
+  const harness = requestedHarness(args);
+  if (!prior || !harness || prior.harness === harness) return;
+  return parseConfig({
+    ...prior,
+    harness,
+    sandbox: flag(args, "sandbox") ?? prior.sandbox,
+  });
+}
 /**
  * A configured folder keeps its saved settings. An explicit setting that
  * contradicts them is an error rather than a silently ignored flag.
@@ -97,12 +152,15 @@ export function assertSettingsMatch(
   args: Arguments,
   saved: Config,
   directory: string,
+  changingHarness = false,
 ): void {
   const sandbox = flag(args, "sandbox");
   const userId = flag(args, "user-id");
   const tokenFile = flag(args, "token-file");
   const differing = [
-    sandbox !== undefined && sandbox !== saved.sandbox ? "--sandbox" : "",
+    !changingHarness && sandbox !== undefined && sandbox !== saved.sandbox
+      ? "--sandbox"
+      : "",
     userId !== undefined && !saved.allowlist.includes(Number(userId))
       ? "--user-id"
       : "",

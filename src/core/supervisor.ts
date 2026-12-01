@@ -1,12 +1,13 @@
 import { randomUUID } from "node:crypto";
 import type { HarnessAdapter } from "../adapters/contract.js";
-import { catalog } from "../channels/index.js";
+import { catalog, transientIntent } from "../channels/index.js";
 import type { HarnessDefinition } from "../harnesses/contract.js";
 import { harnessDefinition } from "../harnesses/registry.js";
 import type { RuntimeContext } from "./context.js";
 import type { TurnEngine } from "./engine.js";
 import { sendWelcome } from "./runtime-poll.js";
 import { delay, stopped, untilAbort } from "./runtime-util.js";
+import { offlineAdapter } from "./runtime-util.js";
 
 export type AdapterFactory = (
   context: RuntimeContext,
@@ -20,6 +21,8 @@ export class Supervisor {
   private readonly ctx: RuntimeContext;
   private readonly engine: TurnEngine;
   private readonly options: SupervisorOptions;
+  private attachParked = false;
+  private resumeAttach: (() => void) | undefined;
   constructor(
     ctx: RuntimeContext,
     engine: TurnEngine,
@@ -171,15 +174,17 @@ export class Supervisor {
     replay: import("../adapters/contract.js").AdapterEvent[];
   }> {
     try {
-      return { adapter, replay: await this.restore(adapter, descriptor) };
+      const replay = await this.restore(adapter, descriptor);
+      if (
+        this.harness.restartPolicy === "resume-interrupted" &&
+        (await adapter.pendingState?.()) === "none"
+      )
+        await this.interruptLostTurns();
+      return { adapter, replay };
     } catch (error) {
       if (!this.sessionLost(error)) throw error;
-      if (!this.canReplaceIdle()) {
-        if (!this.hasMaterializedHistory() || !this.canInterruptLostTurns())
-          throw error;
-        await this.interruptLostTurns();
-        if (!this.canReplaceIdle()) throw error;
-      }
+      await this.clearLostTurns(error);
+      const prior = this.ctx.sessionId;
       const replacement = await this.options.freshFactory(this.ctx);
       try {
         await this.activate(replacement, this.ctx.sessionId);
@@ -189,8 +194,36 @@ export class Supervisor {
       }
       this.ctx.adapter = replacement;
       await adapter.close().catch(() => undefined);
+      if (this.ctx.config.harness === "agy")
+        await this.noticeSessionLost(prior);
       return { adapter: replacement, replay: [] };
     }
+  }
+  private async clearLostTurns(error: unknown): Promise<void> {
+    if (this.canReplaceIdle()) return;
+    if (
+      this.harness.restartPolicy !== "resume-interrupted" &&
+      (!this.hasMaterializedHistory() || !this.canInterruptLostTurns())
+    )
+      throw error;
+    await this.interruptLostTurns();
+    if (!this.canReplaceIdle()) throw error;
+  }
+  private async noticeSessionLost(prior: string): Promise<void> {
+    const { store, config } = this.ctx;
+    const language = store.getCursor("language") === "ru" ? "ru" : "en";
+    const chat = store.getCursor("chat-id") ?? String(config.allowlist[0]);
+    await this.ctx.transient
+      .send(
+        transientIntent(
+          `session-replaced/${prior}`,
+          "command",
+          chat,
+          this.ctx.now(),
+        ),
+        catalog[language].agySessionLost,
+      )
+      .catch(() => undefined);
   }
   private async observe(adapter: HarnessAdapter): Promise<void> {
     const iterator = adapter.observe()[Symbol.asyncIterator]();
@@ -201,7 +234,11 @@ export class Supervisor {
         if (item.value.kind === "error") {
           this.ctx.adapterReady = false;
           await this.engine.event(item.value);
-          throw new Error("Adapter connection lost");
+          throw new Error(
+            item.value.errorCode === "authenticationRequired"
+              ? "Adapter authentication required"
+              : "Adapter connection lost",
+          );
         }
         await this.engine.event(item.value);
       }
@@ -221,6 +258,17 @@ export class Supervisor {
     let wait = 1000;
     let nextAdapter: HarnessAdapter | undefined;
     while (!stopped(this.ctx.signal)) {
+      if (this.attachParked) {
+        nextAdapter = undefined;
+        await untilAbort(
+          new Promise<void>((resolve) => {
+            this.resumeAttach = resolve;
+            if (!this.attachParked) resolve();
+          }),
+          this.ctx.signal,
+        );
+        continue;
+      }
       let adapter: HarnessAdapter | undefined;
       try {
         adapter =
@@ -241,6 +289,34 @@ export class Supervisor {
       if (!stopped(this.ctx.signal)) await delay(wait, this.ctx.signal);
       wait = Math.min(wait * 2, 60000);
     }
+  }
+  async parkForAttach(now: boolean): Promise<boolean> {
+    const idle = await this.engine.pauseForAttach();
+    if (!idle) {
+      if (now) {
+        for (const turn of this.ctx.store.listTurns([
+          "submitting",
+          "active",
+          "uncertain",
+        ])) {
+          if (turn.externalTurnId)
+            await this.ctx.adapter.interrupt(turn.externalTurnId);
+        }
+      }
+      return false;
+    }
+    this.attachParked = true;
+    this.ctx.adapterReady = false;
+    const adapter = this.ctx.adapter;
+    this.ctx.adapter = offlineAdapter();
+    await adapter.close();
+    return true;
+  }
+  async resumeAfterAttach(): Promise<void> {
+    await this.engine.resumeAfterAttach();
+    this.attachParked = false;
+    this.resumeAttach?.();
+    this.resumeAttach = undefined;
   }
   private async closeFailed(
     adapter: HarnessAdapter | undefined,
@@ -277,12 +353,15 @@ export class Supervisor {
     const chat =
       this.ctx.store.getCursor("chat-id") ??
       String(this.ctx.config.allowlist[0]);
+    const login = this.harness.loginCommand?.(this.ctx.config);
+    const message =
+      auth && login
+        ? `${this.harness.displayName}: ${login}`
+        : auth
+          ? catalog[language].loginNeeded
+          : catalog[language].down;
     await this.ctx.notice
-      .show(
-        "startup/startup",
-        chat,
-        auth ? catalog[language].loginNeeded : catalog[language].down,
-      )
+      .show("startup/startup", chat, message)
       .catch(() => undefined);
   }
   async rotate(updateId?: number): Promise<void> {

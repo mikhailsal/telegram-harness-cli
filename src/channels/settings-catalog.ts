@@ -3,12 +3,12 @@ import type { Language } from "./types.js";
 // Replies of /model, /effort and /fast. `{name}` marks a value filled by `fill`.
 export const settingsCatalog = {
   en: {
-    modelCard: "Codex model: {model} · effort {effort}. Pick a model:",
+    modelCard: "{agent} model: {model} · effort {effort}. Pick a model:",
     effortCard: "Reasoning effort for {model}. Pick a level:",
     modelSaved:
       "Model saved: {model} · effort {effort}. Applies to the next turn, queued messages included. Pick an effort:",
     modelHint:
-      "Type: /model <id> · /model default (pin Codex's default) · /model reset (stop overriding)",
+      "Type: /model <id> · /model default (pin {agent}'s default) · /model reset (stop overriding)",
     effortHint: "Type: /effort <level>",
     otherModels: "Other models: /model <id>",
     defaultLabel: "(default)",
@@ -22,9 +22,9 @@ export const settingsCatalog = {
     steerJoins:
       "Steer is on: messages sent during the running turn join it and keep its settings.",
     defaultPinned:
-      "Pinned Codex's default model {model}. A later change of Codex's default is not followed until you run /model default again.",
+      "Pinned {agent}'s default model {model}. A later change of {agent}'s default is not followed until you run /model default again.",
     modelReset:
-      "✓ Telegram override removed. The thread keeps {current} until it is changed in the TUI or /new starts from Codex's config.",
+      "✓ Telegram override removed. The thread keeps {current} until it is changed in the TUI or /new starts from {agent}'s config.",
     currentSetting: "the thread's current setting",
     effortDefault: "default",
     settingsGone:
@@ -34,23 +34,23 @@ export const settingsCatalog = {
     settingsChangedTyped:
       "The setting changed while this command waited. Nothing changed by it; send it again if you still want it.",
     noModels:
-      "⚠️ Codex reported no selectable models. Nothing changed. Details: thc doctor",
+      "⚠️ {agent} reported no selectable models. Nothing changed. Details: thc doctor",
     noEfforts:
       "{model} has no reasoning effort levels to choose. Nothing changed.",
     settingsUnavailable:
-      "⚠️ Could not read the Codex model list ({reason}). Nothing changed. Try again; if it repeats: thc doctor",
+      "⚠️ Could not read the {agent} model list ({reason}). Nothing changed. Try again; if it repeats: thc doctor",
     settingsUnsupported:
       "⚠️ This Codex cannot list models; /model needs codex-cli 0.169.0 or newer. Nothing changed. Check the installed version: thc doctor",
     settingsNeedProtocol:
       'Model switching needs the protocol adapter; this bridge uses tmux. Nothing changed. See docs/cli.md, "Choosing tmux".',
     settingsNotReady:
-      "Codex is not connected yet. Nothing changed. Try again in a moment; /status shows the connection.",
+      "{agent} is not connected yet. Nothing changed. Try again in a moment; /status shows the connection.",
     unknownModel: '"{input}" is not a model here. Choose one of: ',
     unknownEffort: '"{input}" is not supported by {model}. Choose one of: ',
     modelUnavailable:
-      "⚠️ {model} is not available in this Codex. Your last message was not processed. Queued messages wait until you switch. Switch to {default}, then send it again.",
+      "⚠️ {model} is not available in this {agent}. Your last message was not processed. Queued messages wait until you switch. Switch to {default}, then send it again.",
     modelUnavailableManual:
-      "⚠️ {model} is not available in this Codex. Your last message was not processed. Queued messages wait until you switch. Pick another model with /model, then send it again.",
+      "⚠️ {model} is not available in this {agent}. Your last message was not processed. Queued messages wait until you switch. Pick another model with /model, then send it again.",
     recoverButton: "Switch to {default}",
     statusRunning: "Running: {model} · effort {effort}",
     statusRunningUnknown: "Running: unknown",
@@ -73,12 +73,12 @@ export const settingsCatalog = {
     tierStandard: "fast mode off",
   },
   ru: {
-    modelCard: "Модель Codex: {model} · глубина {effort}. Выбери модель:",
+    modelCard: "Модель {agent}: {model} · глубина {effort}. Выбери модель:",
     effortCard: "Глубина рассуждений для {model}. Выбери уровень:",
     modelSaved:
       "Модель сохранена: {model} · глубина {effort}. Действует со следующей задачи, включая сообщения в очереди. Выбери глубину:",
     modelHint:
-      "Текстом: /model <id> · /model default (закрепить модель Codex по умолчанию) · /model reset (больше не переопределять)",
+      "Текстом: /model <id> · /model default (закрепить модель {agent} по умолчанию) · /model reset (больше не переопределять)",
     effortHint: "Текстом: /effort <уровень>",
     otherModels: "Другие модели: /model <id>",
     defaultLabel: "(по умолчанию)",
@@ -92,9 +92,9 @@ export const settingsCatalog = {
     steerJoins:
       "Включён Steer: сообщения во время задачи присоединяются к ней и сохраняют её настройки.",
     defaultPinned:
-      "Закреплена модель Codex по умолчанию {model}. Если Codex сменит модель по умолчанию, мост не последует за ней, пока снова не выполнишь /model default.",
+      "Закреплена модель {agent} по умолчанию {model}. Если {agent} сменит модель по умолчанию, мост не последует за ней, пока снова не выполнишь /model default.",
     modelReset:
-      "✓ Переопределение из Telegram снято. Разговор сохраняет {current}, пока её не сменят в TUI или /new не начнёт разговор по конфигурации Codex.",
+      "✓ Переопределение из Telegram снято. Разговор сохраняет {current}, пока её не сменят в TUI или /new не начнёт разговор по конфигурации {agent}.",
     currentSetting: "текущую настройку разговора",
     effortDefault: "по умолчанию",
     settingsGone:
@@ -104,24 +104,24 @@ export const settingsCatalog = {
     settingsChangedTyped:
       "Настройка изменилась, пока команда ждала. Эта команда ничего не изменила; отправь её снова, если она ещё нужна.",
     noModels:
-      "⚠️ Codex не сообщил ни одной доступной модели. Ничего не изменилось. Подробности: thc doctor",
+      "⚠️ {agent} не сообщил ни одной доступной модели. Ничего не изменилось. Подробности: thc doctor",
     noEfforts:
       "У {model} нет уровней глубины рассуждений. Ничего не изменилось.",
     settingsUnavailable:
-      "⚠️ Не удалось прочитать список моделей Codex ({reason}). Ничего не изменилось. Попробуй ещё раз; если повторится: thc doctor",
+      "⚠️ Не удалось прочитать список моделей {agent} ({reason}). Ничего не изменилось. Попробуй ещё раз; если повторится: thc doctor",
     settingsUnsupported:
       "⚠️ Этот Codex не умеет перечислять модели; для /model нужен codex-cli 0.169.0 или новее. Ничего не изменилось. Проверь установленную версию: thc doctor",
     settingsNeedProtocol:
       'Смена модели работает только с протокольным адаптером, а этот мост использует tmux. Ничего не изменилось. См. docs/cli.md, раздел "Choosing tmux".',
     settingsNotReady:
-      "Codex ещё не подключён. Ничего не изменилось. Попробуй чуть позже; подключение видно в /status.",
+      "{agent} ещё не подключён. Ничего не изменилось. Попробуй чуть позже; подключение видно в /status.",
     unknownModel: '"{input}" — здесь нет такой модели. Выбери одну из: ',
     unknownEffort:
       '"{input}" не поддерживается моделью {model}. Выбери один из: ',
     modelUnavailable:
-      "⚠️ Модель {model} недоступна в этом Codex. Последнее сообщение не обработано. Сообщения в очереди ждут, пока не сменишь модель. Переключись на {default} и отправь его снова.",
+      "⚠️ Модель {model} недоступна в этом {agent}. Последнее сообщение не обработано. Сообщения в очереди ждут, пока не сменишь модель. Переключись на {default} и отправь его снова.",
     modelUnavailableManual:
-      "⚠️ Модель {model} недоступна в этом Codex. Последнее сообщение не обработано. Сообщения в очереди ждут, пока не сменишь модель. Выбери другую модель через /model и отправь его снова.",
+      "⚠️ Модель {model} недоступна в этом {agent}. Последнее сообщение не обработано. Сообщения в очереди ждут, пока не сменишь модель. Выбери другую модель через /model и отправь его снова.",
     recoverButton: "Переключиться на {default}",
     statusRunning: "Сейчас: {model} · глубина {effort}",
     statusRunningUnknown: "Сейчас: неизвестно",
@@ -157,10 +157,11 @@ export type SettingsText = keyof typeof settingsCatalog.en;
 export function fill(
   language: Language,
   key: SettingsText,
-  values: Record<string, string> = {},
+  values: Record<string, string | undefined> = {},
 ): string {
   return settingsCatalog[language][key].replace(
     /\{(\w+)\}/gu,
-    (match, name: string) => values[name] ?? match,
+    (match, name: string) =>
+      values[name] ?? (name === "agent" ? "Codex" : match),
   );
 }
