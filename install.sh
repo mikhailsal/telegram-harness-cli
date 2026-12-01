@@ -31,7 +31,7 @@ select_harness() {
     case $1 in
       --harness)
         [[ $seen == false ]] || fail 'Option --harness was specified twice.'
-        (($# >= 2)) && [[ $2 != --* ]] || fail '--harness requires a value.'
+        [[ $# -ge 2 && $2 != --* ]] || fail '--harness requires a value.'
         selected_harness=$2
         seen=true
         shift 2
