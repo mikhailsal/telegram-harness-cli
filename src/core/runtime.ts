@@ -333,8 +333,6 @@ export async function startBridge(
   let lost: Error | undefined;
   try {
     if (stopped(controller.signal)) return;
-    const checked = await configured(root, config);
-    const token = await resolveToken(checked.token, root);
     const lease = await acquireDirectoryLock(root);
     void lease.lost.then((error) => {
       lost = error;
@@ -342,6 +340,9 @@ export async function startBridge(
     });
     try {
       if (stopped(controller.signal)) return;
+      // A harness switch updates the configuration under this same lock.
+      const checked = await configured(root, config);
+      const token = await resolveToken(checked.token, root);
       if (!options.adapterFactory)
         await harnessDefinition(checked).preflight?.(root, checked);
       await backupBeforeMigration(root);

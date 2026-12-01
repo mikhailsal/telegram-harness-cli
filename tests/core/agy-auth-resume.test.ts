@@ -25,40 +25,34 @@ class DelayedAuthFailure extends FakeAdapter {
     return Promise.resolve({ turnId: "turn-before-auth" });
   }
 
-  expire(): void {
+  expire(untouched = false): void {
     if (!this.first) throw new Error("Expected an active turn");
-    this.events.push(
-      {
-        kind: "submit-auth-required",
-        sessionId: "thread",
-        cursor: "auth-hold",
-        errorCode: "authenticationRequired",
-      },
-      {
+    this.events.push({
+      kind: "submit-auth-required",
+      sessionId: "thread",
+      cursor: "auth-hold",
+      errorCode: "authenticationRequired",
+      ...(untouched ? { correlationId: this.first } : {}),
+    });
+    if (!untouched)
+      this.events.push({
         kind: "turn-completed",
         sessionId: "thread",
         cursor: "auth-failed",
         correlationId: this.first,
         outcome: "failed",
-      },
-      {
-        kind: "error",
-        sessionId: "thread",
-        cursor: "auth-disconnect",
-        errorCode: "authenticationRequired",
-      },
-    );
+      });
+    this.events.push({
+      kind: "error",
+      sessionId: "thread",
+      cursor: "auth-disconnect",
+      errorCode: "authenticationRequired",
+    });
     this.wake?.();
   }
 }
 
-it("preserves the next queued prompt when auth expires during an active prompt", async () => {
-  const fake = new FakeChannel();
-  fake.updates = [
-    event,
-    { ...event, updateId: event.updateId + 1, messageId: 21 },
-  ];
-  const signedOut = new DelayedAuthFailure();
+function startAuthRun(fake: FakeChannel, signedOut: DelayedAuthFailure) {
   const signedIn = Object.assign(new FakeAdapter(), {
     pendingState: (): Promise<"none"> => Promise.resolve("none"),
   });
@@ -80,6 +74,26 @@ it("preserves the next queued prompt when auth expires during an active prompt",
       tickIntervalMs: 20,
     },
   );
+  return {
+    signedIn,
+    signIn: () => {
+      canConnect = true;
+    },
+    async close() {
+      controller.abort();
+      await running;
+    },
+  };
+}
+
+it("preserves the next queued prompt when auth expires during an active prompt", async () => {
+  const fake = new FakeChannel();
+  fake.updates = [
+    event,
+    { ...event, updateId: event.updateId + 1, messageId: 21 },
+  ];
+  const signedOut = new DelayedAuthFailure();
+  const run = startAuthRun(fake, signedOut);
   try {
     await waitFor(
       () =>
@@ -92,14 +106,55 @@ it("preserves the next queued prompt when auth expires during an active prompt",
     );
     expect(signedOut.submitted).toBe(1);
     expect(inspect((store) => store.listTurns(["queued"]))).toHaveLength(1);
-    canConnect = true;
+    run.signIn();
     await waitFor(() => fake.deliveries.includes("visible answer"));
-    expect(signedIn.submitted).toBe(1);
+    expect(run.signedIn.submitted).toBe(1);
     expect(inspect((store) => store.getInbox(event.updateId + 1)?.status)).toBe(
       "consumed",
     );
   } finally {
-    controller.abort();
-    await running;
+    await run.close();
+  }
+});
+
+it("keeps a stopped turn cancelled when its prompt is rejected before authentication", async () => {
+  const fake = new FakeChannel();
+  fake.updates = [event];
+  const signedOut = new DelayedAuthFailure();
+  const run = startAuthRun(fake, signedOut);
+  try {
+    await waitFor(
+      () => inspect((store) => store.listTurns(["active"]).length) === 1,
+    );
+    fake.updates.push({
+      ...event,
+      kind: "command",
+      command: "stop",
+      arguments: "",
+      updateId: event.updateId + 1,
+      messageId: event.messageId + 1,
+    });
+    await waitFor(
+      () =>
+        inspect((store) =>
+          store
+            .listTurns(["active"])
+            .some((turn) => store.getCursor(`user-stop/${turn.id}`) === "1"),
+        ) === true,
+    );
+    signedOut.expire(true);
+    await waitFor(() =>
+      fake.notices.some((notice) => notice.includes("agy acp --login")),
+    );
+    expect(inspect((store) => store.listTurns(["queued"]))).toHaveLength(0);
+    expect(inspect((store) => store.listTurns(["cancelled"]))).toHaveLength(1);
+    run.signIn();
+    await waitFor(() => run.signedIn.reconciled === 1);
+    expect(run.signedIn.submitted).toBe(0);
+    expect(inspect((store) => store.getInbox(event.updateId)?.status)).toBe(
+      "consumed",
+    );
+  } finally {
+    await run.close();
   }
 });

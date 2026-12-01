@@ -56,7 +56,7 @@ export class AdapterEvents {
       await this.pending.resolved(event);
       return;
     }
-    if (this.errorEvent(event) || this.dispatchRejected(event)) return;
+    if (this.errorEvent(event) || (await this.dispatchRejected(event))) return;
     const turn = this.findTurn(event);
     if (!turn) return;
     linkContinuation(this.ctx, turn, event);
@@ -79,15 +79,10 @@ export class AdapterEvents {
     }
     if (event.kind === "turn-completed") await this.completedEvent(event, turn);
   }
-  private dispatchRejected(event: AdapterEvent): boolean {
+  private async dispatchRejected(event: AdapterEvent): Promise<boolean> {
     switch (event.kind) {
       case "submit-auth-required":
-        if (event.correlationId)
-          this.ctx.store.requeueAuthRejected(
-            event.correlationId,
-            this.ctx.sessionId,
-            this.ctx.now().toISOString(),
-          );
+        await this.recoverAuthRejected(event.correlationId);
         return true;
       case "steer-rejected": {
         const turn = event.correlationId ? this.findTurn(event) : undefined;
@@ -101,6 +96,15 @@ export class AdapterEvents {
       default:
         return false;
     }
+  }
+  private async recoverAuthRejected(
+    correlationId: string | undefined,
+  ): Promise<void> {
+    const { store, sessionId } = this.ctx;
+    const turn = correlationId ? store.getTurn(correlationId) : undefined;
+    if (turn?.sessionId !== sessionId || (await this.completeUserStop(turn)))
+      return;
+    store.requeueAuthRejected(turn.id, sessionId, this.ctx.now().toISOString());
   }
   // A mid-turn question goes out at once; any other output may be the answer.
   private output(event: AdapterEvent, turn: Turn): void {
