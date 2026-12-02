@@ -48,6 +48,7 @@ export class TurnEngine {
   private readonly statuses: TurnStatuses;
   private chain: Promise<void> = Promise.resolve();
   private recoveryDeadline: number | undefined;
+  private pausedForAttach = false;
   private readonly replayedRequests = new Set<string>();
   constructor(context: RuntimeContext, delivery: EngineDelivery) {
     this.ctx = context;
@@ -70,9 +71,12 @@ export class TurnEngine {
       await context.transient.removeKind("welcome");
     };
   }
-  private serial(action: () => Promise<void>): Promise<void> {
+  private serial<T>(action: () => Promise<T>): Promise<T> {
     const result = this.chain.then(action);
-    this.chain = result.catch(() => undefined);
+    this.chain = result.then(
+      () => undefined,
+      () => undefined,
+    );
     return result;
   }
   accept(events: ChannelEvent[], nextOffset: number): Promise<void> {
@@ -128,6 +132,7 @@ export class TurnEngine {
   private async apply(event: AdapterEvent): Promise<void> {
     const session = this.ctx.store.getSession(this.ctx.sessionId);
     if (session && session.externalId !== event.sessionId) return;
+    if (event.kind === "submit-auth-required") this.ctx.adapterReady = false;
     const durable = !transientEvents.has(event.kind);
     const key = `adapter-event/${event.sessionId}/${event.cursor}`;
     if (durable && this.ctx.store.getCursor(key)) return;
@@ -164,6 +169,22 @@ export class TurnEngine {
       await this.statuses.cancelled();
       await this.delivery.flush();
       this.statuses.refresh();
+    });
+  }
+  pauseForAttach(): Promise<boolean> {
+    return this.serial(() => {
+      this.pausedForAttach = true;
+      return Promise.resolve(
+        this.ctx.store.listTurns(["submitting", "active", "uncertain"])
+          .length === 0 &&
+          this.ctx.store.listRequests(["pending", "answering"]).length === 0,
+      );
+    });
+  }
+  resumeAfterAttach(): Promise<void> {
+    return this.serial(() => {
+      this.pausedForAttach = false;
+      return Promise.resolve();
     });
   }
   private async processInbox(): Promise<void> {
@@ -279,20 +300,25 @@ export class TurnEngine {
     if (await this.pendingSecretInterrupt()) return;
     const active = activeTurn(this.ctx);
     if (await this.settleStopped(active)) return;
+    // Attaching stops new work and steer, but an already active turn must
+    // still accept Telegram stop and secret-question safety interrupts.
+    if (this.pausedForAttach) return;
     if (active) {
       if (this.ctx.store.getCursor(`user-stop/${active.id}`) !== "1")
         await steerTurn(this.ctx, this.statuses, active);
       return;
     }
+    await this.startQueuedTurn();
+  }
+  private async startQueuedTurn(): Promise<void> {
     if (this.ctx.store.getCursor("stop-pending") === "1")
       this.ctx.store.setCursor("stop-pending", "0");
     await confirmDeferredNew(this.ctx);
     const turn = settingsHeld(this.ctx) ? undefined : nextQueuedTurn(this.ctx);
-    if (turn) {
-      await submitTurn(this.ctx, this.statuses, turn);
-      const started = activeTurn(this.ctx);
-      if (started) await steerTurn(this.ctx, this.statuses, started);
-    }
+    if (!turn) return;
+    await submitTurn(this.ctx, this.statuses, turn);
+    const started = activeTurn(this.ctx);
+    if (started) await steerTurn(this.ctx, this.statuses, started);
   }
   private async pendingSecretInterrupt(): Promise<boolean> {
     for (const turn of this.ctx.store.listTurns(["failed"])) {

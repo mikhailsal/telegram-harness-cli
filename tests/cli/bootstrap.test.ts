@@ -193,6 +193,41 @@ it("keeps existing project files and the caller's Codex installation untouched",
   );
 });
 
+it("uses an existing agy, skips Codex installation, and forwards the harness", () => {
+  executable("agy", "exit 0");
+  const result = run(undefined, ["--harness", "agy", "--no-start"]);
+  expect(result.status, result.stderr).toBe(0);
+  const output: unknown = JSON.parse(result.stdout.trim());
+  expect(output).toEqual({
+    args: ["init", "--dir", project, "--harness", "agy", "--no-start"],
+    cwd: project,
+    stdin: "",
+  });
+  expect(readFileSync(join(root, "npm.log"), "utf8")).not.toContain(
+    "@openai/codex",
+  );
+});
+
+it("stops before mutations when agy is selected but unavailable", () => {
+  const result = run(undefined, ["--harness=agy"]);
+  expect(result.status).not.toBe(0);
+  expect(result.stderr).toContain("Missing required command: agy");
+  expect(result.stderr).toContain(
+    "curl -fsSL https://antigravity.google/cli/install.sh | bash",
+  );
+  expect(existsSync(join(home, "cache"))).toBe(false);
+  expect(existsSync(join(home, ".local", "share", "thc"))).toBe(false);
+  expect(existsSync(join(root, "npm.log"))).toBe(false);
+});
+
+it("rejects a malformed harness option before mutations", () => {
+  const result = run(undefined, ["--harness"]);
+  expect(result.status).not.toBe(0);
+  expect(result.stderr).toContain("--harness requires a value");
+  expect(existsSync(join(home, "cache"))).toBe(false);
+  expect(existsSync(join(home, ".local", "share", "thc"))).toBe(false);
+});
+
 function preparePrivateNode(): { archive: string; checksum: string } {
   const release = `node-v24.22.0-linux-${process.arch}`;
   const nodeDir = join(root, "node-release", release, "bin");

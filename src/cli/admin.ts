@@ -9,6 +9,7 @@ import { Store } from "../store/index.js";
 import { allowedFlags, flag, positive, type Arguments } from "./arguments.js";
 import type { CliDependencies } from "./context.js";
 import { CliError } from "./errors.js";
+import { diagnoseAgy } from "./agy.js";
 import { versionCheck } from "./doctor-codex.js";
 import { serviceDirectories } from "./init-options.js";
 import { exists } from "./paths.js";
@@ -33,10 +34,7 @@ export async function status(
   directory: string,
 ): Promise<Record<string, unknown>> {
   const owner = await readLockOwner(directory);
-  const defaultMode = await loadConfig(directory).then(
-    (config) => config.mode,
-    () => "queue" as const,
-  );
+  const { mode: defaultMode, harness } = await statusConfiguration(directory);
   const path = join(directory, ".thc", "store.db");
   const updateAvailable = await availableUpdate(directory);
   const updateCommand = updateAvailable
@@ -44,6 +42,7 @@ export async function status(
     : null;
   if (!(await exists(path)))
     return {
+      ...harness,
       running: Boolean(owner),
       pid: owner?.pid ?? null,
       failed: 0,
@@ -54,6 +53,7 @@ export async function status(
   const store = new Store(path, true);
   try {
     return {
+      ...harness,
       running: Boolean(owner),
       pid: owner?.pid ?? null,
       failed: store.listOutbox(["failed"]).length,
@@ -74,6 +74,16 @@ export async function status(
   } finally {
     store.close();
   }
+}
+async function statusConfiguration(directory: string) {
+  const config = await loadConfig(directory).catch(() => undefined);
+  return {
+    mode: config?.mode ?? "queue",
+    harness:
+      config?.harness === "agy"
+        ? { harness: "agy", adapter: config.agy.adapter, network: "open" }
+        : {},
+  };
 }
 const stopWaitMs = 15_000;
 function alive(pid: number): boolean {
@@ -248,20 +258,12 @@ export async function doctor(
     checks.token = "invalid";
   }
   checks.allowlist = config.allowlist.length > 0 ? "ok" : "invalid";
-  checks.codex = await checkProgram(
-    config.codex.executable,
-    ["--version"],
-    directory,
-    deps,
+  Object.assign(
+    checks,
+    config.harness === "agy"
+      ? await diagnoseAgy(config, directory, deps)
+      : await diagnoseCodex(config, directory, deps),
   );
-  checks.version = await versionCheck(config, directory, deps);
-  checks.codexLogin = await checkProgram(
-    config.codex.executable,
-    ["login", "status"],
-    directory,
-    deps,
-  );
-  checks.tmux = await checkProgram("tmux", ["-V"], directory, deps);
   try {
     const linger = await deps.exec(
       "loginctl",
@@ -284,6 +286,27 @@ export async function doctor(
   checks.usage = await usageSummary(directory, deps.now());
   checks.skill = await skillStatus(directory, deps.packageRoot);
   return checks;
+}
+async function diagnoseCodex(
+  config: Config,
+  directory: string,
+  deps: CliDependencies,
+) {
+  const codex = await checkProgram(
+    config.codex.executable,
+    ["--version"],
+    directory,
+    deps,
+  );
+  const version = await versionCheck(config, directory, deps);
+  const codexLogin = await checkProgram(
+    config.codex.executable,
+    ["login", "status"],
+    directory,
+    deps,
+  );
+  const tmux = await checkProgram("tmux", ["-V"], directory, deps);
+  return { codex, version, codexLogin, tmux };
 }
 export async function tail(
   args: Arguments,

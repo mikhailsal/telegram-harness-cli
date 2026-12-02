@@ -4,7 +4,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { randomUUID } from "node:crypto";
-import { ConfigurationError, loadConfig, type Config } from "../core/config.js";
+import { ConfigurationError, loadConfig } from "../core/config.js";
 import { AlreadyRunningError } from "../core/lock.js";
 import {
   parseArguments,
@@ -32,10 +32,7 @@ function writeResult(
     json ? `${JSON.stringify(value)}\n` : `${JSON.stringify(value, null, 2)}\n`,
   );
 }
-async function runtimeStart(
-  deps: CliDependencies,
-): Promise<(directory: string, config: Config) => Promise<void>> {
-  if (deps.startBridge) return deps.startBridge;
+async function runtimeStart(): Promise<(directory: string) => Promise<void>> {
   const path = "../core/runtime.js";
   const loaded: unknown = await import(path);
   if (
@@ -50,10 +47,7 @@ async function runtimeStart(
       "Reinstall telegram-harness-cli",
       4,
     );
-  return loaded.startBridge as (
-    directory: string,
-    config: Config,
-  ) => Promise<void>;
+  return loaded.startBridge as (directory: string) => Promise<void>;
 }
 function startupFailure(error: unknown): boolean {
   if (error instanceof AlreadyRunningError) return false;
@@ -103,11 +97,15 @@ async function startCommand(
 ): Promise<void> {
   allowedFlags(args, []);
   try {
-    const config = await loadConfig(directory);
-    const start = await runtimeStart(deps);
-    await start(directory, config);
+    if (deps.startBridge)
+      await deps.startBridge(directory, await loadConfig(directory));
+    else {
+      const start = await runtimeStart();
+      await start(directory);
+    }
   } catch (error) {
-    await notifyFailure(directory, error, deps);
+    if (deps.startBridge || deps.notifyStartupFailure)
+      await notifyFailure(directory, error, deps);
     throw error;
   }
 }

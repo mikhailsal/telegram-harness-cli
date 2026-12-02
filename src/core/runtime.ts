@@ -8,6 +8,7 @@ import {
   TransientManager,
 } from "../channels/index.js";
 import { openStore, type Store } from "../store/index.js";
+import { harnessDefinition } from "../harnesses/registry.js";
 import { openAdapter, createFreshAdapter, persistAdapter } from "./adapter.js";
 import {
   loadConfig,
@@ -20,12 +21,13 @@ import type { RuntimeContext } from "./context.js";
 import { Delivery } from "./delivery.js";
 import { DownNotice } from "./down-notice.js";
 import { TurnEngine } from "./engine.js";
+import { AgyAttachHandoff } from "./agy-attach.js";
 import { AlreadyRunningError, acquireDirectoryLock } from "./lock.js";
 import { startDaemon } from "./daemon-start.js";
 import { runtimeLog, type RuntimeLog } from "./log.js";
 import { registerMenus } from "./runtime-menu.js";
 import { pollLoop, maintenanceLoop } from "./runtime-poll.js";
-import { offlineAdapter, stopped } from "./runtime-util.js";
+import { delay, offlineAdapter, stopped } from "./runtime-util.js";
 import {
   backupBeforeMigration,
   notifyStartupFailure,
@@ -201,6 +203,20 @@ function daemonStarter(
       log: ctx.log,
     });
 }
+async function attachLoop(
+  handoff: AgyAttachHandoff,
+  signal: AbortSignal,
+  interval: number,
+): Promise<void> {
+  while (!signal.aborted) {
+    try {
+      await handoff.tick();
+    } catch {
+      // A damaged handoff file must not take the Telegram bridge down.
+    }
+    await delay(interval, signal);
+  }
+}
 async function serve(
   ctx: RuntimeContext,
   options: RuntimeOptions,
@@ -221,6 +237,14 @@ async function serve(
     startDaemon: daemonStarter(ctx, options),
   });
   ctx.rotateSession = (updateId) => supervisor.rotate(updateId);
+  const handoff =
+    ctx.config.harness === "agy"
+      ? new AgyAttachHandoff(ctx.directory, {
+          park: (now) => supervisor.parkForAttach(now),
+          resume: () => supervisor.resumeAfterAttach(),
+        })
+      : undefined;
+  if (handoff) await handoff.restore();
   backgroundUpdate(ctx.directory, ctx.config, options, ctx.signal);
   const interval = Math.max(10, options.tickIntervalMs ?? 1000);
   void registerMenus(ctx);
@@ -228,6 +252,7 @@ async function serve(
     pollLoop(ctx, engine),
     supervisor.run(),
     maintenanceLoop(ctx, engine, interval),
+    ...(handoff ? [attachLoop(handoff, ctx.signal, interval)] : []),
   ];
   try {
     await Promise.all(tasks);
@@ -308,8 +333,6 @@ export async function startBridge(
   let lost: Error | undefined;
   try {
     if (stopped(controller.signal)) return;
-    const checked = await configured(root, config);
-    const token = await resolveToken(checked.token, root);
     const lease = await acquireDirectoryLock(root);
     void lease.lost.then((error) => {
       lost = error;
@@ -317,6 +340,11 @@ export async function startBridge(
     });
     try {
       if (stopped(controller.signal)) return;
+      // A harness switch updates the configuration under this same lock.
+      const checked = await configured(root, config);
+      const token = await resolveToken(checked.token, root);
+      if (!options.adapterFactory)
+        await harnessDefinition(checked).preflight?.(root, checked);
       await backupBeforeMigration(root);
       if (stopped(controller.signal)) return;
       await runWithStore(root, checked, token, controller, options);

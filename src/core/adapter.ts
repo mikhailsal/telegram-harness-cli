@@ -3,6 +3,7 @@ import type { SearchProbeResult } from "../harnesses/contract.js";
 import { harnessDefinition } from "../harnesses/registry.js";
 import type { Store } from "../store/index.js";
 import type { Config } from "./config.js";
+import { parseProcessIdentity, processIsAlive } from "./agy-attach.js";
 
 // The open session must belong to the configured harness: a saved Codex
 // descriptor means nothing to another harness.
@@ -20,8 +21,25 @@ export async function openAdapter(
   config: Config,
   store: Store,
 ): Promise<HarnessAdapter> {
+  await recoverHarnessSwitch(config, store);
   checkSavedHarness(config, store);
   return harnessDefinition(config).open({ directory, config, store });
+}
+export async function recoverHarnessSwitch(
+  config: Config,
+  store: Store,
+): Promise<void> {
+  const target = store.getCursor("harness-switch");
+  if (!target) return;
+  if (target === config.harness) {
+    if (!store.finishHarnessSwitch(target, new Date().toISOString()))
+      throw new Error("An unfinished harness switch requires an idle project");
+    return;
+  }
+  const owner = store.getCursor("harness-switch-owner") ?? "";
+  if (owner && (await processIsAlive(parseProcessIdentity(owner)))) return;
+  // The requester exited before saving the new configuration.
+  store.releaseHarnessSwitch(target, owner);
 }
 export async function createFreshAdapter(
   directory: string,

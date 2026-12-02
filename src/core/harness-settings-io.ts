@@ -10,15 +10,17 @@ const keyboard = (card: Card | undefined) => ({
     row.map((button) => ({ text: button.text, callback_data: button.data })),
   ),
 });
-const snapshotKey = (chatId: string, messageId: number) =>
-  `settings-card/${chatId}/${String(messageId)}`;
+const snapshotKey = (ctx: RuntimeContext, chatId: string, messageId: number) =>
+  ctx.config.harness === "codex"
+    ? `settings-card/${chatId}/${String(messageId)}`
+    : `settings-card/${ctx.config.harness}/${chatId}/${String(messageId)}`;
 
 export function readSnapshot(
   ctx: RuntimeContext,
   chatId: string,
   messageId: number,
 ): CardSnapshot | undefined {
-  const raw = ctx.store.getCursor(snapshotKey(chatId, messageId));
+  const raw = ctx.store.getCursor(snapshotKey(ctx, chatId, messageId));
   if (!raw) return undefined;
   return JSON.parse(raw) as CardSnapshot;
 }
@@ -29,7 +31,7 @@ function saveSnapshot(
   card: Card | undefined,
 ): void {
   ctx.store.setCursor(
-    snapshotKey(chatId, messageId),
+    snapshotKey(ctx, chatId, messageId),
     card ? JSON.stringify(card.snapshot) : "",
   );
 }

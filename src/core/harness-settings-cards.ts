@@ -212,7 +212,7 @@ export async function decideRecover(
       const model = outcome.ok ? defaultModel(outcome.value) : undefined;
       if (!outcome.ok || !model) {
         const text = outcome.ok
-          ? fill(event.language, "noModels")
+          ? fill(event.language, "noModels", { agent: outcome.value.agent })
           : failureText(ctx, event.language, outcome.error);
         await sendText(ctx, event, text);
         return;

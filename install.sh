@@ -10,6 +10,7 @@ codex_version=0.169.0
 repository=mikhailsal/telegram-harness-cli
 work_dir=
 tool_work_dir=
+selected_harness=codex
 
 fail() { printf 'bootstrap: %s\n' "$*" >&2; exit 1; }
 require() { command -v "$1" >/dev/null 2>&1 || fail "Missing required command: $1"; }
@@ -22,6 +23,38 @@ trap cleanup EXIT
 check_prerequisites() {
   [[ $(uname -s) == Linux ]] || fail 'Only Linux is supported.'
   for command in curl tar sha256sum flock mktemp awk; do require "$command"; done
+}
+
+select_harness() {
+  local seen=false
+  while (($#)); do
+    case $1 in
+      --harness)
+        [[ $seen == false ]] || fail 'Option --harness was specified twice.'
+        [[ $# -ge 2 && $2 != --* ]] || fail '--harness requires a value.'
+        selected_harness=$2
+        seen=true
+        shift 2
+        ;;
+      --harness=*)
+        [[ $seen == false ]] || fail 'Option --harness was specified twice.'
+        selected_harness=${1#--harness=}
+        [[ -n $selected_harness ]] || fail '--harness requires a value.'
+        seen=true
+        shift
+        ;;
+      *) shift ;;
+    esac
+  done
+  case $selected_harness in
+    codex|agy) ;;
+    *) fail "Unsupported harness: $selected_harness (expected codex or agy)." ;;
+  esac
+}
+
+require_agy() {
+  command -v agy >/dev/null 2>&1 && return
+  fail 'Missing required command: agy. Install Antigravity CLI with: curl -fsSL https://antigravity.google/cli/install.sh | bash'
 }
 
 node_is_compatible() {
@@ -98,6 +131,8 @@ NODE
 
 main() {
   local sha timestamp commit
+  select_harness "$@"
+  if [[ $selected_harness == agy ]]; then require_agy; fi
   check_prerequisites
   mkdir -p "$cache_root" "$toolchain_root"
   exec 9>"$toolchain_root/bootstrap.lock"
@@ -106,7 +141,7 @@ main() {
   tool_work_dir=$(mktemp -d "$toolchain_root/.bootstrap.XXXXXXXX")
   printf 'bootstrap: preparing toolchain...\n' >&2
   if ! node_is_compatible; then install_node; fi
-  install_codex
+  if [[ $selected_harness == codex ]]; then install_codex; fi
   printf 'bootstrap: resolving current source...\n' >&2
   commit=$(resolve_commit) || fail 'Could not resolve the main commit.'
   read -r sha timestamp <<< "$commit"

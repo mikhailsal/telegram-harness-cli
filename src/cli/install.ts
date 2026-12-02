@@ -14,6 +14,7 @@ export interface InstallPaths {
   directory: string;
   packageRoot: string;
   exec?: CliDependencies["exec"];
+  requireAntigravity?: boolean;
   /** The Node the managed command runs on; defaults to the current one. */
   execPath?: string;
 }
@@ -103,7 +104,10 @@ async function writeShim(home: string, execPath: string): Promise<void> {
   await writeFile(temp, shim(execPath), { mode: 0o755, flag: "wx" });
   await rename(temp, path);
 }
-async function verifyPackage(root: string): Promise<void> {
+async function verifyPackage(
+  root: string,
+  requireAntigravity: boolean | undefined,
+): Promise<void> {
   for (const path of ["dist/cli/main.js", "package.json"]) {
     if (!(await exists(join(root, path))))
       throw new CliError(
@@ -113,6 +117,18 @@ async function verifyPackage(root: string): Promise<void> {
         4,
       );
   }
+  // Development builds keep the release version, so a cache with the same
+  // version can predate Antigravity support.
+  if (
+    requireAntigravity &&
+    !(await exists(join(root, "dist/harnesses/agy.js")))
+  )
+    throw new CliError(
+      "E_DEPENDENCY",
+      "The selected CLI package does not support Antigravity",
+      "Run an Antigravity-capable installer with --update, or select a compatible installed version with --to",
+      4,
+    );
 }
 async function installCurrent(
   paths: InstallPaths,
@@ -129,10 +145,10 @@ async function installCurrent(
         "thc init --update",
         4,
       );
-    await verifyPackage(destination);
+    await verifyPackage(destination, paths.requireAntigravity);
     return;
   }
-  await verifyPackage(paths.packageRoot);
+  await verifyPackage(paths.packageRoot, paths.requireAntigravity);
   await mkdir(root, { recursive: true });
   const temp = join(root, `.install-${randomUUID()}`);
   await mkdir(temp, { mode: 0o700 });
@@ -198,7 +214,7 @@ export async function install(
         "thc init --update",
         4,
       );
-    await verifyPackage(join(root, version));
+    await verifyPackage(join(root, version), paths.requireAntigravity);
   } else
     await withSetupLock(paths.home, "installation", () =>
       installCurrent(paths, version),

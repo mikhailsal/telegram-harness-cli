@@ -248,6 +248,17 @@ it("does not send a startup notice for the existing folder owner", async () => {
   expect(result()).toMatchObject({ error: { code: "E_ALREADY_RUNNING" } });
   expect(notified).toBe(false);
 });
+it("acquires the folder lock before reading the startup configuration", async () => {
+  const { acquireDirectoryLock } = await import("../../src/core/lock.js");
+  const lease = await acquireDirectoryLock(directory);
+  try {
+    writeFileSync(join(directory, ".thc", "config.json"), "{invalid");
+    expect(await run(["start", "--json"], deps)).toBe(3);
+    expect(result()).toMatchObject({ error: { code: "E_ALREADY_RUNNING" } });
+  } finally {
+    await lease.release();
+  }
+});
 
 it("shows visible neighbors with each search hit", async () => {
   const db = openStore(join(directory, ".thc", "store.db"));

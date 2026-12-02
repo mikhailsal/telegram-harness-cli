@@ -20,7 +20,9 @@ export const catalog = {
     thinking: "💭 Thinking",
     waiting: "⏸ Waiting for your decision ↑",
     reconnecting: "🔌 Codex unavailable, reconnecting",
+    agyReconnecting: "🔌 Antigravity unavailable, reconnecting",
     interrupted: "⚠️ Codex interrupted the task",
+    agyInterrupted: "⚠️ The Antigravity task was interrupted",
     interruptedRestart: "⚠️ Task interrupted when the bridge restarted",
     failed: "⚠️ Task failed. Details: thc doctor",
     down: "⚠️ Bridge is not working",
@@ -44,6 +46,13 @@ export const catalog = {
     compactFailed: "⚠️ Context compaction failed. Details: thc doctor",
     compactRejected:
       "⚠️ Could not start context compaction. Details: thc doctor",
+    agyCompactUnsupported: "Antigravity ACP does not support /compact.",
+    agyFastUnsupported: "Antigravity ACP does not support /fast.",
+    agyNetwork: "Network: open (agy)",
+    agyWelcome:
+      "Connected to Antigravity. Send a task or file. Use /mode for follow-ups and /model or /effort to change agent settings.",
+    agySessionLost:
+      "Antigravity no longer has the saved conversation. A new one is ready.",
     compactUncertain:
       "⚠️ Compaction may have started. Check status before trying again.",
     help: "Help",
@@ -105,7 +114,9 @@ export const catalog = {
     thinking: "💭 Думаю",
     waiting: "⏸ Жду твоего решения ↑",
     reconnecting: "🔌 Codex недоступен, переподключаюсь",
+    agyReconnecting: "🔌 Antigravity недоступен, переподключаюсь",
     interrupted: "⚠️ Codex прервал задачу",
+    agyInterrupted: "⚠️ Задача Antigravity прервана",
     interruptedRestart: "⚠️ Задача прервалась при перезапуске моста",
     failed: "⚠️ Задача не завершилась. Подробности: thc doctor",
     down: "⚠️ Мост не работает",
@@ -129,6 +140,13 @@ export const catalog = {
     compactFailed: "⚠️ Не удалось сжать контекст. Подробности: thc doctor",
     compactRejected:
       "⚠️ Не удалось начать сжатие контекста. Подробности: thc doctor",
+    agyCompactUnsupported: "Antigravity ACP не поддерживает /compact.",
+    agyFastUnsupported: "Antigravity ACP не поддерживает /fast.",
+    agyNetwork: "Сеть: открыта (agy)",
+    agyWelcome:
+      "Подключён к Antigravity. Пришли задачу или файл. Режим дополнений меняет /mode, настройки агента — /model и /effort.",
+    agySessionLost:
+      "Сохранённый разговор Antigravity больше недоступен. Открыт новый разговор.",
     compactUncertain:
       "⚠️ Сжатие могло начаться. Проверь статус перед повтором.",
     help: "Помощь",

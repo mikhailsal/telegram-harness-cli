@@ -104,7 +104,11 @@ async function modelCommand(
 ): Promise<void> {
   const models = visibleModels(state);
   if (!models.length) {
-    await sendText(ctx, event, fill(event.language, "noModels"));
+    await sendText(
+      ctx,
+      event,
+      fill(event.language, "noModels", { agent: state.agent }),
+    );
     return;
   }
   if (!argument) {
@@ -137,7 +141,11 @@ async function pinDefault(
 ): Promise<void> {
   const model = defaultModel(state);
   if (!model) {
-    await sendText(ctx, event, fill(event.language, "noModels"));
+    await sendText(
+      ctx,
+      event,
+      fill(event.language, "noModels", { agent: state.agent }),
+    );
     return;
   }
   const choice = defaultChoice(model);
@@ -147,7 +155,10 @@ async function pinDefault(
     event,
     [
       modelConfirmation(ctx, event, state, choice),
-      fill(event.language, "defaultPinned", { model: model.id }),
+      fill(event.language, "defaultPinned", {
+        agent: state.agent,
+        model: model.id,
+      }),
     ].join("\n"),
   );
 }
@@ -160,7 +171,11 @@ async function effortCommand(
 ): Promise<void> {
   const model = currentModel(state);
   if (!model) {
-    await sendText(ctx, event, fill(event.language, "noModels"));
+    await sendText(
+      ctx,
+      event,
+      fill(event.language, "noModels", { agent: state.agent }),
+    );
     return;
   }
   const options = model.supportedReasoningEfforts;

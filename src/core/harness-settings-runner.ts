@@ -3,6 +3,7 @@ import { fill } from "../channels/index.js";
 import type { Language } from "../channels/index.js";
 import type { RuntimeContext } from "./context.js";
 import { desiredCursor, desiredSettings } from "./settings-audit.js";
+import { harnessDefinition } from "../harnesses/registry.js";
 import type { SettingsState } from "./harness-settings-model.js";
 
 // Runs an action inside the engine's serial queue (see EngineDelivery).
@@ -76,7 +77,10 @@ export function failureText(
         ? "timeout"
         : "error";
   ctx.log("settings.list-failed", { code: reason });
-  return fill(language, "settingsUnavailable", { reason });
+  return fill(language, "settingsUnavailable", {
+    reason,
+    agent: harnessDefinition(ctx.config).displayName,
+  });
 }
 
 // Not-ready and tmux replies need no RPC.
@@ -87,7 +91,10 @@ export function precondition(
   const adapter = ctx.adapter;
   if (!adapter.capabilities.has("configure") || !adapter.listModels)
     return fill(language, "settingsNeedProtocol");
-  if (!ctx.adapterReady) return fill(language, "settingsNotReady");
+  if (!ctx.adapterReady)
+    return fill(language, "settingsNotReady", {
+      agent: harnessDefinition(ctx.config).displayName,
+    });
   return undefined;
 }
 
@@ -103,7 +110,12 @@ export async function readState(
       : Promise.resolve([]),
     readRunning(ctx, signal),
   ]);
-  return { models, running: current, desired: desiredSettings(ctx) };
+  return {
+    agent: harnessDefinition(ctx.config).displayName,
+    models,
+    running: current,
+    desired: desiredSettings(ctx),
+  };
 }
 
 export async function readRunning(
@@ -119,7 +131,7 @@ export async function readRunning(
 }
 
 export function desiredVersion(ctx: RuntimeContext): string {
-  return ctx.store.getCursor(desiredCursor) ?? "";
+  return ctx.store.getCursor(desiredCursor(ctx)) ?? "";
 }
 
 export const holdCursor = "settings-blocked";

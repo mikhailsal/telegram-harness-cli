@@ -1,5 +1,6 @@
 import type { AdapterEvent, HarnessSettings } from "../adapters/contract.js";
 import { fill } from "../channels/index.js";
+import { harnessDefinition } from "../harnesses/registry.js";
 import type { Language } from "../channels/index.js";
 import type { RuntimeContext } from "./context.js";
 import type { Turn } from "../store/index.js";
@@ -93,9 +94,14 @@ async function sendNotice(
   const fallback = state ? defaultModel(state) : undefined;
   const usable =
     fallback && fallback.id !== target.failed ? fallback : undefined;
+  const agent = harnessDefinition(ctx.config).displayName;
   const text = usable
-    ? fill(target.language, "modelUnavailable", { model, default: usable.id })
-    : fill(target.language, "modelUnavailableManual", { model });
+    ? fill(target.language, "modelUnavailable", {
+        agent,
+        model,
+        default: usable.id,
+      })
+    : fill(target.language, "modelUnavailableManual", { agent, model });
   const message = await ctx.channel.bot.api
     .sendMessage(target.chatId, text, {
       ...(usable

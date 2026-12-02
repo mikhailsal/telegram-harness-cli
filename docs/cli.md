@@ -41,15 +41,13 @@ wait and starts the service again when the stop finishes. When the folder
 keeps a version whose database schema differs from the installer's, setup
 leaves the database untouched and skips that wait, so the kept version can
 still open it.
-Use `--update` or `--to VERSION` explicitly
-to change versions. An explicit `--sandbox`, `--user-id` or `--token-file` that
-differs from the saved configuration is rejected with `E_CONFIG` instead of
-being ignored; edit `.thc/config.json` to change settings. A running bridge
-reads its configuration only when it starts, so apply an edit with `thc stop`
-followed by `thc init`; a plain rerun reports the bridge as running and does
-not reload anything. `--dir PATH` selects the project folder and creates it
-when it does not exist yet. Concurrent setup processes serialize shared
-installation and registration work.
+Use `--update` or `--to VERSION` to change versions. While idle, switch with
+`--harness codex` or `--harness agy` and optionally set `--sandbox`.
+See the [Antigravity guide](agy.md) to upgrade an older installation.
+Conflicting `--user-id`, `--token-file`, or same-harness `--sandbox` values
+return `E_CONFIG`. Edit `.thc/config.json`, then run `thc stop` and `thc init`
+to reload. `--dir PATH` selects or creates a project folder. Concurrent setups
+serialize installation and registration.
 
 Sandbox choices are `read-only`, `workspace-write` and `danger-full-access`.
 The choice is required. The default Codex protocol adapter starts its daemon
@@ -91,9 +89,9 @@ authorization policy if it requires administrator approval.
 
 ### Foreground use and preparation only
 
-`--no-start` writes the installation and unit file without enabling or starting
-the service. It still checks that Codex is installed and signed in. This also
-allows foreground use on Linux without a running systemd user session:
+`--no-start` installs the CLI and unit without enabling or starting the service.
+It checks the selected agent, including Antigravity's ACP handshake. Sign-in
+may still be required when a conversation opens. To run without systemd:
 
 ```sh
 node /path/to/telegram-harness-cli/dist/cli/main.js init \

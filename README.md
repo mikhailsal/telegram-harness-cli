@@ -1,8 +1,8 @@
 # telegram-harness-cli
 
 `thc` connects a Telegram private chat to a long-lived console coding agent.
-Codex is the first supported harness. The bridge owns its queue, delivered
-history and recovery state; the agent answers normally.
+The bridge supports Codex and [Antigravity over ACP](docs/agy.md). It owns
+the queue, delivered history, and recovery state.
 
 Two Codex adapters are available: the shared app-server protocol and a
 guarded tmux runner. Both were first measured on Codex CLI 0.166.0 in the
@@ -52,6 +52,9 @@ a running bridge continues without a restart. A stopped bridge is started.
 To apply an edit to `.thc/config.json`, run `thc stop` and then `thc init`.
 Explicit updates and preparation without starting a service are described in
 the [CLI guide](docs/cli.md#first-start).
+
+To set up Antigravity, follow the [Antigravity guide](docs/agy.md). Pass
+`--harness agy` to the installer to skip Codex dependencies.
 
 ### One bot per project
 

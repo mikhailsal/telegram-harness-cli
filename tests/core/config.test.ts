@@ -46,10 +46,11 @@ it("validates strict configuration without exposing secret values", () => {
   ).toBe("/tmp/custom-codex-home");
 });
 it("defaults the harness to codex and rejects an unknown harness", () => {
-  // protects=an existing config without a harness key still selects Codex and an unknown harness id is refused; fails_when=the default is dropped or any string is accepted; no_claim=a second harness exists
+  // protects=an existing config defaults to Codex and unknown harness ids are refused; fails_when=the default is dropped or any string is accepted
   expect(parseConfig(valid).harness).toBe("codex");
   expect(parseConfig({ ...valid, harness: "codex" }).harness).toBe("codex");
-  expect(() => parseConfig({ ...valid, harness: "agy" })).toThrow(
+  expect(parseConfig({ ...valid, harness: "agy" }).harness).toBe("agy");
+  expect(() => parseConfig({ ...valid, harness: "unknown" })).toThrow(
     ConfigurationError,
   );
 });
