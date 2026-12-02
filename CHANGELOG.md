@@ -12,6 +12,10 @@ All notable changes to `thc` are listed here. Versions follow
   `thc attach` hands the session to the Antigravity terminal until you exit.
   See [Antigravity setup](docs/agy.md) for the sandbox rules.
 
+### Security
+
+- Update the WebSocket library to fix CVE-2026-140009.
+
 ## [0.3.0] - 2026-11-28
 
 ### Added
