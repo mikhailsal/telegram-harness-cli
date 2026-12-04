@@ -9,7 +9,7 @@ GitHub release. Until the first archive is published, first installs can
 still build `main` when the latest release is `v0.3.0`.
 See [Releasing and versioning](releasing.md).
 
-**Completed:** unreleased
+**Completed:** v0.4.0
 
 ## Option buttons for a mid-turn Codex question
 
