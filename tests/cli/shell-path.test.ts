@@ -86,6 +86,45 @@ it("uses zsh and sh profiles, respects an existing setup, and can opt out", asyn
   }
 });
 
+it("does not treat a similarly named PATH entry as the local bin directory", async () => {
+  const home = await mkdtemp(join(tmpdir(), "thc-shell-path-"));
+  const profile = join(home, ".profile");
+  try {
+    await writeFile(
+      profile,
+      'export PATH="$PATH:$HOME/.local/bin-old:${HOME}/.local/binary:$HOME/.local/bin backup"\n',
+    );
+    expect(
+      await persistLocalBinPath({ home, shell: "sh", interactive: true }),
+    ).toEqual({ status: "added", profiles: [profile] });
+    expect(await readFile(profile, "utf8")).toContain(
+      "# >>> telegram-harness-cli PATH >>>",
+    );
+  } finally {
+    await rm(home, { recursive: true, force: true });
+  }
+});
+
+it("recognizes exact local bin PATH entries in supported forms", async () => {
+  const home = await mkdtemp(join(tmpdir(), "thc-shell-path-"));
+  const profile = join(home, ".profile");
+  try {
+    for (const setup of [
+      'export PATH="$PATH:$HOME/.local/bin"\n',
+      'PATH="${HOME}/.local/bin:$PATH"\n',
+      "PATH=~/.local/bin:$PATH\n",
+      `PATH=${join(home, ".local", "bin")}:$PATH\n`,
+    ]) {
+      await writeFile(profile, setup);
+      expect(
+        await persistLocalBinPath({ home, shell: "sh", interactive: true }),
+      ).toEqual({ status: "present", profiles: [profile] });
+    }
+  } finally {
+    await rm(home, { recursive: true, force: true });
+  }
+});
+
 it("uses the first existing Bash login profile", async () => {
   const home = await mkdtemp(join(tmpdir(), "thc-shell-path-"));
   try {

@@ -130,7 +130,10 @@ it("reports a first-answer timeout as a JSON result and makes it fatal only on r
   expect(await run(initArgs("--json", "--require-first-answer"), deps)).toBe(6);
   expect(JSON.parse(output)).toMatchObject({
     result: { first_answer: { status: "timeout", timeout_seconds: 120 } },
-    error: { code: "E_FIRST_ANSWER_TIMEOUT" },
+    error: {
+      code: "E_FIRST_ANSWER_TIMEOUT",
+      side_effects: "installation_completed",
+    },
   });
   expect(errors).toContain("Installation succeeded");
 });
@@ -272,6 +275,12 @@ it("leaves the store alone when the retained version uses an older schema", asyn
   expect(await run(initArgs(), deps), errors).toBe(0);
   expect(calls.some((call) => call.includes(" enable --now "))).toBe(true);
   expect(output).not.toContain("Bridge started");
+  calls = [];
+  expect(
+    await run(initArgs("--require-first-answer", "--to", "1.0.0"), deps),
+  ).toBe(2);
+  expect(errors).toContain("same database schema as this CLI");
+  expect(calls.join("\n")).not.toContain(" enable --now ");
   const after = new DatabaseSync(path, { readOnly: true });
   const version = after.prepare("PRAGMA user_version").get() as {
     user_version: number;
@@ -308,6 +317,11 @@ it("rejects an explicit setting that contradicts the saved configuration, even w
   errors = "";
   expect(await run(initArgs("--require-first-answer"), deps)).toBe(2);
   expect(errors).toContain("needs a newly started bridge");
+  errors = "";
+  expect(await run(initArgs("--force", "--require-first-answer"), deps)).toBe(
+    2,
+  );
+  expect(errors).toContain("needs a newly started bridge");
 });
 
 it("creates a project folder that does not exist yet", async () => {
@@ -319,4 +333,28 @@ it("creates a project folder that does not exist yet", async () => {
   expect(readFileSync(join(target, ".thc", "version"), "utf8").trim()).toBe(
     "1.2.3",
   );
+});
+
+it("returns an error when the bridge starts elsewhere before the required wait", async () => {
+  expect(await run(initArgs("--no-start"), deps)).toBe(0);
+  const exec = deps.exec;
+  let activeChecks = 0;
+  deps.exec = (file, args, options) => {
+    if (file === "systemctl" && args.includes("is-active")) {
+      activeChecks++;
+      return Promise.resolve({
+        stdout: activeChecks === 1 ? "inactive\n" : "active\n",
+        stderr: "",
+      });
+    }
+    if (!exec) throw new Error("Missing test executor");
+    return exec(file, args, options);
+  };
+  output = "";
+  expect(await run(initArgs("--json", "--require-first-answer"), deps)).toBe(2);
+  expect(activeChecks).toBe(2);
+  expect(JSON.parse(output)).toMatchObject({
+    result: { initialized: true, first_answer: { status: "already_running" } },
+    error: { code: "E_USAGE", side_effects: "installation_completed" },
+  });
 });

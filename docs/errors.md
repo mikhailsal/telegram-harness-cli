@@ -66,10 +66,12 @@ that option installation succeeds with exit code 0. With `--json`, `init`
 writes one result object whose `result.first_answer` is `ready`, `timeout`,
 `not_applicable`, or `already_running`; human progress is written to stderr.
 The timeout message includes the same doctor details for a quick recovery
-check.
-`--require-first-answer` cannot be combined with `--no-start`. It also refuses
-an already running bridge because no new first answer can be measured; run
-`thc stop && thc init --require-first-answer` instead.
+check. Errors returned after installation report
+`side_effects: "installation_completed"`.
+`--require-first-answer` needs a bridge that setup can start and a selected
+version that shares the CLI's database schema. Run
+`thc stop && thc init --require-first-answer` to measure a fresh start, or
+`thc init --update --require-first-answer` to select the CLI's version.
 
 ## E_INTERNAL
 

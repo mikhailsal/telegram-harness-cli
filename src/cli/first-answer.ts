@@ -23,18 +23,22 @@ export function initOutput(
   (json ? deps.stderr : deps.stdout)(text);
 }
 
+function newlyStartedBridgeRequired(): CliError {
+  return new CliError(
+    "E_USAGE",
+    "--require-first-answer needs a newly started bridge",
+    "thc stop && thc init --require-first-answer",
+    2,
+  );
+}
+
 export function reportExistingBridge(
   args: Arguments,
   deps: CliDependencies,
   directory: string,
 ): void {
   if (args.flags.has("require-first-answer"))
-    throw new CliError(
-      "E_USAGE",
-      "--require-first-answer needs a newly started bridge",
-      "thc stop && thc init --require-first-answer",
-      2,
-    );
+    throw newlyStartedBridgeRequired();
   const json = args.flags.has("json");
   initOutput(
     deps,
@@ -65,16 +69,21 @@ export function reportFirstAnswer(
   };
   if (
     args.flags.has("require-first-answer") &&
-    firstAnswer?.status === "timeout"
+    firstAnswer?.status !== "ready"
   ) {
-    const error = new CliError(
-      "E_FIRST_ANSWER_TIMEOUT",
-      "No first bot answer arrived within 120 seconds; installation succeeded",
-      "thc doctor",
-      6,
-      { timeout_seconds: "120" },
-    );
-    error.result = result;
+    const error = firstAnswer
+      ? new CliError(
+          "E_FIRST_ANSWER_TIMEOUT",
+          "No first bot answer arrived within 120 seconds; installation succeeded",
+          "thc doctor",
+          6,
+          { timeout_seconds: "120" },
+        )
+      : newlyStartedBridgeRequired();
+    error.info.side_effects = "installation_completed";
+    error.result = firstAnswer
+      ? result
+      : { ...result, first_answer: { status: "already_running" } };
     throw error;
   }
   if (args.flags.has("json")) deps.stdout(`${JSON.stringify({ result })}\n`);

@@ -327,6 +327,7 @@ async function completeInit(
       packageRoot: deps.packageRoot,
       exec: deps.exec,
       requireAntigravity: [config.harness, prior?.harness].includes("agy"),
+      requireCurrentSchema: args.flags.has("require-first-answer"),
     },
     await packageVersion(deps.packageRoot),
     await installedTarget(args, directory, existing),

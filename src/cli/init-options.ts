@@ -92,7 +92,7 @@ export async function alreadyRunning(
     args.flags.has("no-start") ||
     args.flags.has("update") ||
     flag(args, "to") ||
-    args.flags.has("force")
+    (args.flags.has("force") && !args.flags.has("require-first-answer"))
   )
     return false;
   return running(directory, deps);

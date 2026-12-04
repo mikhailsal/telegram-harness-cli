@@ -58,10 +58,12 @@ function profilesFor(
 function hasLocalBinSetup(profile: string, home: string): boolean {
   if (profile.includes(MARKER_START)) return true;
   const escapedHome = home.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  const localBin = `(?:\\$\\{?HOME\\}?|~|${escapedHome})/\\.local/bin`;
-  return new RegExp(`(?:^|\\n)\\s*(?:export\\s+)?PATH=[^\\n]*${localBin}`).test(
-    profile,
-  );
+  const localBin = `(?:\\$(?:HOME|\\{HOME\\})|~|${escapedHome})/\\.local/bin`;
+  // Match the directory as a complete colon-delimited PATH entry. In
+  // particular, `$HOME/.local/bin-old` must not suppress the managed setup.
+  return new RegExp(
+    `(?:^|\\n)\\s*(?:export\\s+)?PATH\\s*=\\s*(?:[^:\\n]*:)*["']?${localBin}(?=[:"';)]|[ \\t]*(?:\\r?\\n|$))`,
+  ).test(profile);
 }
 
 function pathSnippet(profile: string): string {
