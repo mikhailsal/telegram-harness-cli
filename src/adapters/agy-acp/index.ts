@@ -37,6 +37,7 @@ import {
   type RejectedAcpSteer,
 } from "./turn-state.ts";
 import { AcpTransport, type AcpIncoming } from "./transport.ts";
+import { readAgyUsage } from "./usage.ts";
 
 export type { AcpAdapterOptions } from "./options.ts";
 
@@ -56,9 +57,7 @@ export class AcpAdapter implements HarnessAdapter {
   private readonly settings = new AcpSettings();
   private readonly requests = new AcpPendingRequests();
   private readonly submitted = new Set<string>();
-  private readonly cwd: string;
-  private readonly allowTool: AcpAdapterOptions["allowTool"];
-  private readonly mode: AcpAdapterOptions["mode"];
+  private readonly options: AcpAdapterOptions;
   private sessionId: string | undefined;
   private opening: Promise<AdapterSession> | undefined;
   private closed = false;
@@ -66,9 +65,7 @@ export class AcpAdapter implements HarnessAdapter {
   private dispatching = false;
   private turn: AcpActiveTurn | undefined;
   constructor(options: AcpAdapterOptions) {
-    this.cwd = options.cwd;
-    this.allowTool = options.allowTool;
-    this.mode = options.mode;
+    this.options = { ...options };
     this.sessionId = options.sessionId;
     this.transport = new AcpTransport(
       acpProcessOptions(options),
@@ -83,15 +80,12 @@ export class AcpAdapter implements HarnessAdapter {
   private async open(): Promise<AdapterSession> {
     try {
       await this.transport.start();
-      const session = await openAcpSession(
-        this.transport,
-        this.cwd,
-        this.sessionId,
-      );
+      const { cwd, mode } = this.options;
+      const session = await openAcpSession(this.transport, cwd, this.sessionId);
       if (this.closed) throw new Error("ACP adapter is closed");
       this.sessionId = session.sessionId;
       this.settings.update(session.configOptions);
-      await configureInitialMode(this.settings, this.mode, (configId, value) =>
+      await configureInitialMode(this.settings, mode, (configId, value) =>
         this.transport.call("session/set_config_option", {
           sessionId: session.sessionId,
           configId,
@@ -324,6 +318,9 @@ export class AcpAdapter implements HarnessAdapter {
   currentSettings(signal: AbortSignal): Promise<HarnessSettings | undefined> {
     return Promise.resolve(listedSettings(signal, this.settings));
   }
+  readUsage(signal: AbortSignal) {
+    return readAgyUsage(acpProcessOptions(this.options), signal);
+  }
   attach(): Promise<never> {
     return Promise.reject(new UnsupportedCapabilityError("attach"));
   }
@@ -345,7 +342,7 @@ export class AcpAdapter implements HarnessAdapter {
       ready: this.ready,
       turn: this.turn,
       requests: this.requests,
-      allowTool: this.allowTool,
+      allowTool: this.options.allowTool,
       transport: this.transport,
       settings: this.settings,
       emit: (active, event) => {

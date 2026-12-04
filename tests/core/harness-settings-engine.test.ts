@@ -5,6 +5,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import type {
   AdapterInput,
   HarnessModel,
+  UsageGroup,
 } from "../../src/adapters/contract.js";
 import type { ChannelEvent } from "../../src/channels/index.js";
 import { parseConfig } from "../../src/core/config.js";
@@ -41,6 +42,9 @@ function engineAdapter() {
       .fn<(signal: AbortSignal) => Promise<HarnessModel[]>>()
       .mockResolvedValue(catalogModels()),
     currentSettings: vi.fn().mockResolvedValue({ model: "alpha" }),
+    readUsage: vi
+      .fn<(signal: AbortSignal) => Promise<UsageGroup[]>>()
+      .mockResolvedValue([]),
     interrupt: vi.fn().mockResolvedValue(undefined),
   };
 }
@@ -118,7 +122,7 @@ it("routes every menu command through ingress as a command, /model and /effort i
   const menu = (setMyCommands.mock.calls[0]?.[0] as { command: string }[]).map(
     (entry) => entry.command,
   );
-  expect(menu).toEqual(expect.arrayContaining(["model", "effort"]));
+  expect(menu).toEqual(expect.arrayContaining(["model", "effort", "usage"]));
   for (const name of menu) expect(knownCommands.has(name)).toBe(true);
   expect(normalizeEvent(command("model", "beta"))).toMatchObject({
     kind: "command",
@@ -263,4 +267,73 @@ it("processes /stop at once while a model list read is still pending", async () 
   expect(
     f.sendMessage.mock.calls.some((call) => call[1].includes("Pick a model")),
   ).toBe(true);
+});
+
+it("reads /usage as a command without queuing a turn or delaying /stop", async () => {
+  const f = setup();
+  f.context.config.timezone = "Europe/Istanbul";
+  await f.engine.accept([message(1, "long task")], 2);
+  const quota = Promise.withResolvers<UsageGroup[]>();
+  f.readUsage.mockReturnValueOnce(quota.promise);
+  await f.engine.accept([command("usage", "", 2, "ru")], 3);
+  expect(f.readUsage).toHaveBeenCalledWith(expect.any(AbortSignal));
+  await f.engine.accept([command("usage", "", 3, "ru")], 4);
+  expect(f.readUsage).toHaveBeenCalledTimes(1);
+  await f.engine.accept([{ ...command("usage", "", 4), command: "stop" }], 5);
+  expect(f.adapter.interrupt).toHaveBeenCalledWith("turn-1");
+  quota.resolve([
+    {
+      label: "codex",
+      windows: [
+        {
+          durationMinutes: 300,
+          usedPercent: 12.5,
+          resetsAt: Date.parse("2026-12-04T12:40:00Z"),
+        },
+        { durationMinutes: 10080, usedPercent: 100 },
+      ],
+    },
+    {
+      label: "Extra models",
+      windows: [{ durationMinutes: 15, usedPercent: 0 }, { usedPercent: 5 }],
+    },
+  ]);
+  await settingsIdle(f.context);
+  expect(f.submit).toHaveBeenCalledTimes(1);
+  const response = f.sendMessage.mock.calls.at(-1)?.[1] ?? "";
+  expect(response).toContain("Codex · Расход подписки");
+  expect(response).toMatch(/5 ч · 12,5\s% использовано · сброс.*15:40 GMT\+3/u);
+  expect(response).toMatch(/7 дн\. · 100\s% использовано/u);
+  expect(response).toMatch(/Extra models\n• 15 мин · 0\s% использовано/u);
+  expect(response).toContain("Квота");
+});
+
+it("explains unavailable, disconnected, empty and failed usage reads", async () => {
+  const f = setup();
+  const readUsage = f.adapter.readUsage;
+  Reflect.deleteProperty(f.adapter, "readUsage");
+  await f.engine.accept([command("usage", "", 1)], 2);
+  expect(f.sendMessage.mock.calls.at(-1)?.[1]).toContain(
+    "unavailable for this adapter",
+  );
+  f.adapter.readUsage = readUsage;
+  f.context.adapterReady = false;
+  await f.engine.accept([command("usage", "", 2)], 3);
+  expect(f.sendMessage.mock.calls.at(-1)?.[1]).toContain(
+    "harness is connecting",
+  );
+  expect(readUsage).not.toHaveBeenCalled();
+  f.context.adapterReady = true;
+  await f.engine.accept([command("usage", "", 3)], 4);
+  await settingsIdle(f.context);
+  expect(f.sendMessage.mock.calls.at(-1)?.[1]).toContain(
+    "no subscription quotas",
+  );
+  readUsage.mockRejectedValueOnce(new Error("private upstream details"));
+  await f.engine.accept([command("usage", "", 4)], 5);
+  await settingsIdle(f.context);
+  expect(f.sendMessage.mock.calls.at(-1)?.[1]).toContain(
+    "Could not read subscription usage",
+  );
+  expect(f.submit).not.toHaveBeenCalled();
 });

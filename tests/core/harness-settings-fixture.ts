@@ -210,7 +210,7 @@ export function telegramTurn(store: Store, externalId: string, sent?: string) {
 }
 
 export function command(
-  name: "model" | "effort" | "fast" | "status" | "new",
+  name: "model" | "effort" | "fast" | "status" | "usage" | "new",
   args = "",
   updateId = 1,
   language: Language = "en",

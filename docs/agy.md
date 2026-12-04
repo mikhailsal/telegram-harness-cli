@@ -77,3 +77,8 @@ and goes on to the next queued message.
 Use `/model` and `/effort` to choose the model and reasoning level for the next
 Antigravity turn, including queued messages. `/fast` and `/compact` are
 unavailable for ACP.
+
+Send `/usage` in Telegram to see the percentage of subscription quota used by
+model group. When Antigravity supplies a reset time, the bridge shows it in the
+project's configured time zone. The bridge reads quotas from the signed-in
+Antigravity CLI while your conversation continues.

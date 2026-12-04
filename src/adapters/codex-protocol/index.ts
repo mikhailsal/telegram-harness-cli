@@ -8,6 +8,7 @@ import type {
   HarnessAdapter,
   HarnessModel,
   HarnessSettings,
+  UsageGroup,
 } from "../contract.ts";
 import { EventQueue } from "../event-queue.ts";
 import { ProtocolTransport, RpcError } from "./transport.ts";
@@ -15,6 +16,7 @@ import { CompactRejectedError, SteerRejectedError } from "../contract.ts";
 import { historyEvents, itemEvent } from "./events.ts";
 import { readHistory, readPendingState } from "./thread.ts";
 import { listModels, readSettings, turnErrorEvent } from "./settings.ts";
+import { readCodexUsage } from "./usage.ts";
 import { itemProgress, ReasoningProgress } from "./progress.ts";
 import type { Notification } from "./schema.ts";
 import { requestFields, requestResult } from "./requests.ts";
@@ -224,6 +226,10 @@ export class ProtocolAdapter implements HarnessAdapter {
   async currentSettings(signal: AbortSignal): Promise<HarnessSettings> {
     if (!this.ready || !this.sessionId) throw new Error("Session is not ready");
     return await readSettings(this.transport, this.sessionId, signal);
+  }
+  async readUsage(signal: AbortSignal): Promise<UsageGroup[]> {
+    if (!this.ready) throw new Error("Session is not ready");
+    return readCodexUsage(this.transport, signal);
   }
   async commandExec(
     command: string[],

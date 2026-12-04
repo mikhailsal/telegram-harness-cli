@@ -31,6 +31,17 @@ export interface HarnessModel {
   supportedReasoningEfforts: { reasoningEffort: string; description: string }[];
   serviceTiers: HarnessServiceTier[];
 }
+export interface UsageWindow {
+  usedPercent: number;
+  durationMinutes?: number | undefined;
+  label?: string | undefined;
+  /** Unix timestamp in milliseconds. */
+  resetsAt?: number | undefined;
+}
+export interface UsageGroup {
+  label?: string | undefined;
+  windows: UsageWindow[];
+}
 export interface AdapterInput {
   correlationId: string;
   text: string;
@@ -126,6 +137,7 @@ export interface HarnessAdapter {
   pendingState?(): Promise<"none" | "some" | "unknown">;
   listModels?(signal: AbortSignal): Promise<HarnessModel[]>;
   currentSettings?(signal: AbortSignal): Promise<HarnessSettings | undefined>;
+  readUsage?(signal: AbortSignal): Promise<UsageGroup[]>;
 }
 export class UnsupportedCapabilityError extends Error {
   readonly capability: AdapterCapability;

@@ -9,6 +9,7 @@ export async function registerMenus(ctx: RuntimeContext): Promise<void> {
         const commands = [
           "stop",
           "status",
+          "usage",
           "new",
           "mode",
           "compact",

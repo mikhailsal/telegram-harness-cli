@@ -54,6 +54,7 @@ it("registers a default English menu as well as English and Russian overrides", 
     expect(call.commands.map(({ command }) => command)).toEqual([
       "stop",
       "status",
+      "usage",
       "new",
       "mode",
       "compact",
@@ -101,6 +102,7 @@ it("replaces a legacy private-chat menu that overrides the global menu", async (
   expect(effective).toEqual([
     "stop",
     "status",
+    "usage",
     "new",
     "mode",
     "compact",
