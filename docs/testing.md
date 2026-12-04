@@ -1,11 +1,20 @@
 # Testing and release acceptance
 
-Automated tests use synthetic users and a local fake Bot API. Run the full suite
-with `npm test`. The process-boundary tests can be run independently with
-`npx vitest run tests/crash/runtime.test.ts`; they build the bridge, use a real
-SQLite database and kill owned child processes at the inbox, submit and outbox
-boundaries. The fake harness is held outside the child so a restart cannot erase
-its record of a submission. These tests do not contact Telegram or a model.
+## Automated checks in CI
+
+GitHub Actions runs the automated suites and coverage for every active
+component of the tested change. Use the `required` job of the
+[quality workflow](../.github/workflows/quality.yml) for the verdict.
+Check staged changes locally with `./quality check`.
+
+The bridge tests use synthetic users and a local fake Bot API. The
+process-boundary tests use a real SQLite database and kill owned child
+processes at the inbox, submit and outbox boundaries. The fake harness runs
+outside the child and keeps its submission record across restarts.
+For an explicitly requested local reproduction of this path, run
+`npx vitest run tests/crash/runtime.test.ts`.
+
+## Live provider acceptance
 
 For local development, `npm run test:live -- --allow-dirty` permits staged,
 unstaged and untracked work. Its record is marked dirty and cannot authorize a
@@ -112,19 +121,28 @@ is an operator attestation, not a cryptographic proof that a model or client
 check was performed. The package is currently private; this workflow does not
 publish it to npm.
 
-The workflow has read-only repository access, so it does not create the GitHub
-release. Once its check passes, create the release with the version's CHANGELOG
-section as the notes, which `node scripts/release.ts --notes vX.Y.Z` prints from
-the tagged commit. `gh release create --verify-tag` only checks that the tag
-exists, so first confirm that the tag on GitHub still points at the commit the
-workflow checked and that this check passed:
+The workflow prepares an installation archive with the locked production
+dependencies. After CI passes, create the GitHub release with that run's
+archive and checksum, and the version's CHANGELOG section as its notes.
+`gh release create` uploads the archive and checksum before publishing the
+release.
+Confirm that the tag on GitHub still points at the commit the workflow checked.
+Run this Bash block with the release tag:
 
-```sh
+```bash
 tag=vX.Y.Z
-commit=$(git rev-parse "$tag^{commit}") &&
-  test "$(git ls-remote origin "refs/tags/$tag^{}" | cut -f1)" = "$commit" &&
-  test "$(gh run list --workflow release.yml --commit "$commit" \
-    --json conclusion --jq '.[0].conclusion')" = success &&
-  notes=$(node scripts/release.ts --notes "$tag") &&
-  gh release create "$tag" --verify-tag --title "$tag" --notes "$notes"
+(
+  release_dir=$(mktemp -d) || exit 1
+  trap 'rm -r -- "$release_dir"' EXIT
+  commit=$(git rev-parse "$tag^{commit}") &&
+    test "$(git ls-remote origin "refs/tags/$tag^{}" | cut -f1)" = "$commit" &&
+    run=$(gh run list --workflow release.yml --commit "$commit" --branch "$tag" \
+      --json databaseId,conclusion --jq '.[0] | select(.conclusion == "success") | .databaseId') &&
+    test -n "$run" &&
+    gh run download "$run" --name "release-assets-$tag" --dir "$release_dir" &&
+    (cd "$release_dir" && sha256sum -c telegram-harness-cli.tar.gz.sha256) &&
+    node scripts/release.ts --notes "$tag" > "$release_dir/notes.md" &&
+    gh release create "$tag" --verify-tag --title "$tag" --notes-file "$release_dir/notes.md" \
+      "$release_dir/telegram-harness-cli.tar.gz" "$release_dir/telegram-harness-cli.tar.gz.sha256"
+)
 ```

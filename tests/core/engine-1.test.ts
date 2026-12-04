@@ -342,6 +342,7 @@ it("shows a cached update only for the current installed folder version", async 
     writeFileSync(
       join(root, ".thc", "update-cache.json"),
       JSON.stringify({
+        source: "github-releases",
         checkedAt: "2026-10-31T12:00:00Z",
         currentVersion: "1.2.3",
         latestVersion: "1.2.4",
@@ -351,19 +352,15 @@ it("shows a cached update only for the current installed folder version", async 
     await engine.accept([command(90, "status")], 91);
     expect(transient.send).toHaveBeenLastCalledWith(
       expect.anything(),
-      expect.stringContaining("npx telegram-harness-cli@latest init --update"),
+      expect.stringContaining("1.2.4: thc update"),
     );
     context.config.update_check = false;
     await engine.accept([command(91, "status")], 92);
-    expect(transient.send.mock.calls.at(-1)?.[1]).not.toContain(
-      "init --update",
-    );
+    expect(transient.send.mock.calls.at(-1)?.[1]).not.toContain("thc update");
     context.config.update_check = true;
     writeFileSync(join(root, ".thc", "version"), "0.9.0\n");
     await engine.accept([command(92, "status")], 93);
-    expect(transient.send.mock.calls.at(-1)?.[1]).not.toContain(
-      "init --update",
-    );
+    expect(transient.send.mock.calls.at(-1)?.[1]).not.toContain("thc update");
   } finally {
     await engine.close();
     store.close();

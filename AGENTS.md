@@ -33,6 +33,14 @@ are in [decision 0002](docs/decisions/0002-installation-strategy.md).
 
 ## Checks
 
+Use GitHub Actions for the automated test suites and coverage. For routine
+local verification, run `./quality check` on the staged changes. The
+`[ci].tests_in_ci` setting in [quality.toml](quality.toml) keeps that command
+static, including in Git hooks. Leave suite execution to CI in agent skills
+and before opening a pull request. Run a focused local test only when the user
+explicitly requests a local reproduction. [Release acceptance](docs/releasing.md)
+uses a separate procedure for the live providers and Telegram client.
+
 - `./quality check` checks the staged candidate in an isolated snapshot; the
   pre-commit hook runs exactly this. Stage your changes first, because
   unstaged and untracked files are ignored.
@@ -40,20 +48,16 @@ are in [decision 0002](docs/decisions/0002-installation-strategy.md).
   component instead of the affected ones.
 - `./quality fix` applies safe formatter and lint fixes to the working tree.
   It never stages anything: review the change and stage it yourself.
-- `./quality test` runs the unit suites of the affected components with their
-  coverage floors; `--suite`, `--component`, and `--all` select more.
-- `./quality self-test --level unit` or `--level e2e` tests the quality
-  tooling itself.
-
 - `./quality scenarios` validates the scenario manifests without running
   tests and suggests undeclared capabilities
   ([decision 0014](docs/decisions/0014-behavioral-scenarios.md)).
 - `./quality explain <rule-id>` explains a finding and its fix.
 - `./quality links` probes external links in the documentation. It needs the
   network and is not part of `./quality check`.
-- `./quality gate` and `./quality audit` are what CI runs; a pull request
-  passes only when the `required` job of the
-  [quality workflow](.github/workflows/quality.yml) succeeds
+- CI runs `./quality gate` for every active component across its main and
+  browser lanes. The [quality workflow](.github/workflows/quality.yml) also
+  runs the dependency audit. Use its `required` job as the test and coverage
+  verdict for the pull request
   ([decision 0015](docs/decisions/0015-ci-wrappers-and-merge-gates.md)).
   Changes to control files need code-owner review.
 - `./quality policy validate` validates [`quality.toml`](quality.toml).

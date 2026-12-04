@@ -4,6 +4,11 @@ const descriptions: Record<string, [string, string, string]> = {
     "thc init",
     "thc init --token-file /secure/bot-token --user-id 123 --sandbox workspace-write --no-start",
   ],
+  update: [
+    "Install the newest compatible release for this project",
+    "thc update",
+    "thc update --no-start",
+  ],
   start: [
     "Start the bridge in this folder",
     "thc start",
@@ -55,11 +60,13 @@ const descriptions: Record<string, [string, string, string]> = {
 export function help(command: string): string {
   const entry = descriptions[command];
   if (!entry)
-    return 'Usage: thc <command> [options]\n\nCommands: init, start, stop, status, doctor, tail, render, search, around, day, explain, attach\n\nExamples:\n  thc status\n  thc search "deployment retries"';
+    return "Usage: thc <command> [options]\n\nStart here: init sets up a project; doctor checks an existing setup.\n\nCommands: init, doctor, update, start, stop, status, tail, render, search, around, day, explain, attach\n\nGlobal: --version prints the installed CLI version.\n\nExamples:\n  thc init\n  thc doctor";
   const options =
     command === "init"
-      ? "\n\nInteractive: hidden bot token, owner ID, and explicit sandbox choice.\nReruns keep configuration and version; running agents are left running.\nOptions:\n  --token-file PATH   Use a private token file (mode 0600)\n  --user-id ID        Authorize this Telegram user\n  --sandbox MODE     read-only | workspace-write | danger-full-access\n  --harness AGENT    codex | agy\n  --no-start         Prepare without starting the service\n  --update           Select this CLI's package version explicitly\n  --to VERSION       Select an already installed compatible version\n  --force            Replace managed project instructions\n  --dir PATH         Set the target project directory"
-      : "";
+      ? "\n\nInteractive: hidden bot token, owner ID, and explicit sandbox choice.\nReruns keep configuration and version; running agents are left running.\nA first-answer timeout reports a result but leaves a successful installation at exit 0; use --require-first-answer to make that timeout fail. It cannot be combined with --no-start.\nOptions:\n  --token-file PATH         Use a private token file (mode 0600)\n  --user-id ID              Authorize this Telegram user\n  --sandbox MODE           read-only | workspace-write | danger-full-access\n  --harness AGENT          codex | agy\n  --no-start               Prepare without starting the service\n  --require-first-answer   Return nonzero if no first answer arrives in 120 seconds\n  --update                 Select this CLI's package version explicitly\n  --to VERSION             Select an already installed compatible version\n  --force                  Replace managed project instructions\n  --dir PATH               Set the target project directory"
+      : command === "update"
+        ? "\n\nOptions:\n  --no-start   Install the update without starting the bridge\n  --dir PATH   Set the target project directory"
+        : "";
   return `Usage: thc ${command} [options]\n\n${entry[0]}\n\nExamples:\n  ${entry[1]}\n  ${entry[2]}${options}`;
 }
 export function isCommand(command: string): boolean {

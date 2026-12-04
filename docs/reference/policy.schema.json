@@ -177,6 +177,11 @@
           "title": "Required Jobs",
           "type": "array"
         },
+        "tests_in_ci": {
+          "default": false,
+          "title": "Tests In Ci",
+          "type": "boolean"
+        },
         "workflow": {
           "title": "Workflow",
           "type": "string"

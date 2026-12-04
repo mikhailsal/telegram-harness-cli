@@ -15,6 +15,7 @@ export interface InstallPaths {
   packageRoot: string;
   exec?: CliDependencies["exec"];
   requireAntigravity?: boolean;
+  requireCurrentSchema?: boolean;
   /** The Node the managed command runs on; defaults to the current one. */
   execPath?: string;
 }
@@ -130,6 +131,29 @@ async function verifyPackage(
       4,
     );
 }
+
+async function installDependencies(
+  paths: InstallPaths,
+  temp: string,
+): Promise<void> {
+  if (await exists(join(paths.packageRoot, ".thc-release-bundle"))) {
+    await cp(
+      join(paths.packageRoot, "node_modules"),
+      join(temp, "node_modules"),
+      {
+        recursive: true,
+        verbatimSymlinks: true,
+        errorOnExist: true,
+        force: false,
+      },
+    );
+    return;
+  }
+  await (paths.exec ?? defaults().exec)("npm", ["ci", "--omit=dev"], {
+    cwd: temp,
+  });
+}
+
 async function installCurrent(
   paths: InstallPaths,
   version: string,
@@ -168,9 +192,7 @@ async function installCurrent(
       ? shrinkwrap
       : join(paths.packageRoot, "package-lock.json");
     await cp(lock, join(temp, "package-lock.json"));
-    await (paths.exec ?? defaults().exec)("npm", ["ci", "--omit=dev"], {
-      cwd: temp,
-    });
+    await installDependencies(paths, temp);
     await writeFile(
       join(temp, "version.json"),
       JSON.stringify({ version, schema: SCHEMA_VERSION }),
@@ -199,14 +221,11 @@ export async function install(
     );
   if (target && target !== packageVersion) {
     const info = await readVersion(join(root, version, "version.json"));
-    const schema = await installedSchema(paths.directory);
-    if (schema !== undefined && schema !== info.schema)
-      throw new CliError(
-        "E_STORE_SCHEMA_NEWER",
-        "Cannot roll back across database schema versions",
-        "Install a version compatible with the current database",
-        4,
-      );
+    assertCompatibleSchema(
+      info.schema,
+      await installedSchema(paths.directory),
+      paths.requireCurrentSchema,
+    );
     if (info.version !== version)
       throw new CliError(
         "E_DEPENDENCY",
@@ -228,6 +247,26 @@ export async function install(
   await writeFile(temp, `${version}\n`, { mode: 0o600, flag: "wx" });
   await rename(temp, join(paths.directory, ".thc", "version"));
   return version;
+}
+function assertCompatibleSchema(
+  target: number,
+  installed: number | undefined,
+  requireCurrent = false,
+): void {
+  if (installed !== undefined && installed !== target)
+    throw new CliError(
+      "E_STORE_SCHEMA_NEWER",
+      "Cannot roll back across database schema versions",
+      "Install a version compatible with the current database",
+      4,
+    );
+  if (requireCurrent && target !== SCHEMA_VERSION)
+    throw new CliError(
+      "E_USAGE",
+      "--require-first-answer needs a bridge with the same database schema as this CLI",
+      "thc init --update --require-first-answer",
+      2,
+    );
 }
 export async function registerFolder(
   home: string,

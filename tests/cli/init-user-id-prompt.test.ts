@@ -46,6 +46,16 @@ it("asks for the Telegram user ID with a readable label", async () => {
     home: join(directory, "home"),
     env: {},
     isTTY: true,
+    exec: (file, args) => {
+      expect([file, ...args]).toEqual([
+        "systemctl",
+        "--user",
+        "show",
+        "--property=Version",
+        "--value",
+      ]);
+      return Promise.resolve({ stdout: "255\n", stderr: "" });
+    },
     stdout: () => undefined,
     stderr: (text) => {
       errors += text;

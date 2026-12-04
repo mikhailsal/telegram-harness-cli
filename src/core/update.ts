@@ -7,6 +7,7 @@ const version = z
   .string()
   .regex(/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/);
 const cacheSchema = z.strictObject({
+  source: z.literal("github-releases"),
   checkedAt: z.iso.datetime({ offset: true }),
   currentVersion: version,
   latestVersion: version.nullable(),
@@ -19,7 +20,17 @@ export interface UpdateOptions {
   now?: () => number;
 }
 const CACHE_MS = 24 * 60 * 60 * 1000;
-const URL = "https://registry.npmjs.org/telegram-harness-cli/latest";
+const URL =
+  "https://api.github.com/repos/mikhailsal/telegram-harness-cli/releases/latest";
+const assetName = "telegram-harness-cli.tar.gz";
+export const updateCommandName = "thc update";
+
+const githubRelease = z.object({
+  tag_name: z.string().regex(/^v\d+\.\d+\.\d+$/),
+  assets: z.array(
+    z.object({ name: z.string(), digest: z.string().nullable().optional() }),
+  ),
+});
 
 export async function readUpdateCache(
   directory: string,
@@ -60,7 +71,7 @@ function prerelease(
   }
   return 0;
 }
-function newer(latest: string, current: string): boolean {
+export function isNewerVersion(latest: string, current: string): boolean {
   const [left, leftPre] = latest.split("+", 1)[0]?.split("-", 2) ?? [];
   const [right, rightPre] = current.split("+", 1)[0]?.split("-", 2) ?? [];
   if (!left || !right) return false;
@@ -73,18 +84,21 @@ function newer(latest: string, current: string): boolean {
   }
   return prerelease(leftPre, rightPre) > 0;
 }
-async function latestVersion(
-  fetcher: typeof fetch,
-): Promise<string | undefined> {
+export async function latestGithubRelease(
+  fetcher: typeof fetch = fetch,
+): Promise<{ version: string; hasArchive: boolean } | undefined> {
   const response = await fetcher(URL, {
     signal: AbortSignal.timeout(5000),
-    headers: { accept: "application/json" },
+    headers: { accept: "application/vnd.github+json" },
   });
   if (!response.ok) return;
-  const body: unknown = await response.json();
-  if (typeof body !== "object" || body === null || !("version" in body)) return;
-  const parsed = version.safeParse(body.version);
-  return parsed.success ? parsed.data : undefined;
+  const release = githubRelease.safeParse(await response.json());
+  if (!release.success) return;
+  const hasArchive = release.data.assets.some(
+    ({ name, digest }) =>
+      name === assetName && /^sha256:[a-f0-9]{64}$/.test(digest ?? ""),
+  );
+  return { version: release.data.tag_name.slice(1), hasArchive };
 }
 function withCurrent(cache: UpdateInfo, currentVersion: string): UpdateInfo {
   return {
@@ -92,7 +106,7 @@ function withCurrent(cache: UpdateInfo, currentVersion: string): UpdateInfo {
     currentVersion,
     updateAvailable:
       cache.latestVersion !== null &&
-      newer(cache.latestVersion, currentVersion),
+      isNewerVersion(cache.latestVersion, currentVersion),
   };
 }
 function fresh(cache: UpdateInfo | undefined, now: number): boolean {
@@ -102,7 +116,8 @@ function fresh(cache: UpdateInfo | undefined, now: number): boolean {
 }
 async function fetchLatest(fetcher: typeof fetch): Promise<string | undefined> {
   try {
-    return await latestVersion(fetcher);
+    const latest = await latestGithubRelease(fetcher);
+    return latest?.hasArchive ? latest.version : undefined;
   } catch {
     return;
   }
@@ -115,11 +130,12 @@ function updatedInfo(
 ): UpdateInfo {
   const latestVersion = latest ?? cached?.latestVersion ?? null;
   return {
+    source: "github-releases",
     checkedAt: new Date(now).toISOString(),
     currentVersion,
     latestVersion,
     updateAvailable:
-      latestVersion !== null && newer(latestVersion, currentVersion),
+      latestVersion !== null && isNewerVersion(latestVersion, currentVersion),
   };
 }
 export async function refreshUpdateCache(

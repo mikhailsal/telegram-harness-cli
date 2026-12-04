@@ -16,6 +16,28 @@ from quality.toolchain import cache_root
 TOKEN = "ghp_" + "8x9QeK2mVb7TzLwR4nJp6sYd3cHf1gAa0uXo"
 README = "# Project\n\nSee [agent instructions](AGENTS.md).\n"
 AGENTS = "# Agents\n\nRun `quality gate` in CI.\n"
+CI_WORKFLOW = """\
+on:
+  pull_request:
+  merge_group:
+permissions: {}
+jobs:
+  gate:
+    runs-on: ubuntu-24.04
+    permissions: {}
+    steps:
+      - run: ./quality gate --stage merge
+  required:
+    if: always()
+    needs: [gate]
+    runs-on: ubuntu-24.04
+    permissions: {}
+    steps:
+      - env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: ./quality ci verdict --needs needs.json
+"""
+CODEOWNERS = "/.github/ @owner\nquality.toml @owner\n"
 
 
 def scripted() -> dict[Profile, ProfileAdapter]:
@@ -168,6 +190,44 @@ def test_the_commit_stage_checks_the_index_or_a_new_branch(
     assert (code, rules(report)) == (0, [])
     code, report = gate(capsys, "--stage", "commit", "--base", "0" * 40, "--head", "HEAD")
     assert (code, report["candidate"]["base"]) == (0, "0" * 40)
+
+
+def test_ci_test_policy_defers_check_suites_but_gate_runs_them(
+    project: GitRepo, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    ci = """
+[ci]
+workflow = ".github/workflows/quality.yml"
+required_jobs = ["gate"]
+tests_in_ci = true
+"""
+    project.write("quality.toml", policy_toml(extra=ci))
+    project.write(".github/workflows/quality.yml", CI_WORKFLOW)
+    project.write(".github/CODEOWNERS", CODEOWNERS)
+    project.commit_all("run suites in CI")
+    adapter = ScriptedRunner({}, cover=True)
+
+    def profiles() -> dict[Profile, ProfileAdapter]:
+        return {Profile.PYTHON: adapter}
+
+    monkeypatch.setattr(check_cmd, "local_profiles", profiles)
+    monkeypatch.setattr(gate_cmd, "local_profiles", profiles)
+
+    assert main(["check", "--json"]) == 0
+    check_report = json.loads(capsys.readouterr().out)
+    assert (check_report["tests_deferred"], check_report["tested"], adapter.requests) == (
+        True,
+        [],
+        [],
+    )
+
+    assert main(["gate", "--stage", "commit", "--json"]) == 0
+    gate_report = json.loads(capsys.readouterr().out)
+    assert "tests_deferred" not in gate_report
+    assert gate_report["tested"] == ["app"]
+    assert [(request.component.id, request.suite.value) for request in adapter.requests] == [
+        ("app", "unit")
+    ]
 
 
 def test_a_lane_checks_its_part_and_says_so(

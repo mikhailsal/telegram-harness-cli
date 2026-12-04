@@ -91,6 +91,10 @@ launcher:
 A failing local hook stops the managed hook. Hooks check and report; they
 never fix or stage anything.
 
+When the policy enables `[ci].tests_in_ci`, both hooks still run `quality check`
+and enforce the static gates, including scenario manifest checks. Automated suites,
+runtime scenario proof, and coverage run in the CI gate.
+
 Conflicts are never resolved by force. A hook file without the marker, or a
 `core.hooksPath` setting, is `hooks.conflict` (exit 3): the file is left
 unchanged and nothing is installed. The remedy is to rename the existing hook

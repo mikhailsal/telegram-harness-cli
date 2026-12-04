@@ -41,7 +41,7 @@ from quality.engine.scope import (
     unavailable,
 )
 from quality.gitio import Candidate, Repository, Snapshot, materialize
-from quality.policy import Component, Profile, Quarantine
+from quality.policy import Component, Policy, Profile, Quarantine
 from quality.policy.scenarios import Stage
 from quality.reports import write_evidence
 from quality.rules import exceptions, quarantine
@@ -77,6 +77,11 @@ class Settings:
     stage: Stage = Stage.COMMIT
     reports: Path | None = None
     lane: Lane | None = None
+    local_check: bool = False
+
+    def defers_tests(self, policy: Policy) -> bool:
+        """Whether this check leaves suite execution and coverage to CI."""
+        return self.local_check and policy.ci is not None and policy.ci.tests_in_ci
 
 
 @dataclass(frozen=True, slots=True)
@@ -89,6 +94,7 @@ class Report:
     tested: tuple[str, ...] = ()
     coverage: tuple[ComponentCoverage, ...] = ()
     scenarios: tuple[ScenarioSummary, ...] = ()
+    tests_deferred: bool = False
 
 
 def _static(component: Component, adapter: ProfileAdapter, scope: Scope) -> list[Diagnostic]:
@@ -182,12 +188,19 @@ def _inspect(repo: Repository, candidate: Candidate, settings: Settings) -> Repo
         held, _ = quarantine.current(policy.quarantine, settings.today)
         browsers = (component.id for component in whole.active if component.in_browser)
         gates.extend((*manifests.diagnostics, *lane_note(settings.lane, browsers)))
+        tests_deferred = settings.defers_tests(policy)
 
         def plan(component: Component) -> tuple[Suite, ...]:
+            if tests_deferred:
+                return ()
             return stage_suites(manifests.subjects.get(component.id), settings.stage)
 
         profiled, ready, findings = profile_gates(scope, settings.profiles, plan, held)
-        proved, scenarios = reconciled(manifests, findings.ran, required_at(settings.stage), held)
+        proved, scenarios = (
+            ([], [])
+            if tests_deferred
+            else reconciled(manifests, findings.ran, required_at(settings.stage), held)
+        )
         if settings.reports is not None:
             proved.extend(write_evidence(settings.reports, snapshot.root, findings.evidence))
         checked = [component for component, _ in ready]
@@ -199,7 +212,7 @@ def _inspect(repo: Repository, candidate: Candidate, settings: Settings) -> Repo
             ran=ran_rules(whole.active, checked, settings.profiles, common=common),
             today=settings.today,
         )
-    tested = tuple(component.id for component in checked)
+    tested = () if tests_deferred else tuple(component.id for component in checked)
     return Report(
         applied.diagnostics,
         files,
@@ -207,6 +220,7 @@ def _inspect(repo: Repository, candidate: Candidate, settings: Settings) -> Repo
         tested,
         tuple(findings.coverage),
         tuple(scenarios),
+        tests_deferred,
     )
 
 

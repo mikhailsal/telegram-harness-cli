@@ -1,8 +1,6 @@
 import { mkdir, readFile, realpath, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
-import { Store } from "../store/index.js";
 import { writeAgentInstructions } from "./skill.js";
-import { doctor } from "./admin.js";
 import { verifyAgy } from "./agy.js";
 import { respondWithPrivateIds } from "./identity.js";
 import { configSchema, loadConfig, resolveToken } from "../core/config.js";
@@ -11,6 +9,7 @@ import type { Arguments } from "./arguments.js";
 import { allowedFlags, flag } from "./arguments.js";
 import { CliError } from "./errors.js";
 import { exists } from "./paths.js";
+import { packageVersion } from "./package-version.js";
 import { install, registerFolder } from "./install.js";
 import {
   interactiveToken,
@@ -21,16 +20,29 @@ import {
 import { withBotBinding } from "./bot-binding.js";
 import { withSetupLock } from "./setup-lock.js";
 import { switchHarness } from "./harness-switch.js";
-import { configureUnit, isRunning, isStopping } from "./service-unit.js";
+import {
+  initOutput,
+  type FirstAnswerResult,
+  reportExistingBridge,
+  reportFirstAnswer,
+  waitForFirstAnswer,
+} from "./first-answer.js";
+import {
+  assertUserServiceAvailable,
+  configureUnit,
+  isRunning,
+  isStopping,
+  warnIfLingerDisabled,
+} from "./service-unit.js";
 import {
   alreadyRunning,
   assertSettingsMatch,
   chooseHarness,
   configuredDirectory,
   installedTarget,
+  loadPriorConfig,
   markFirstRun,
   onboardingFor,
-  reportCliPath,
   requestedHarness,
   switchedConfig,
   type Onboarding,
@@ -49,24 +61,6 @@ async function ignoreState(directory: string): Promise<void> {
     path,
     `${prior}${prior && !prior.endsWith("\n") ? "\n" : ""}.thc/\n`,
   );
-}
-async function packageVersion(root: string): Promise<string> {
-  const data: unknown = JSON.parse(
-    await readFile(join(root, "package.json"), "utf8"),
-  );
-  if (
-    typeof data !== "object" ||
-    data === null ||
-    !("version" in data) ||
-    typeof data.version !== "string"
-  )
-    throw new CliError(
-      "E_DEPENDENCY",
-      "Package version is unavailable",
-      "Reinstall telegram-harness-cli",
-      4,
-    );
-  return data.version;
 }
 async function tokenValue(
   token: Parameters<typeof resolveToken>[0],
@@ -141,60 +135,6 @@ async function configForInit(
     );
   return parsed.data;
 }
-async function waitForFirstAnswer(
-  directory: string,
-  config: Awaited<ReturnType<typeof loadConfig>>,
-  start: string,
-  deps: CliDependencies,
-): Promise<void> {
-  const startMs = Date.parse(start);
-  const deadline = startMs + 120000;
-  deps.stdout("Bridge started. Send a message to the bot.\n");
-  while (deps.now() < deadline) {
-    const store = new Store(join(directory, ".thc", "store.db"), true);
-    let delivered: string | undefined;
-    try {
-      delivered = store.getCursor("first-delivery-at");
-    } finally {
-      store.close();
-    }
-    if (delivered && Date.parse(delivered) >= startMs) {
-      deps.stdout(
-        `Working: first answer in ${String(Math.round((Date.parse(delivered) - startMs) / 1000))} s.\n`,
-      );
-      return;
-    }
-    await deps.sleep(500);
-  }
-  const checks = await doctor(directory, config, deps);
-  deps.stdout(
-    `No first answer within 120 s. Doctor: ${JSON.stringify(checks)}\n`,
-  );
-}
-async function checkLinger(
-  directory: string,
-  deps: CliDependencies,
-): Promise<void> {
-  try {
-    const result = await deps.exec(
-      "loginctl",
-      [
-        "show-user",
-        String(process.getuid?.() ?? ""),
-        "-p",
-        "Linger",
-        "--value",
-      ],
-      { cwd: directory, env: deps.env, timeout: 5000 },
-    );
-    if (result.stdout.trim() === "yes") return;
-  } catch {
-    /* Report the same remedy when loginctl is unavailable. */
-  }
-  deps.stderr(
-    'User linger is not enabled or could not be checked; run: loginctl enable-linger "$USER"\n',
-  );
-}
 // systemd's default stop timeout; the unit thc writes does not change it.
 const STOP_WAIT =
   "systemd waits up to 90 s by default for the service's processes to exit.";
@@ -205,7 +145,9 @@ async function enableService(
   deps: CliDependencies,
   restart: boolean,
   onboarding: Onboarding,
-): Promise<void> {
+  json: boolean,
+  requireFirstAnswer: boolean,
+): Promise<FirstAnswerResult | undefined> {
   if (!restart && (await isRunning(directory, deps))) return;
   if (restart) {
     deps.stderr(`Stopping the bridge service. ${STOP_WAIT}\n`);
@@ -213,12 +155,17 @@ async function enableService(
   } else if (await isStopping(directory, deps))
     deps.stderr(`The bridge service is still stopping. ${STOP_WAIT}\n`);
   const start = new Date(deps.now()).toISOString();
-  const firstRun = markFirstRun(directory, onboarding, start);
+  const firstRun = markFirstRun(
+    directory,
+    onboarding,
+    start,
+    requireFirstAnswer,
+  );
   await deps.exec("systemctl", ["--user", "daemon-reload"], { env: deps.env });
   await deps.exec("systemctl", ["--user", "enable", "--now", unit], {
     env: deps.env,
   });
-  if (firstRun) await waitForFirstAnswer(directory, config, start, deps);
+  if (firstRun) return waitForFirstAnswer(directory, config, start, deps, json);
 }
 async function writeInstalledState(
   directory: string,
@@ -227,7 +174,7 @@ async function writeInstalledState(
   args: Arguments,
   deps: CliDependencies,
   existing: boolean,
-): Promise<void> {
+): Promise<FirstAnswerResult | undefined> {
   const configPath = join(directory, ".thc", "config.json");
   await mkdir(join(directory, ".thc"), { recursive: true, mode: 0o700 });
   if (!(await exists(configPath)))
@@ -249,13 +196,15 @@ async function writeInstalledState(
     deps.env.PATH,
   );
   if (!args.flags.has("no-start"))
-    await enableService(
+    return enableService(
       unit,
       directory,
       config,
       deps,
       args.flags.has("update") || Boolean(flag(args, "to")),
       await onboardingFor(deps.home, version, existing),
+      args.flags.has("json"),
+      args.flags.has("require-first-answer"),
     );
 }
 export async function init(
@@ -272,11 +221,19 @@ export async function init(
     "update",
     "to",
     "force",
+    "require-first-answer",
   ]);
   if (args.positionals.length)
     throw new CliError(
       "E_USAGE",
       "init does not accept positional arguments",
+      "thc init --help",
+      2,
+    );
+  if (args.flags.has("no-start") && args.flags.has("require-first-answer"))
+    throw new CliError(
+      "E_USAGE",
+      "--require-first-answer cannot be used with --no-start",
       "thc init --help",
       2,
     );
@@ -294,15 +251,20 @@ async function initialize(
   deps: CliDependencies,
   directory: string,
 ): Promise<void> {
-  const configPath = join(directory, ".thc", "config.json");
-  const existing = await exists(configPath);
-  if (!existing && (args.flags.has("update") || flag(args, "to"))) {
-    await loadConfig(directory);
-  }
-  const prior = existing ? await loadConfig(directory) : undefined;
+  const prior = await loadPriorConfig(args, directory);
   const target = requestedHarness(args);
   const switching = Boolean(prior && target && target !== prior.harness);
   if (prior) assertSettingsMatch(args, prior, directory, switching);
+  if (
+    prior &&
+    !switching &&
+    (await alreadyRunning(args, directory, deps, isRunning))
+  ) {
+    reportExistingBridge(args, deps, directory);
+    return;
+  }
+  if (!args.flags.has("no-start"))
+    await assertUserServiceAvailable(directory, deps);
   const credentials = await initCredentials(args, deps, directory, prior);
   await withBotBinding(
     deps.home,
@@ -310,16 +272,6 @@ async function initialize(
     credentials.secret,
     deps.env,
     async () => {
-      if (
-        prior &&
-        !switching &&
-        (await alreadyRunning(args, directory, deps, isRunning))
-      ) {
-        deps.stdout(
-          `Already initialized and running: ${directory}. Configuration edits take effect after thc stop and thc init.\n`,
-        );
-        return;
-      }
       await completeInit(args, deps, directory, prior, credentials);
     },
   );
@@ -367,14 +319,15 @@ async function completeInit(
     (await configForInit(args, deps, directory, tokenPath ?? "", secret));
   if (config.harness === "agy") await verifyAgy(config, directory, deps);
   else await verifyCodex(directory, config, deps);
-  await checkLinger(directory, deps);
+  if (!args.flags.has("no-start")) await warnIfLingerDisabled(directory, deps);
   const version = await install(
     {
       directory,
       home: deps.home,
       packageRoot: deps.packageRoot,
       exec: deps.exec,
-      requireAntigravity: config.harness === "agy" || prior?.harness === "agy",
+      requireAntigravity: [config.harness, prior?.harness].includes("agy"),
+      requireCurrentSchema: args.flags.has("require-first-answer"),
     },
     await packageVersion(deps.packageRoot),
     await installedTarget(args, directory, existing),
@@ -382,8 +335,17 @@ async function completeInit(
   if (interactive) await persistToken(interactive.path, interactive.token);
   if (switching && prior)
     await switchHarness(directory, prior, switching, deps);
-  await writeInstalledState(directory, version, config, args, deps, existing);
-  deps.stdout(`Initialized ${directory} with thc ${version}.\n`);
-  if (config.harness === "agy") deps.stdout("Network: open (agy).\n");
-  reportCliPath(deps);
+  const firstAnswer = await writeInstalledState(
+    directory,
+    version,
+    config,
+    args,
+    deps,
+    existing,
+  );
+  const json = args.flags.has("json");
+  initOutput(deps, json, `Initialized ${directory} with thc ${version}.\n`);
+  if (config.harness === "agy")
+    initOutput(deps, json, "Network: open (agy).\n");
+  reportFirstAnswer(args, deps, directory, version, firstAnswer);
 }

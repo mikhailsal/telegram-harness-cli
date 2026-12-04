@@ -283,6 +283,7 @@ it("shows a cached update only when update checks are enabled for the current ve
   writeFileSync(
     join(directory, ".thc", "update-cache.json"),
     JSON.stringify({
+      source: "github-releases",
       checkedAt: "2026-10-31T00:00:00.000Z",
       currentVersion: "1.0.0",
       latestVersion: "2.0.0",
@@ -290,7 +291,10 @@ it("shows a cached update only when update checks are enabled for the current ve
     }),
   );
   expect(await run(["status", "--json"], deps)).toBe(0);
-  expect(result()).toMatchObject({ updateAvailable: "2.0.0" });
+  expect(result()).toMatchObject({
+    updateAvailable: "2.0.0",
+    updateCommand: "thc update",
+  });
   writeFileSync(
     join(directory, ".thc", "config.json"),
     JSON.stringify({

@@ -3,7 +3,8 @@
 Errors have a stable first line `thc: CODE: what` and final line `fix: command`.
 `--json` writes an error object with the same code, fix, recovery, side effects,
 and context. Exit codes are 2 for usage, 3 for configuration or environment,
-4 for a dependency, and 5 for an unexpected internal failure.
+4 for a dependency, 5 for an unexpected internal failure, and 6 when
+`--require-first-answer` times out after installation succeeded.
 
 ## E_USAGE
 
@@ -48,6 +49,29 @@ A required program, service, or store operation failed. Run `thc doctor`.
 Another process owns the folder lock. Use `thc status` or `thc attach`.
 `thc stop` reports it when the bridge still runs 15 seconds after the stop
 request.
+
+## E_SYSTEMD_USER
+
+The current login session cannot manage systemd user services. No setup state
+or interactive token is written before this check. Sign in through a session
+with a working user manager, or run `thc init --no-start` to prepare the
+project without starting its bridge. During the first install, rerun the
+quickstart with `--no-start` after `thc-install`.
+
+## E_FIRST_ANSWER_TIMEOUT
+
+The bridge was installed and started, but it did not deliver an answer within
+120 seconds. This error is returned only with `--require-first-answer`; without
+that option installation succeeds with exit code 0. With `--json`, `init`
+writes one result object whose `result.first_answer` is `ready`, `timeout`,
+`not_applicable`, or `already_running`; human progress is written to stderr.
+The timeout message includes the same doctor details for a quick recovery
+check. Errors returned after installation report
+`side_effects: "installation_completed"`.
+`--require-first-answer` needs a bridge that setup can start and a selected
+version that shares the CLI's database schema. Run
+`thc stop && thc init --require-first-answer` to measure a fresh start, or
+`thc init --update --require-first-answer` to select the CLI's version.
 
 ## E_INTERNAL
 

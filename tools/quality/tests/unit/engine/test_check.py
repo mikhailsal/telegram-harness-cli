@@ -24,6 +24,28 @@ from quality.testkit.suites import ScriptedRunner
 TODAY = date(2026, 10, 20)
 README = "# Project\n\nSee [agent instructions](AGENTS.md).\n"
 AGENTS = "# Agents\n\nRun `quality check` before committing.\n"
+CI_WORKFLOW = """\
+on:
+  pull_request:
+  merge_group:
+permissions: {}
+jobs:
+  gate:
+    runs-on: ubuntu-24.04
+    permissions: {}
+    steps:
+      - run: ./quality gate --stage merge
+  required:
+    if: always()
+    needs: [gate]
+    runs-on: ubuntu-24.04
+    permissions: {}
+    steps:
+      - env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: ./quality ci verdict --needs needs.json
+"""
+CODEOWNERS = "/.github/ @owner\nquality.toml @owner\n"
 
 
 def scripted() -> ScriptedRunner:
@@ -220,6 +242,42 @@ def test_static_findings_cover_the_component_files(project: GitRepo) -> None:
     assert report.diagnostics == (finding,)
     assert adapter.checked == [
         ("app", ("src/app/__init__.py", "src/app/core.py", "tests/test_core.py"))
+    ]
+
+
+def test_ci_test_policy_defers_local_suites_but_not_their_static_gates(project: GitRepo) -> None:
+    ci = """
+[ci]
+workflow = ".github/workflows/quality.yml"
+required_jobs = ["gate"]
+tests_in_ci = true
+"""
+    project.write("quality.toml", policy_toml(extra=ci))
+    project.write(".github/workflows/quality.yml", CI_WORKFLOW)
+    project.write(".github/CODEOWNERS", CODEOWNERS)
+    project.git("add", "-A")
+    git = project.repository()
+    adapter = scripted()
+
+    local = check_candidate(git, staged(git), replace(settings(adapter=adapter), local_check=True))
+
+    assert local.tests_deferred is True
+    assert (local.tested, local.coverage, local.scenarios, adapter.requests) == (
+        (),
+        (),
+        (),
+        [],
+    )
+    assert adapter.checked == [
+        ("app", ("src/app/__init__.py", "src/app/core.py", "tests/test_core.py"))
+    ]
+
+    ci_report = check_candidate(git, staged(git), settings(adapter=adapter))
+
+    assert ci_report.tests_deferred is False
+    assert (ci_report.tested, len(ci_report.coverage)) == (("app",), 1)
+    assert [(request.component.id, request.suite.value) for request in adapter.requests] == [
+        ("app", "unit")
     ]
 
 

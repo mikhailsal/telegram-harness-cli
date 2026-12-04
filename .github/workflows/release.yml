@@ -24,7 +24,14 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
       # scripts/release.ts also checks that npm is the one bundled with it.
-      - name: Validate the annotated release record
+      - name: Validate the annotated release record and stage its archive
         env:
           RELEASE_TAG: ${{ github.ref_name }}
-        run: node scripts/release.ts --verify-tag "$RELEASE_TAG"
+        run: node scripts/release.ts --package "$RELEASE_TAG" release-assets
+      - name: Upload staged release assets for the release owner
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: release-assets-${{ github.ref_name }}
+          path: release-assets
+          if-no-files-found: error
+          retention-days: 14

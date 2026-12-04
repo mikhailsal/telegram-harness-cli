@@ -11,6 +11,16 @@ All notable changes to `thc` are listed here. Versions follow
   `thc init --harness agy`. Telegram shows tool approvals and questions, and
   `thc attach` hands the session to the Antigravity terminal until you exit.
   See [Antigravity setup](docs/agy.md) for the sandbox rules.
+- Run `thc --version` to identify the selected CLI and `thc update` to apply a
+  newer packaged GitHub release. Setup can report the first reply as JSON and
+  require it for automation with `--require-first-answer`.
+
+### Changed
+
+- The quickstart makes `thc` available immediately and configures supported
+  shell profiles when needed. First installs use a verified GitHub release
+  archive when available, with production dependencies already included.
+- Setup checks the systemd user manager before asking for bot credentials.
 
 ### Security
 

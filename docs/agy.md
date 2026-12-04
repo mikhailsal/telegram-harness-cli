@@ -1,20 +1,38 @@
 # Use Antigravity from Telegram
 
+## First install
+
 Install [Antigravity CLI](https://antigravity.google/docs/cli) and sign in with
-`agy acp --login`. From the project directory, run `thc init --harness agy`.
-The source installer also accepts `--harness agy` and uses the installed `agy`.
+`agy acp --login`. To use `read-only` or `workspace-write`, set
+`"toolPermission": "strict"` in `~/.gemini/antigravity-cli/settings.json` before
+running the setup wizard.
 
-If the project already uses Codex, run `thc init --harness agy` while the
-bridge is idle. The bridge starts a new conversation in Antigravity and retains
-your Telegram history. Model and effort choices are stored for each agent.
-Switch back with `thc init --harness codex`. You can also select `--sandbox`
-when switching agents.
+From the project directory in Bash or Zsh, download and run the installer:
 
-If the project is pinned to an older `thc` build, download the current
-source installer and run `bash install.sh --harness agy --update` from the
-project. This updates the pinned bridge version before switching. For an
-already downloaded `thc` build with Antigravity support, run that build's
-`thc init --harness agy --update`.
+```bash
+thc_install=$(curl -fsSL https://raw.githubusercontent.com/mikhailsal/telegram-harness-cli/main/install.sh) &&
+  bash -c "$thc_install" thc-install --harness agy &&
+  case ":$PATH:" in
+    *":$HOME/.local/bin:"*) ;;
+    *) export PATH="${PATH:+$PATH:}$HOME/.local/bin" ;;
+  esac
+```
+
+Have a dedicated Telegram bot ready. Follow the
+[setup steps](../README.md#getting-started) to enter its token, authorize your
+Telegram user ID, and send the first message. For another project, run
+`thc init --harness agy` from its directory.
+
+## Switch an existing project
+
+While the bridge is idle, run `thc init --harness agy`. The bridge starts a new
+Antigravity conversation and retains your Telegram history. Model and effort
+choices are stored for each agent. To switch back, run `thc init --harness codex`.
+You can also set `--sandbox` when switching.
+
+For a version that predates Antigravity support, add `--update` after
+`--harness agy` in the installer block above. That installs the current supported
+build and switches the configured project.
 
 The `harness` key in `.thc/config.json` defaults to `codex`. Antigravity uses
 `"harness": "agy"` and `"agy": { "adapter": "acp", "executable": "agy" }`.

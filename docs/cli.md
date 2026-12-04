@@ -2,18 +2,17 @@
 
 ## First start
 
-Run the single command in the [README quickstart](../README.md#getting-started)
-from the intended project. It downloads the installer completely before running
-it, resolves a fixed source commit, and builds with the locked dependencies.
-The build installs its development dependencies (TypeScript) even when
-`NODE_ENV=production` or npm's `omit=dev` asks to skip them.
-A completed source build is reused on subsequent runs of that commit. The
-bootstrap requires network access even when a build is cached.
+Run the [README quickstart](../README.md#getting-started) from your project.
+It downloads the installer completely before running it. The installer verifies
+the GitHub release archive's SHA-256 digest and reuses verified extractions.
+Pass `--release VERSION` after `thc-install` to select a packaged release or
+`--source` to build a fixed commit on `main` with locked dependencies.
+The installer builds `main` while the latest release is `v0.3.0`, which
+predates installation archives.
 
-Compatible Node/npm and an existing Codex executable are reused. Missing
-Node 24.22.0 and Codex 0.169.0 are installed in persistent per-user toolchain
-directories; existing Codex installations are not upgraded. Interactive setup
-starts native Codex login if authentication is needed.
+Setup reuses compatible Node/npm and any existing Codex. It installs missing
+Node 24.22.0 and Codex 0.169.0 in persistent per-user directories. Interactive
+setup starts native Codex login when needed.
 
 Plain `init` prompts for a bot token without echoing it, verifies its identity
 with Telegram, and stores it outside the workspace with mode 0600. The bot's
@@ -41,7 +40,8 @@ wait and starts the service again when the stop finishes. When the folder
 keeps a version whose database schema differs from the installer's, setup
 leaves the database untouched and skips that wait, so the kept version can
 still open it.
-Use `--update` or `--to VERSION` to change versions. While idle, switch with
+Use `thc update` for the latest packaged release or `thc init --to VERSION`
+to select an installed compatible version. While idle, switch with
 `--harness codex` or `--harness agy` and optionally set `--sandbox`.
 See the [Antigravity guide](agy.md) to upgrade an older installation.
 Conflicting `--user-id`, `--token-file`, or same-harness `--sandbox` values
@@ -63,25 +63,25 @@ node /path/to/telegram-harness-cli/dist/cli/main.js init \
 ```
 
 By default, `init` enables and starts a systemd user service and waits up to
-120 seconds for a new message to receive its first answer. The unit pins the
-Node executable and records the setup invocation's PATH, with `~/.local/bin`
-added at the end when it is missing so the agent can run the managed `thc`;
-other shell environment variables are not copied into the service. Configure any custom
-Codex environment, such as a non-default `CODEX_HOME`, in the user service's
-environment before starting it. `THC_TELEGRAM_API_ROOT` sends the Bot API
-calls of `init` and the bridge to another server, such as a local Bot API
-server or the fake one of the install test; the service does not inherit it
-either. The token file must be a regular file with mode 0600.
+120 seconds for a new message to receive its first answer. It checks the user
+service manager before requesting a token for a new setup. Use
+`--require-first-answer` to make a delivery timeout fail the command. See
+[setup errors](errors.md#e_first_answer_timeout) for the machine-readable result.
+The unit pins Node and records the setup PATH, appending `~/.local/bin` if
+needed. Configure custom variables such as `CODEX_HOME` or
+`THC_TELEGRAM_API_ROOT` in the user service environment before starting it.
+`THC_TELEGRAM_API_ROOT` redirects Bot API calls to another server. The token
+file must be a regular file with mode 0600.
 
-The managed CLI is installed as `~/.local/bin/thc`. Add that directory to
-your shell's PATH, or use the absolute executable path. The executable keeps
-the pinned Node and any installer-provided Codex reachable, so it also works
-from a shell that has neither. A Node that the bootstrap installed privately
-comes first on PATH, because Codex starts through `env node`; a system Node
-never reorders your PATH, and Codex is only appended. Configuration,
-database and downloaded files are stored in the project's ignored `.thc/`.
-Initialization adds managed history instructions to `AGENTS.md` and installs
-the history skill under `.agents/skills/thc/`.
+The managed CLI is installed as `~/.local/bin/thc`. The quickstart makes it
+available in the current shell. Interactive installation can also append
+the directory to future Bash, Zsh and sh sessions when needed. Set
+`THC_NO_PATH_SETUP=1` to leave shell startup files alone. If your shell uses
+another startup mechanism, use `~/.local/bin/thc` or configure its PATH.
+The executable prepends a private Node when needed for `env node` and appends
+installer-provided Codex. Configuration, database and downloads live in the
+project's ignored `.thc/`. Setup adds history instructions to `AGENTS.md` and
+installs the history skill under `.agents/skills/thc/`.
 
 If `init` warns about linger, `loginctl enable-linger "$USER"` allows the
 user service to survive logout. This is a host setting; follow your host's
@@ -94,9 +94,7 @@ It checks the selected agent, including Antigravity's ACP handshake. Sign-in
 may still be required when a conversation opens. To run without systemd:
 
 ```sh
-node /path/to/telegram-harness-cli/dist/cli/main.js init \
-  --token-file /secure/bot-token --user-id 123 \
-  --sandbox workspace-write --no-start
+thc init --no-start
 thc start
 ```
 
@@ -227,15 +225,20 @@ visibility rules as outgoing Telegram messages without a configured folder.
 `--since` accepts a date, a displayed timestamp, or relative days/hours such as
 `7d` and `12h`. Invalid calendar dates and out-of-range times are rejected.
 
-`thc init --update` selects the installed current package for this folder.
+`thc update` checks GitHub and applies the latest packaged release when it
+is newer. Use `--no-start` to select the release without starting the service.
+If your installed version predates `thc update`, run the
+[quickstart](../README.md#getting-started) in the configured project with
+`--update` after `thc-install`.
+`thc init --update` explicitly selects the version of the executable being run.
 `thc init --to VERSION --no-start` selects an installed version only if it can
 read the current database schema. The installer creates a database backup
 before changing versions and never automatically restores an older database.
 Each folder records its version separately. The managed `~/.local/bin/thc`
 shim chooses that folder's version; outside a folder it chooses the newest
 installed version.
-The versioned installation uses the package's locked production dependencies;
-it requires npm during initialization and does not install packages on startup.
+Release archives include the locked production dependencies. Source builds use
+npm to install those dependencies during initialization.
 
 Errors follow the contract in [errors](errors.md). Each command's `--help`
 shows two examples.
@@ -252,5 +255,5 @@ npm run build
 ```
 
 Use Node.js 24.22.0 or newer with npm. Invoke the built CLI with its absolute
-path from a separate workspace. The README installer is the product setup path;
-it does not clone source into the agent's project or alter shell startup files.
+path from a separate workspace. The README installer keeps its source and build
+cache outside the agent's project.

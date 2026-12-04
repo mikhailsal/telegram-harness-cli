@@ -16,6 +16,7 @@ const booleanFlags = new Set([
   "self-test",
   "force",
   "now",
+  "require-first-answer",
 ]);
 function parseOption(
   argv: string[],

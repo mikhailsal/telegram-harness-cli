@@ -52,10 +52,10 @@ beforeEach(() => {
 afterEach(() => {
   rmSync(directory, { recursive: true, force: true });
 });
-
 it("provides two examples for each command without external side effects", async () => {
   for (const command of [
     "init",
+    "update",
     "start",
     "stop",
     "status",
@@ -72,6 +72,44 @@ it("provides two examples for each command without external side effects", async
     expect(await run([command, "--help"], deps)).toBe(0);
     expect(output.match(/^ {2}thc /gm)).toHaveLength(2);
   }
+});
+it("prints a standalone version without parsing it as a command option", async () => {
+  expect(await run(["--version"], deps)).toBe(0);
+  expect(output).toBe(`thc ${version}\n`);
+  expect(errors).toBe("");
+});
+it("checks the user service manager before requesting setup input", async () => {
+  const calls: string[] = [];
+  deps.exec = (file, args) => {
+    calls.push([file, ...args].join(" "));
+    return Promise.reject(new Error("no user bus"));
+  };
+  expect(await run(["init", "--json"], deps)).toBe(4);
+  expect(JSON.parse(output)).toMatchObject({
+    error: { code: "E_SYSTEMD_USER", fix: "thc init --no-start" },
+  });
+  expect(calls).toEqual(["systemctl --user show --property=Version --value"]);
+  expect(() => readFileSync(join(directory, ".thc", "config.json"))).toThrow();
+  output = "";
+  expect(
+    await run(["init", "--json"], {
+      ...deps,
+      env: { ...deps.env, THC_BOOTSTRAP: "1" },
+    }),
+  ).toBe(4);
+  expect(JSON.parse(output)).toMatchObject({
+    error: {
+      code: "E_SYSTEMD_USER",
+      fix: "Rerun the installer with --no-start, then run thc start",
+    },
+  });
+});
+it("rejects contradictory first-answer and no-start options before setup", async () => {
+  expect(
+    await run(["init", "--no-start", "--require-first-answer"], deps),
+  ).toBe(2);
+  expect(errors).toContain("E_USAGE");
+  expect(errors).toContain("cannot be used with --no-start");
 });
 it("renders Markdown from standard input without a configured folder", async () => {
   deps.readInput = () =>
@@ -267,113 +305,4 @@ it("uses the configured timezone for day boundaries", async () => {
   expect(await run(["day", "2026-10-31"], deps)).toBe(0);
   expect(output).toContain("after local midnight");
   expect(output).not.toContain("hidden-id");
-});
-
-it("waits for a delivered answer, not the runtime-ready signal", async () => {
-  const at = Date.parse("2026-10-31T12:00:00.000Z");
-  let clock = at;
-  let sleeps = 0;
-  deps.now = () => clock;
-  deps.sleep = (milliseconds) => {
-    clock += milliseconds;
-    sleeps++;
-    const store = openStore(join(directory, ".thc", "store.db"));
-    try {
-      store.setCursor("runtime-ready", new Date(clock).toISOString());
-      if (sleeps === 2)
-        store.setCursor("first-delivery-at", new Date(clock).toISOString());
-    } finally {
-      store.close();
-    }
-    return Promise.resolve();
-  };
-  expect(
-    await run(
-      [
-        "init",
-        "--token-file",
-        join(directory, "token"),
-        "--user-id",
-        "123",
-        "--sandbox",
-        "workspace-write",
-        "--yes",
-      ],
-      deps,
-    ),
-  ).toBe(0);
-  expect(sleeps).toBe(2);
-  expect(output).toContain("first answer in 1 s");
-});
-
-it("preserves a hand-edited skill on update unless force is explicit", async () => {
-  const args = [
-    "init",
-    "--token-file",
-    join(directory, "token"),
-    "--user-id",
-    "123",
-    "--sandbox",
-    "read-only",
-    "--yes",
-    "--no-start",
-  ];
-  expect(await run(args, deps)).toBe(0);
-  const skill = join(directory, ".agents", "skills", "thc", "SKILL.md");
-  writeFileSync(skill, "My own instructions\n");
-  expect(await run(["init", "--update", "--no-start"], deps)).toBe(0);
-  expect(readFileSync(skill, "utf8")).toBe("My own instructions\n");
-  expect(await run(["init", "--update", "--force", "--no-start"], deps)).toBe(
-    0,
-  );
-  expect(readFileSync(skill, "utf8")).toBe("# History\n");
-});
-
-it("runs doctor after the first-answer deadline without claiming success", async () => {
-  const at = Date.parse("2026-10-31T12:00:00Z");
-  let now = at;
-  deps.now = () => now;
-  deps.sleep = () => {
-    now += 120000;
-    return Promise.resolve();
-  };
-  expect(
-    await run(
-      [
-        "init",
-        "--token-file",
-        join(directory, "token"),
-        "--user-id",
-        "123",
-        "--sandbox",
-        "read-only",
-        "--yes",
-      ],
-      deps,
-    ),
-  ).toBe(0);
-  expect(output).toContain("No first answer within 120 s");
-  expect(output).not.toContain("Working: first answer");
-});
-
-it("rejects token files readable by another user", async () => {
-  const { chmodSync } = await import("node:fs");
-  chmodSync(join(directory, "token"), 0o644);
-  expect(
-    await run(
-      [
-        "init",
-        "--token-file",
-        join(directory, "token"),
-        "--user-id",
-        "123",
-        "--sandbox",
-        "read-only",
-        "--no-start",
-      ],
-      deps,
-    ),
-  ).toBe(3);
-  expect(errors).toContain("E_CONFIG");
-  expect(output).not.toContain("abcdefghijklmnop");
 });

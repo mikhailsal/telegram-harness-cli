@@ -2,6 +2,15 @@
 
 Items moved here from [TODOS](../TODOS.md) once they shipped.
 
+## Install the latest release instead of main
+
+First installs and `thc update` use the verified archive on the latest
+GitHub release. Until the first archive is published, first installs can
+still build `main` when the latest release is `v0.3.0`.
+See [Releasing and versioning](releasing.md).
+
+**Completed:** unreleased
+
 ## Option buttons for a mid-turn Codex question
 
 **What:** a question Codex asks through `request_user_input_async` shows its options as buttons, and a tap answers it.

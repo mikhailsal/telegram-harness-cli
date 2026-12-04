@@ -22,14 +22,14 @@ let project: string;
 function documentedCommand(): string {
   const readme = readFileSync(resolve("README.md"), "utf8");
   const section = readme.split("## Getting started")[1] ?? "";
-  const command = /```sh\n([^\n]+)\n```/.exec(section)?.[1];
-  if (!command) throw new Error("README has no one-line installer command");
+  const command = /```bash\n([\s\S]*?)\n```/.exec(section)?.[1];
+  if (!command) throw new Error("README has no Bash installer command");
   return command;
 }
 function fakeCurl(body: string): void {
   writeFileSync(
     join(bin, "curl"),
-    `#!/bin/bash\nset -e\nprintf '%s\\n' "$*" > "$FIXTURE/curl-args"\nout=$4\n${body}\n`,
+    `#!/bin/bash\nset -e\nprintf '%s\\n' "$*" > "$FIXTURE/curl-args"\n${body}\n`,
     { mode: 0o755 },
   );
 }
@@ -58,7 +58,7 @@ afterEach(() => {
 });
 
 it("runs the downloaded installer in the current project with the caller's input, then cleans up", () => {
-  fakeCurl(`cat > "$out" <<'SH'
+  fakeCurl(`cat <<'SH'
 IFS= read -r line
 printf '%s\\n%s' "$PWD" "$line" > "$FIXTURE/observed"
 SH`);
@@ -68,15 +68,13 @@ SH`);
     `${realpathSync(project)}\ntyped by the user`,
   );
   expect(readFileSync(join(root, "curl-args"), "utf8")).toMatch(
-    /^-fsSL https:\/\/\S+\/install\.sh -o \S+\n$/,
+    /^-fsSL https:\/\/\S+\/install\.sh\n$/,
   );
   expect(readdirSync(scratch)).toEqual([]);
 });
 
 it("does not run a partially downloaded installer and still cleans up", () => {
-  fakeCurl(
-    `printf 'printf partial > "$FIXTURE/observed"\\n' > "$out"\nexit 18`,
-  );
+  fakeCurl(`printf 'printf partial > "$FIXTURE/observed"\\n'\nexit 18`);
   const result = pasteCommand("");
   expect(result.status).toBe(18);
   expect(existsSync(join(root, "observed"))).toBe(false);
