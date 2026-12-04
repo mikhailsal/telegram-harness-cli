@@ -2,7 +2,12 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it } from "vitest";
-import { readUpdateCache, refreshUpdateCache } from "../../src/core/update.js";
+import {
+  isNewerVersion,
+  readUpdateCache,
+  refreshUpdateCache,
+} from "../../src/core/update.js";
+import { githubReleaseResponse } from "../fakes/github-release.js";
 
 let directory: string;
 const start = Date.parse("2026-10-31T00:00:00Z");
@@ -16,9 +21,7 @@ it("caches the newest release for a day and updates the comparison for a changed
   let calls = 0;
   const fetcher: typeof fetch = () => {
     calls++;
-    return Promise.resolve(
-      new Response(JSON.stringify({ version: "2.0.0" }), { status: 200 }),
-    );
+    return Promise.resolve(githubReleaseResponse("2.0.0"));
   };
   const first = await refreshUpdateCache(directory, "1.0.0", {
     enabled: true,
@@ -48,9 +51,7 @@ it("caches the newest release for a day and updates the comparison for a changed
 });
 it("keeps the last known version after network failure and caches that failure", async () => {
   const good: typeof fetch = () =>
-    Promise.resolve(
-      new Response(JSON.stringify({ version: "1.2.0" }), { status: 200 }),
-    );
+    Promise.resolve(githubReleaseResponse("1.2.0"));
   await refreshUpdateCache(directory, "1.0.0", {
     enabled: true,
     fetch: good,
@@ -108,9 +109,7 @@ it("respects opt-out and handles unknown releases without reporting a false upda
 });
 it("compares prereleases against stable releases", async () => {
   const fetcher: typeof fetch = () =>
-    Promise.resolve(
-      new Response(JSON.stringify({ version: "1.0.0" }), { status: 200 }),
-    );
+    Promise.resolve(githubReleaseResponse("1.0.0"));
   expect(
     await refreshUpdateCache(directory, "1.0.0-beta.2", {
       enabled: true,
@@ -127,45 +126,17 @@ it("compares prereleases against stable releases", async () => {
   ).toMatchObject({ updateAvailable: false });
 });
 
-it("orders numeric and textual prerelease segments using release ordering", async () => {
-  const fetcher: typeof fetch = () =>
-    Promise.resolve(
-      new Response(JSON.stringify({ version: "1.0.0-beta.10" }), {
-        status: 200,
-      }),
-    );
-  expect(
-    await refreshUpdateCache(directory, "1.0.0-beta.2", {
-      enabled: true,
-      fetch: fetcher,
-      now: () => start,
-    }),
-  ).toMatchObject({ updateAvailable: true });
-  expect(
-    await refreshUpdateCache(directory, "1.0.0-beta.alpha", {
-      enabled: true,
-      fetch: fetcher,
-      now: () => start + 1,
-    }),
-  ).toMatchObject({ updateAvailable: false });
-  expect(
-    await refreshUpdateCache(directory, "1.0.0-beta", {
-      enabled: true,
-      fetch: fetcher,
-      now: () => start + 2,
-    }),
-  ).toMatchObject({ updateAvailable: true });
+it("orders numeric and textual prerelease segments using release ordering", () => {
+  expect(isNewerVersion("1.0.0-beta.10", "1.0.0-beta.2")).toBe(true);
+  expect(isNewerVersion("1.0.0-beta.10", "1.0.0-beta.alpha")).toBe(false);
+  expect(isNewerVersion("1.0.0-beta.10", "1.0.0-beta")).toBe(true);
 });
-it("ignores malformed registry replies and does not fail startup on an unwritable cache", async () => {
+it("ignores malformed release replies and does not fail startup on an unwritable cache", async () => {
   const { writeFileSync } = await import("node:fs");
   const occupied = join(directory, "occupied");
   writeFileSync(occupied, "not a directory");
   const malformed: typeof fetch = () =>
-    Promise.resolve(
-      new Response(JSON.stringify({ version: "not-a-version" }), {
-        status: 200,
-      }),
-    );
+    Promise.resolve(githubReleaseResponse("not-a-version"));
   expect(
     await refreshUpdateCache(occupied, "1.0.0", {
       enabled: true,
@@ -181,4 +152,18 @@ it("ignores malformed registry replies and does not fail startup on an unwritabl
       now: () => start,
     }),
   ).toBeUndefined();
+});
+
+it("ignores historical releases with no verified archive", async () => {
+  const fetcher: typeof fetch = () =>
+    Promise.resolve(
+      new Response(JSON.stringify({ tag_name: "v2.0.0", assets: [] })),
+    );
+  expect(
+    await refreshUpdateCache(directory, "1.0.0", {
+      enabled: true,
+      fetch: fetcher,
+      now: () => start,
+    }),
+  ).toMatchObject({ latestVersion: null, updateAvailable: false });
 });

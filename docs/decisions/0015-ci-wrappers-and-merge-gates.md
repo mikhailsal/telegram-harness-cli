@@ -40,6 +40,12 @@ whole-candidate gates and the other components, the browser lane the
 browser components, and together they are the gate without `--lane`
 ([decision 0018](0018-browser-builds-and-scenarios.md#lanes)).
 
+`[ci].tests_in_ci = true` delegates test execution and coverage from
+`quality check` to the CI gate. It applies to local Git hooks that call
+`quality check`. Static checks, including scenario manifest validation, still
+run locally. `quality gate`, `quality test` and `quality self-test` continue
+to run their suites.
+
 `--reports DIR` writes into a new or empty directory: `report.json` (the JSON
 report with the candidate's revisions and trees), JUnit per suite, LCOV and
 Cobertura per unit suite, and copies of the native reports with

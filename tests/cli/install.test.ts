@@ -57,6 +57,30 @@ it("leaves the selected version untouched when locked dependency installation fa
     "setup-locks",
   ]);
 });
+
+it("installs bundled production dependencies offline", async () => {
+  writeFileSync(join(pkg, ".thc-release-bundle"), "");
+  writeFileSync(join(pkg, "node_modules", "dependency.js"), "export {};");
+  const exec = () =>
+    Promise.reject(new Error("a release bundle should not use npm"));
+  expect(
+    await install({ home, directory, packageRoot: pkg, exec }, "2.0.0"),
+  ).toBe("2.0.0");
+  expect(
+    readFileSync(
+      join(
+        home,
+        ".local",
+        "share",
+        "thc",
+        "2.0.0",
+        "node_modules",
+        "dependency.js",
+      ),
+      "utf8",
+    ),
+  ).toBe("export {};");
+});
 it("refuses cross-schema rollback before altering the folder version", async () => {
   const current = new DatabaseSync(join(directory, ".thc", "store.db"));
   current.exec(`PRAGMA user_version=${String(SCHEMA_VERSION)}`);

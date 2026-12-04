@@ -9,6 +9,7 @@ export interface ErrorInfo {
 export class CliError extends Error {
   readonly info: ErrorInfo;
   readonly exitCode: number;
+  result?: unknown;
   constructor(
     code: string,
     what: string,
@@ -40,6 +41,10 @@ export const explanations: Record<string, string> = {
     "The database was written by an incompatible newer release.",
   E_DEPENDENCY: "A required external program or service failed.",
   E_ALREADY_RUNNING: "Another bridge holds the folder lock.",
+  E_SYSTEMD_USER:
+    "A systemd user service manager is unavailable for this login session.",
+  E_FIRST_ANSWER_TIMEOUT:
+    "The bridge started, but no first bot answer arrived before the deadline.",
   E_INTERNAL:
     "An unexpected internal error occurred; send the trace to the operator.",
 };

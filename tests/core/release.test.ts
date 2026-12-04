@@ -1,6 +1,6 @@
 import { spawnSync } from "node:child_process";
 import { join, resolve } from "node:path";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import {
   validateRecord,
   artifactFingerprint,
@@ -9,6 +9,7 @@ import {
   releaseNotes,
   releaseToolchain,
   requireReleaseToolchain,
+  packageTag,
 } from "../../scripts/release.ts";
 import { newRecord } from "../../scripts/test-live.ts";
 
@@ -87,6 +88,32 @@ it("hashes both built files and installed dependencies", async () => {
     expect(digest()).not.toBe(initial);
   } finally {
     await rm(root, { recursive: true, force: true });
+  }
+});
+
+it("stages the verified tag's portable archive", async () => {
+  const calls: string[] = [];
+  const log = vi.spyOn(console, "log").mockImplementation(() => undefined);
+  try {
+    await packageTag("v1.2.3", "release-assets", {
+      verify: (tag) => {
+        calls.push(tag);
+        return Promise.resolve();
+      },
+      bundle: (directory) => {
+        calls.push(directory);
+        return Promise.resolve({
+          archive: "/tmp/release-assets/telegram-harness-cli.tar.gz",
+          checksum: "/tmp/release-assets/telegram-harness-cli.tar.gz.sha256",
+        });
+      },
+    });
+    expect(calls).toEqual(["v1.2.3", "release-assets"]);
+    expect(log).toHaveBeenCalledWith(
+      "Staged /tmp/release-assets/telegram-harness-cli.tar.gz and /tmp/release-assets/telegram-harness-cli.tar.gz.sha256",
+    );
+  } finally {
+    log.mockRestore();
   }
 });
 

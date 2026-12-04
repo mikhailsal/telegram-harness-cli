@@ -82,6 +82,7 @@ url=$6
 out=$8
 printf '%s\\n' "$url" >> "$FIXTURE/downloads"
 case "$url" in
+  */releases/latest) printf '%s' '{"tag_name":"v0.3.0","assets":[]}' > "$out" ;;
   *api.github.com*) printf '%s' '{"sha":"${sha}","commit":{"committer":{"date":"2026-01-01T00:00:00Z"}}}' > "$out" ;;
   *codeload.github.com*) cp "$FIXTURE/source.tar.gz" "$out" ;;
   *) exit 1 ;;
@@ -140,7 +141,7 @@ it("stops before executing the CLI if the source download fails", () => {
     "curl",
     `if [[ "$6" == *codeload* ]]; then exit 22; fi\nprintf '%s' '{"sha":"${sha}","commit":{"committer":{"date":"2026-01-01T00:00:00Z"}}}' > "$8"`,
   );
-  const result = run();
+  const result = run(undefined, ["--source"]);
   expect(result.status).not.toBe(0);
   expect(result.stdout).not.toContain('"args"');
 });
@@ -276,6 +277,7 @@ out=$8
 case "$url" in
   *SHASUMS256.txt) printf '%s  %s\n' '${checksum}' '${listed}' > "$out" ;;
   *nodejs.org*) cp "$FIXTURE/${archive}" "$out" ;;
+  */releases/latest) printf '%s' '{"tag_name":"v0.3.0","assets":[]}' > "$out" ;;
   *api.github.com*) printf '%s' '{"sha":"${sha}","commit":{"committer":{"date":"2026-01-01T00:00:00Z"}}}' > "$out" ;;
   *codeload.github.com*) cp "$FIXTURE/source.tar.gz" "$out" ;;
   *) exit 1 ;;
@@ -288,7 +290,7 @@ it("verifies and installs private Node and missing Codex", () => {
   mockNodeDownloads(archive, checksum);
   const result = run();
   expect(result.status, result.stderr).toBe(0);
-  expect(result.stdout).toContain(`${archive}: OK`);
+  expect(result.stderr).toContain(`${archive}: OK`);
   expect(result.stdout).toContain('"args"');
   expect(
     readFileSync(
@@ -319,7 +321,7 @@ function refusedNode(wrongChecksum?: string, listedName?: string) {
 }
 
 it("refuses a private Node archive whose checksum does not match", () => {
-  expect(refusedNode("0".repeat(64)).stdout).toContain("FAILED");
+  expect(refusedNode("0".repeat(64)).stderr).toContain("FAILED");
 });
 
 it("refuses a private Node archive that has no checksum entry", () => {

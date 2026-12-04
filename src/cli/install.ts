@@ -130,6 +130,29 @@ async function verifyPackage(
       4,
     );
 }
+
+async function installDependencies(
+  paths: InstallPaths,
+  temp: string,
+): Promise<void> {
+  if (await exists(join(paths.packageRoot, ".thc-release-bundle"))) {
+    await cp(
+      join(paths.packageRoot, "node_modules"),
+      join(temp, "node_modules"),
+      {
+        recursive: true,
+        verbatimSymlinks: true,
+        errorOnExist: true,
+        force: false,
+      },
+    );
+    return;
+  }
+  await (paths.exec ?? defaults().exec)("npm", ["ci", "--omit=dev"], {
+    cwd: temp,
+  });
+}
+
 async function installCurrent(
   paths: InstallPaths,
   version: string,
@@ -168,9 +191,7 @@ async function installCurrent(
       ? shrinkwrap
       : join(paths.packageRoot, "package-lock.json");
     await cp(lock, join(temp, "package-lock.json"));
-    await (paths.exec ?? defaults().exec)("npm", ["ci", "--omit=dev"], {
-      cwd: temp,
-    });
+    await installDependencies(paths, temp);
     await writeFile(
       join(temp, "version.json"),
       JSON.stringify({ version, schema: SCHEMA_VERSION }),

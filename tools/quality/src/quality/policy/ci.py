@@ -7,7 +7,7 @@ from typing import Literal, Self
 
 from pydantic import Field, model_validator
 
-from quality.policy.types import Glob, Identifier, RelPath, Score, StrictModel
+from quality.policy.types import Flag, Glob, Identifier, RelPath, Score, StrictModel
 
 WORKFLOW = re.compile(r"\.github/workflows/[^/]+\.ya?ml")
 
@@ -23,6 +23,7 @@ class CiPolicy(StrictModel):
     workflow: RelPath
     aggregate_job: Identifier = "required"
     required_jobs: list[Identifier] = Field(min_length=1)
+    tests_in_ci: Flag = False
     codeowners: RelPath = ".github/CODEOWNERS"
     control: list[Glob] = Field(default_factory=list[Glob])
 

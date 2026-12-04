@@ -13,7 +13,8 @@ the version alone, which is the intent: only a release pull request changes
 it.
 
 A release is an annotated tag `vX.Y.Z` made by `node scripts/release.ts`, with
-a GitHub release whose notes are that version's CHANGELOG section. A version
+a GitHub release containing the prepared archive and that version's CHANGELOG
+section. A version
 is tagged once. A pushed tag and its release are never moved or deleted. The
 package is private and is not published to npm.
 
@@ -89,11 +90,14 @@ release brings new commands or only fixes.
 4. **Tag.** Within 24 hours of the acceptance record,
    `node scripts/release.ts` creates the annotated tag, then
    `git push origin vX.Y.Z`. The `release.yml` workflow verifies it.
-5. **GitHub release** with the command block at the end of the testing guide,
-   after that workflow passes.
+5. **GitHub release.** After the tag workflow passes, download its archive and
+   checksum and attach both when creating the release. Use the command block
+   at the end of the testing guide.
 
-`install.sh` still installs the newest commit on `main` (see `TODOS.md`), so a
-tag marks a tested point rather than what a new install receives.
+`install.sh` and `thc update` use the archive on the latest GitHub release.
+While the latest release is `v0.3.0`, first installs still build `main` because
+that release predates archives. Operators can request a source build with
+`--source`.
 
 ## When acceptance or the checklist fails
 

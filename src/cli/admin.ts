@@ -4,7 +4,7 @@ import { open, readFile, realpath, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { readLockOwner, stopDirectory } from "../core/lock.js";
 import { loadConfig, resolveToken, type Config } from "../core/config.js";
-import { readUpdateCache } from "../core/update.js";
+import { readUpdateCache, updateCommandName } from "../core/update.js";
 import { Store } from "../store/index.js";
 import { allowedFlags, flag, positive, type Arguments } from "./arguments.js";
 import type { CliDependencies } from "./context.js";
@@ -37,9 +37,7 @@ export async function status(
   const { mode: defaultMode, harness } = await statusConfiguration(directory);
   const path = join(directory, ".thc", "store.db");
   const updateAvailable = await availableUpdate(directory);
-  const updateCommand = updateAvailable
-    ? "npx telegram-harness-cli@latest init --update"
-    : null;
+  const updateCommand = updateAvailable ? updateCommandName : null;
   if (!(await exists(path)))
     return {
       ...harness,

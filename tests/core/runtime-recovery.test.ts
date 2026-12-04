@@ -2,6 +2,7 @@ import { join } from "node:path";
 import { expect, it } from "vitest";
 import { startBridge } from "../../src/core/runtime.js";
 import { openStore } from "../../src/store/index.js";
+import { githubReleaseResponse } from "../fakes/github-release.js";
 import {
   at,
   directory,
@@ -219,9 +220,7 @@ it("refreshes enabled update metadata in the background without Telegram notific
   const settings = config();
   settings.update_check = true;
   const fetcher: typeof fetch = () =>
-    Promise.resolve(
-      new Response(JSON.stringify({ version: "99.0.0" }), { status: 200 }),
-    );
+    Promise.resolve(githubReleaseResponse("99.0.0"));
   const running = startBridge(directory, settings, {
     channel: channel(fake),
     adapterFactory: () => Promise.resolve(adapter),

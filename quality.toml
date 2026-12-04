@@ -169,6 +169,7 @@ scenarios = "scenarios.toml"
 workflow = ".github/workflows/quality.yml"
 aggregate_job = "required"
 required_jobs = ["gate", "browser", "audit"]
+tests_in_ci = true
 codeowners = ".github/CODEOWNERS"
 control = ["ci/**"]
 

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { realpathSync } from "node:fs";
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { randomUUID } from "node:crypto";
@@ -21,8 +21,27 @@ import { init } from "./init.js";
 import { doctor, render, renderMarkdown, status, stop, tail } from "./admin.js";
 import { historyCommand } from "./history.js";
 import { attach } from "./attach.js";
+import { updateCommand } from "./update-command.js";
 
 export type { CliDependencies } from "./context.js";
+async function showVersion(deps: CliDependencies): Promise<void> {
+  const value: unknown = JSON.parse(
+    await readFile(join(deps.packageRoot, "package.json"), "utf8"),
+  );
+  if (
+    typeof value !== "object" ||
+    value === null ||
+    !("version" in value) ||
+    typeof value.version !== "string"
+  )
+    throw new CliError(
+      "E_DEPENDENCY",
+      "Package version is unavailable",
+      "Reinstall telegram-harness-cli",
+      4,
+    );
+  deps.stdout(`thc ${value.version}\n`);
+}
 function writeResult(
   deps: CliDependencies,
   json: boolean,
@@ -151,6 +170,10 @@ async function basicCommand(
   deps: CliDependencies,
   directory: string,
 ): Promise<void> {
+  if (args.command === "update") {
+    await updateCommand(args, deps, directory);
+    return;
+  }
   if (args.command === "stop") {
     allowedFlags(args, []);
     await stop(directory, deps);
@@ -186,7 +209,7 @@ async function dispatch(args: Arguments, deps: CliDependencies): Promise<void> {
     deps.cwd,
     flag(args, "dir") ?? deps.env.THC_DIR,
   );
-  if (["stop", "status", "tail", "render"].includes(args.command)) {
+  if (["update", "stop", "status", "tail", "render"].includes(args.command)) {
     await basicCommand(args, deps, directory);
     return;
   }
@@ -282,12 +305,24 @@ export async function run(
 ): Promise<number> {
   const deps = { ...defaults(), ...overrides };
   try {
+    // Handle this before argument parsing: --version is a standalone CLI
+    // convention, not an option that commands may accidentally consume.
+    if (argv.length === 1 && argv[0] === "--version") {
+      await showVersion(deps);
+      return 0;
+    }
     await dispatch(parseArguments(argv), deps);
     return 0;
   } catch (error) {
     const failure = await errorFor(error, deps);
     if (argv.includes("--json"))
-      deps.stdout(`${JSON.stringify({ error: failure.info })}\n`);
+      deps.stdout(
+        `${JSON.stringify(
+          failure.result === undefined
+            ? { error: failure.info }
+            : { result: failure.result, error: failure.info },
+        )}\n`,
+      );
     else
       deps.stderr(
         `thc: ${failure.info.code}: ${failure.info.what}\nfix: ${failure.info.fix}\n`,

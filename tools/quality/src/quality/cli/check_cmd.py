@@ -31,7 +31,8 @@ def register(commands: Subcommands) -> None:
         "then the native configuration, format, lint, type, and unit test gates with coverage "
         "of the components the change affects (every active component with --all), and the "
         "suites that prove the scenarios mandatory at the stage (--stage commit, the default, "
-        "or merge). Exit 0 on pass, 1 on violations, 2 on policy errors, 3 on environment "
+        "or merge). With [ci].tests_in_ci, check runs the static gates and delegates suites "
+        "and coverage to CI. Exit 0 on pass, 1 on violations, 2 on policy errors, 3 on environment "
         "errors.",
     )
     source = parser.add_mutually_exclusive_group()
@@ -60,6 +61,7 @@ def _report(args: argparse.Namespace) -> Report:
         profiles=local_profiles(),
         everything=args.everything,
         stage=Stage(args.stage),
+        local_check=True,
     )
     return check_candidate(repo, candidate, settings)
 

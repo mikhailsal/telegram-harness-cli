@@ -109,6 +109,32 @@ it("confirms the first answer on the rerun after a failed service start", async 
   expect(output).toContain("Working: first answer in 1 s");
 });
 
+it("reports a first-answer timeout as a JSON result and makes it fatal only on request", async () => {
+  let clock = Date.parse("2026-10-31T12:00:00.000Z");
+  deps.now = () => clock;
+  deps.sleep = (milliseconds) => {
+    clock += milliseconds;
+    return Promise.resolve();
+  };
+  expect(await run(initArgs("--json"), deps)).toBe(0);
+  expect(JSON.parse(output)).toMatchObject({
+    result: {
+      initialized: true,
+      first_answer: { status: "timeout", timeout_seconds: 120 },
+    },
+  });
+  expect(errors).toContain("Installation succeeded");
+
+  output = "";
+  errors = "";
+  expect(await run(initArgs("--json", "--require-first-answer"), deps)).toBe(6);
+  expect(JSON.parse(output)).toMatchObject({
+    result: { first_answer: { status: "timeout", timeout_seconds: 120 } },
+    error: { code: "E_FIRST_ANSWER_TIMEOUT" },
+  });
+  expect(errors).toContain("Installation succeeded");
+});
+
 it("restarts a project that already answered without repeating the onboarding", async () => {
   expect(await run(initArgs("--no-start"), deps)).toBe(0);
   cursor("first-delivery-at", "2026-10-31T12:00:00.000Z");
@@ -279,6 +305,9 @@ it("rejects an explicit setting that contradicts the saved configuration, even w
   // The running bridge keeps its start-time configuration; say so, so that an
   // edited config file is never mistaken for an applied one.
   expect(output).toContain("take effect after thc stop and thc init");
+  errors = "";
+  expect(await run(initArgs("--require-first-answer"), deps)).toBe(2);
+  expect(errors).toContain("needs a newly started bridge");
 });
 
 it("creates a project folder that does not exist yet", async () => {

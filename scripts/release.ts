@@ -6,7 +6,11 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { codexModes, type CodexMode } from "../src/harnesses/ids.ts";
-
+import { createDistribution } from "./release-bundle.ts";
+export {
+  createDistribution,
+  requirePortableRuntimeDependencies,
+} from "./release-bundle.ts";
 const MAX_AGE = 24 * 60 * 60 * 1000;
 export interface BuildResult {
   root: string;
@@ -150,19 +154,17 @@ export function artifactFingerprint(root: string): string {
     add(name);
   return hash.digest("hex");
 }
-/** npm bundled with the Node version in .nvmrc; the tag workflow uses both. */
 export const RELEASE_NPM = "11.19.1";
 export interface Toolchain {
   node: string;
   npm: string;
 }
-/** The toolchain a release record must come from, so the tag check can match it. */
 export function releaseToolchain(cwd = process.cwd()): Toolchain {
-  let pinned = "";
+  let pinned: string;
   try {
     pinned = readFileSync(join(cwd, ".nvmrc"), "utf8").trim();
   } catch {
-    // Reported below with the same message as an invalid pin.
+    throw new Error("Release needs an exact Node version in .nvmrc");
   }
   if (!/^\d+\.\d+\.\d+$/.test(pinned))
     throw new Error("Release needs an exact Node version in .nvmrc");
@@ -329,7 +331,22 @@ export async function verifyTag(tag: string): Promise<void> {
   }
   console.log("Release tag acceptance record is valid.");
 }
-/** The CHANGELOG section of one version: the body of its GitHub release. */
+export interface PackageOperations {
+  verify: typeof verifyTag;
+  bundle: typeof createDistribution;
+}
+export async function packageTag(
+  tag: string,
+  outputDirectory: string,
+  operations: PackageOperations = {
+    verify: verifyTag,
+    bundle: createDistribution,
+  },
+): Promise<void> {
+  await operations.verify(tag);
+  const distribution = await operations.bundle(outputDirectory);
+  console.log(`Staged ${distribution.archive} and ${distribution.checksum}`);
+}
 export function releaseNotes(changelog: string, version: string): string {
   const lines = changelog.split("\n");
   const start = lines.findIndex((line) => line.startsWith(`## [${version}]`));
@@ -340,7 +357,6 @@ export function releaseNotes(changelog: string, version: string): string {
   if (!notes) throw new Error(`CHANGELOG section for ${version} is empty`);
   return notes;
 }
-/** The notes come from the tagged CHANGELOG, never from the working copy. */
 function printNotes(tag: string): void {
   if (!tag.startsWith("v")) throw new Error("Release tags start with v");
   let changelog: string;
@@ -351,16 +367,23 @@ function printNotes(tag: string): void {
   }
   console.log(releaseNotes(changelog, tag.slice(1)));
 }
-const usage = "Usage: node scripts/release.ts [--verify-tag TAG | --notes TAG]";
+const usage =
+  "Usage: node scripts/release.ts [--verify-tag TAG | --package TAG OUTPUT_DIRECTORY | --notes TAG]";
 export async function releaseMain(
   args: string[] = process.argv,
 ): Promise<void> {
-  const [option, tag] = args.slice(2);
-  if (args.length === 4 && tag && option === "--verify-tag")
-    await verifyTag(tag);
-  else if (args.length === 4 && tag && option === "--notes") printNotes(tag);
-  else if (args.length === 2) await createRelease();
-  else throw new Error(usage);
+  const [option, tag, outputDirectory] = args.slice(2);
+  if (args.length === 2) return createRelease();
+  if (!tag) throw new Error(usage);
+  if (args.length === 4) {
+    if (option === "--verify-tag") return verifyTag(tag);
+    if (option === "--notes") printNotes(tag);
+    else throw new Error(usage);
+    return;
+  }
+  if (args.length === 5 && outputDirectory && option === "--package")
+    return packageTag(tag, outputDirectory);
+  throw new Error(usage);
 }
 if (
   process.argv[1] &&

@@ -150,6 +150,7 @@ function freshUpdateCache(project: string): void {
   writeFileSync(
     join(project, ".thc", "update-cache.json"),
     JSON.stringify({
+      source: "github-releases",
       checkedAt: new Date().toISOString(),
       currentVersion: version,
       latestVersion: version,

@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { readUpdateCache } from "./update.js";
+import { readUpdateCache, updateCommandName } from "./update.js";
 import { catalog, transientIntent } from "../channels/index.js";
 import type { ChannelEvent } from "../channels/index.js";
 import type { Turn } from "../store/index.js";
@@ -182,9 +182,7 @@ export class Commands {
           : []),
         active.length ? strings.working : strings.idle,
         session?.startedAt ?? "",
-        update
-          ? `${update}: npx telegram-harness-cli@latest init --update`
-          : "",
+        update ? `${update}: ${updateCommandName}` : "",
       ]
         .filter(Boolean)
         .join("\n"),

@@ -11,7 +11,7 @@ Key routing rules:
 - Architecture → invoke /plan-eng-review
 - Design system/plan review → invoke /design-consultation or /plan-design-review
 - Full review pipeline → invoke /autoplan
-- Bugs/errors → invoke /investigate, unless one read-only check confirms the cause and a narrow fix (then fix it and run the focused test)
+- Bugs/errors → invoke /investigate, or fix a narrow issue confirmed by a read-only check and verify it in CI
 - QA/testing site behavior → invoke /qa or /qa-only
 - Code review/diff check → invoke /review
 - Visual polish → invoke /design-review
@@ -22,12 +22,12 @@ Key routing rules:
 
 ## Quality
 
-The repository uses the ai-boilerplate quality gate. After staging changes, run
-`./quality bootstrap --pre-push` for setup, `./quality doctor` to verify the
-installation, and `./quality check --all` for the staged candidate. Use
-`./quality test --all` for tests, `./quality fix` for safe working-tree fixes,
-and `./quality audit` for dependency advisories. CI runs the gate and audit;
-the managed pre-commit and pre-push hooks must not be bypassed.
+Follow the [agent instructions](AGENTS.md) for local checks and CI. Run
+`./quality check` for a staged candidate. The GitHub Actions `required` job
+gates tests, coverage, and dependency advisories. Use CI for test suites and
+coverage, including runs selected by skills. A focused local reproduction
+requires an explicit user request. The managed pre-commit and pre-push hooks
+must run normally.
 
 TypeScript uses strict compiler checks, type-aware ESLint, Prettier, and Vitest
 with V8 coverage. Shell scripts are checked with ShellCheck. The policy in
@@ -35,10 +35,7 @@ with V8 coverage. Shell scripts are checked with ShellCheck. The policy in
 it also defines the other complexity and coverage thresholds. Register new
 components and their tests in that policy before implementing them.
 
-For local ShellCheck coverage, install the companion hook after bootstrap:
-`printf '#!/bin/sh\nset -eu\nexec python3 tools/quality/launcher/scripts/shellcheck-revision.py --pre-push\n' > .git/hooks/pre-push.local && chmod +x .git/hooks/pre-push.local`.
-The CI gate checks tracked `.sh` files in the tested revision with the same
-script; install ShellCheck locally before pushing shell changes.
+The CI gate checks tracked `.sh` files in the tested revision with ShellCheck.
 
 ## Releases
 

@@ -25,6 +25,61 @@ function unitName(directory: string): string {
   const id = createHash("sha256").update(directory).digest("hex").slice(0, 24);
   return `thc-${id}.service`;
 }
+/**
+ * Confirm that this login session can manage user services before setup writes
+ * anything. A unit cannot be started without the user manager, and checking
+ * here prevents an interactive setup from collecting or saving credentials
+ * only to fail at the final systemctl call.
+ */
+export async function assertUserServiceAvailable(
+  directory: string,
+  deps: CliDependencies,
+): Promise<void> {
+  try {
+    await deps.exec(
+      "systemctl",
+      ["--user", "show", "--property=Version", "--value"],
+      {
+        cwd: directory,
+        env: deps.env,
+        timeout: 5000,
+      },
+    );
+  } catch {
+    throw new CliError(
+      "E_SYSTEMD_USER",
+      "systemd user services are unavailable for this login session",
+      deps.env.THC_BOOTSTRAP === "1"
+        ? "Rerun the installer with --no-start, then run thc start"
+        : "thc init --no-start",
+      4,
+    );
+  }
+}
+export async function warnIfLingerDisabled(
+  directory: string,
+  deps: CliDependencies,
+): Promise<void> {
+  try {
+    const result = await deps.exec(
+      "loginctl",
+      [
+        "show-user",
+        String(process.getuid?.() ?? ""),
+        "-p",
+        "Linger",
+        "--value",
+      ],
+      { cwd: directory, env: deps.env, timeout: 5000 },
+    );
+    if (result.stdout.trim() === "yes") return;
+  } catch {
+    /* Report the same remedy when loginctl is unavailable. */
+  }
+  deps.stderr(
+    'User linger is not enabled or could not be checked; run: loginctl enable-linger "$USER"\n',
+  );
+}
 async function isActive(
   directory: string,
   deps: CliDependencies,

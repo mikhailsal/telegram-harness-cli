@@ -1,6 +1,6 @@
 import { readFile, realpath } from "node:fs/promises";
 import { isAbsolute, join, resolve } from "node:path";
-import { parseConfig, type Config } from "../core/config.js";
+import { loadConfig, parseConfig, type Config } from "../core/config.js";
 import type { HarnessId } from "../harnesses/ids.js";
 import { openStore, readStoreIdentity } from "../store/index.js";
 import type { Arguments } from "./arguments.js";
@@ -11,6 +11,18 @@ import { programVersion } from "./agy.js";
 import { sharesSchema } from "./install.js";
 import { prompt } from "./onboarding.js";
 import { exists } from "./paths.js";
+
+export async function loadPriorConfig(
+  args: Arguments,
+  directory: string,
+): Promise<Config | undefined> {
+  if (
+    (await exists(join(directory, ".thc", "config.json"))) ||
+    args.flags.has("update") ||
+    flag(args, "to")
+  )
+    return loadConfig(directory);
+}
 
 async function resolvesTo(path: string, target: string): Promise<boolean> {
   try {
@@ -205,12 +217,15 @@ export function markFirstRun(
   directory: string,
   onboarding: Onboarding,
   start: string,
+  requireFirstAnswer = false,
 ): boolean {
   if (onboarding === "skip") return false;
   const store = openStore(join(directory, ".thc", "store.db"));
   try {
     const firstRun =
-      onboarding === "new" || !store.getCursor("first-delivery-at");
+      requireFirstAnswer ||
+      onboarding === "new" ||
+      !store.getCursor("first-delivery-at");
     if (firstRun) {
       store.setCursor("first-delivery-at", "");
       store.setCursor("welcome-pending", start);

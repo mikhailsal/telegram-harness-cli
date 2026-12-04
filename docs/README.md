@@ -2,6 +2,18 @@
 
 ## Telegram bridge
 
+- [First install](../README.md#getting-started)
+- [Antigravity setup](agy.md)
+- [CLI guide](cli.md)
+- [CLI error reference](errors.md)
+- [Testing guide](testing.md)
+- [Release checklist](release-checklist.md)
+- [Releasing and versioning](releasing.md)
+- [Telegram history skill](../skills/telegram-history/SKILL.md)
+- [Completed TODOs](todos-completed.md)
+
+## Bridge experiments
+
 - [Codex two-client spike](spikes/codex-two-clients.md): shared-thread
   protocol, recovery, approvals, and the selected adapter branch.
 - [Codex tmux input spike](spikes/codex-tmux-input.md): composer states,
@@ -11,7 +23,7 @@
 - [agy M0 spike](spikes/agy-m0.md): Antigravity CLI over ACP and in the
   TUI, the sandbox mismatch, and the store decisions for the agy harness.
 
-## Decisions
+## Quality tooling decisions
 
 | Decision                                               | Topic                                                                                        |
 | ------------------------------------------------------ | -------------------------------------------------------------------------------------------- |
@@ -34,7 +46,7 @@
 | [0017](decisions/0017-browser-frontend-profile.md)     | Browser frontend profile: React, Vite, component model, versions, static checks, unit suites |
 | [0018](decisions/0018-browser-builds-and-scenarios.md) | Browser builds, Playwright scenarios, accessibility, and the browser CI job                  |
 
-## Guides
+## Quality tooling guides
 
 - [Test quality](guides/test-quality.md): what counts as test evidence and how
   to write tests that prove scenarios.
@@ -49,7 +61,7 @@
 - [Maintenance](guides/maintenance.md): updating pinned tools, packages, the
   policy, and a project from a newer template.
 
-## Reference
+## Quality tooling reference
 
 - [Command-line reference](reference/cli.md): commands, options, exit codes,
   and JSON reports.
@@ -64,13 +76,3 @@
 - [Agent instructions](../AGENTS.md): setup and the everyday commands.
 - [Reference browser application](../examples/web/README.md): the React +
   Vite example component and the scenarios it proves.
-
-- [CLI error reference](errors.md)
-- [CLI guide](cli.md)
-- [Antigravity setup](agy.md)
-- [Testing guide](testing.md)
-- [Release checklist](release-checklist.md)
-- [Completed TODOs](todos-completed.md)
-- [Releasing and versioning](releasing.md)
-
-- [Telegram history skill](../skills/telegram-history/SKILL.md)
