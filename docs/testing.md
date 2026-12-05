@@ -2,10 +2,11 @@
 
 ## Automated checks in CI
 
-GitHub Actions runs the automated suites and coverage for every active
-component of the tested change. Use the `required` job of the
+GitHub Actions runs the native profile checks, builds, automated suites, and
+coverage for every active component. Use the `required` job of the
 [quality workflow](../.github/workflows/quality.yml) for the verdict.
-Check staged changes locally with `./quality check`.
+Run `./quality check` on staged changes to run the common checks and validate
+scenario manifests locally.
 
 The bridge tests use synthetic users and a local fake Bot API. The
 process-boundary tests use a real SQLite database and kill owned child

@@ -28,7 +28,7 @@ that `depends_on` another is tested again whenever the other changes.
 An exported project runs in project mode, so the TypeScript, Dart, and PHP
 helpers stay dormant, with no toolchain installed, until the project adds a
 component of that profile. Changing a dormant helper's files activates it,
-so its own checks run before the change is committed.
+so its own checks run in the full gate.
 
 ## Activation and scope
 
@@ -41,9 +41,9 @@ A check runs the components that are both active and affected:
   `tools/quality`, or to any non-documentation path outside every component
   affects every component, because its effect cannot be bounded.
 
-`./quality check --all` covers every active component. Bootstrap and doctor
-read the same staged candidate, so they set up exactly the toolchains the
-next commit needs.
+`./quality gate` covers every active component. `./quality check --all` uses
+that scope for the checks enabled by the local policy. Bootstrap and doctor
+read the staged candidate when setting up or probing the toolchains.
 
 ## Layers of the core
 

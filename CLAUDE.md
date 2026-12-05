@@ -23,11 +23,11 @@ Key routing rules:
 ## Quality
 
 Follow the [agent instructions](AGENTS.md) for local checks and CI. Run
-`./quality check` for a staged candidate. The GitHub Actions `required` job
-gates tests, coverage, and dependency advisories. Use CI for test suites and
-coverage, including runs selected by skills. A focused local reproduction
-requires an explicit user request. The managed pre-commit and pre-push hooks
-must run normally.
+`./quality check` for a staged candidate. GitHub Actions runs native format,
+lint, type, build, test, and coverage checks, plus the dependency audit. Use
+its `required` job for the pull request verdict. Apply this split in skills
+and keep the managed pre-commit and pre-push hooks running normally. A focused
+local reproduction requires an explicit user request.
 
 TypeScript uses strict compiler checks, type-aware ESLint, Prettier, and Vitest
 with V8 coverage. Shell scripts are checked with ShellCheck. The policy in

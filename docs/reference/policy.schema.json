@@ -150,7 +150,7 @@
     },
     "CiPolicy": {
       "additionalProperties": false,
-      "description": "The workflow whose aggregate job is the required status, and the owned control files.\n\n`required_jobs` are the jobs the aggregate job must find successful;\n`control` adds paths to those derived from the policy that need owner\nreview in `codeowners`.",
+      "description": "The workflow whose aggregate job is the required status, and the owned control files.\n\n`required_jobs` are the jobs the aggregate job must find successful;\n`control` adds paths to those derived from the policy that need owner\nreview in `codeowners`. `profiles_in_ci` delegates native checks and test\nexecution from `quality check` to the CI gate.",
       "properties": {
         "aggregate_job": {
           "default": "required",
@@ -168,6 +168,11 @@
           },
           "title": "Control",
           "type": "array"
+        },
+        "profiles_in_ci": {
+          "default": false,
+          "title": "Profiles In Ci",
+          "type": "boolean"
         },
         "required_jobs": {
           "items": {

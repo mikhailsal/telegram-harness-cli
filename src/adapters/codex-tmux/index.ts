@@ -39,6 +39,7 @@ export interface TmuxOptions {
   codexHome: string;
   executable: string;
   sandbox: "read-only" | "workspace-write" | "danger-full-access";
+  env?: NodeJS.ProcessEnv;
   persistSubmission: (submission: PendingSubmission) => Promise<void>;
   ackTimeoutMs?: number;
   pollMs?: number;
@@ -92,7 +93,7 @@ export class CodexTmuxAdapter implements HarnessAdapter {
   constructor(options: TmuxOptions) {
     this.options = options;
     this.serverName = `thc-${randomUUID()}`;
-    this.runner = new TmuxRunner(this.serverName);
+    this.runner = new TmuxRunner(this.serverName, options.env);
   }
 
   async newSession(): Promise<AdapterSession> {
@@ -362,7 +363,7 @@ export class CodexTmuxAdapter implements HarnessAdapter {
       throw new Error("Invalid dedicated tmux server name");
     const adapter = new CodexTmuxAdapter(options);
     adapter.serverName = descriptor.server;
-    adapter.runner = new TmuxRunner(descriptor.server);
+    adapter.runner = new TmuxRunner(descriptor.server, options.env);
     await validateDescriptor(options, descriptor, adapter.runner);
     adapter.identity = descriptor.identity;
     adapter.localId = descriptor.localId;

@@ -192,14 +192,19 @@ def test_the_commit_stage_checks_the_index_or_a_new_branch(
     assert (code, report["candidate"]["base"]) == (0, "0" * 40)
 
 
-def test_ci_test_policy_defers_check_suites_but_gate_runs_them(
-    project: GitRepo, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+@pytest.mark.parametrize("defer_profiles", [False, True])
+def test_ci_policy_defers_local_work_and_gate_runs_it(
+    project: GitRepo,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    defer_profiles: bool,
 ) -> None:
-    ci = """
+    ci = f"""
 [ci]
 workflow = ".github/workflows/quality.yml"
 required_jobs = ["gate"]
-tests_in_ci = true
+tests_in_ci = {str(not defer_profiles).lower()}
+profiles_in_ci = {str(defer_profiles).lower()}
 """
     project.write("quality.toml", policy_toml(extra=ci))
     project.write(".github/workflows/quality.yml", CI_WORKFLOW)
@@ -213,21 +218,30 @@ tests_in_ci = true
     monkeypatch.setattr(check_cmd, "local_profiles", profiles)
     monkeypatch.setattr(gate_cmd, "local_profiles", profiles)
 
-    assert main(["check", "--json"]) == 0
+    assert main(["check", "--all", "--json"]) == 0
     check_report = json.loads(capsys.readouterr().out)
     assert (check_report["tests_deferred"], check_report["tested"], adapter.requests) == (
         True,
         [],
         [],
     )
+    assert check_report.get("profiles_deferred", False) is defer_profiles
+    assert len(adapter.checked) == (0 if defer_profiles else 1)
 
     assert main(["gate", "--stage", "commit", "--json"]) == 0
     gate_report = json.loads(capsys.readouterr().out)
     assert "tests_deferred" not in gate_report
+    assert "profiles_deferred" not in gate_report
     assert gate_report["tested"] == ["app"]
+    assert len(adapter.checked) == (1 if defer_profiles else 2)
     assert [(request.component.id, request.suite.value) for request in adapter.requests] == [
         ("app", "unit")
     ]
+
+    project.write("src/app/staged.py", "x = 1  # noqa\n")
+    project.git("add", "-A")
+    assert main(["check", "--json"]) == 1
+    assert rules(json.loads(capsys.readouterr().out)) == ["suppressions.inline"]
 
 
 def test_a_lane_checks_its_part_and_says_so(

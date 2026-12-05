@@ -143,6 +143,19 @@ export async function resolveToken(
   return value;
 }
 
+export function withoutBotToken(
+  token: Config["token"],
+  environment: NodeJS.ProcessEnv = process.env,
+): Record<string, string> {
+  const name = "env" in token ? token.env : undefined;
+  return Object.fromEntries(
+    Object.entries(environment).filter(
+      (entry): entry is [string, string] =>
+        entry[0] !== name && entry[1] !== undefined,
+    ),
+  );
+}
+
 export function codexHome(config: Config): string {
   return resolve(
     config.codex.home ?? process.env.CODEX_HOME ?? join(homedir(), ".codex"),

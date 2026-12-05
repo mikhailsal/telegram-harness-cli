@@ -4,7 +4,11 @@ import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { Writable } from "node:stream";
 import { Bot } from "grammy";
-import { telegramApiOptions, type Config } from "../core/config.js";
+import {
+  telegramApiOptions,
+  withoutBotToken,
+  type Config,
+} from "../core/config.js";
 import type { CliDependencies } from "./context.js";
 import { CliError } from "./errors.js";
 
@@ -146,7 +150,10 @@ export async function verifyCodex(
   deps: CliDependencies,
   ask: (label: string) => Promise<string> = prompt,
 ): Promise<void> {
-  const options = { cwd: directory, env: deps.env };
+  const options = {
+    cwd: directory,
+    env: withoutBotToken(config.token, deps.env),
+  };
   try {
     await deps.exec(config.codex.executable, ["--version"], options);
   } catch {

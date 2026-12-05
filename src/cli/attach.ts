@@ -1,7 +1,7 @@
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Store } from "../store/index.js";
-import type { Config } from "../core/config.js";
+import { withoutBotToken, type Config } from "../core/config.js";
 import type { Arguments } from "./arguments.js";
 import { allowedFlags } from "./arguments.js";
 import type { CliDependencies } from "./context.js";
@@ -176,7 +176,7 @@ export async function attach(
       const target = await adapter.attach();
       await deps.exec(target.command, target.args, {
         cwd: directory,
-        env: { ...deps.env, ...target.env },
+        env: withoutBotToken(config.token, { ...deps.env, ...target.env }),
         inherit: true,
       });
     } finally {

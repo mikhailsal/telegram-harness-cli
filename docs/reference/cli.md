@@ -42,7 +42,7 @@ environment fails with `core.environment`.
 
 | Command | Purpose |
 | --- | --- |
-| `check [--staged \| --rev REV] [--all] [--stage commit\|merge] [--json]` | Checks the affected components, or every active one with `--all`. `[ci].tests_in_ci = true` delegates test execution and coverage to `quality gate` in CI and keeps the local static checks. The pre-commit hook runs `check --staged` at the commit stage. |
+| `check [--staged \| --rev REV] [--all] [--stage commit\|merge] [--json]` | Checks the affected components, or every active one with `--all`. `[ci].tests_in_ci` delegates suites and coverage to CI. `[ci].profiles_in_ci` delegates those plus native configuration, format, lint, type, structure, and build checks. Both settings keep the common checks and scenario manifest validation local. The pre-commit hook runs `check --staged`. |
 | `test [--rev REV] [--suite S] [--component C] [--all] [--json]` | The declared suites, and the scenarios they prove; unit suites enforce the coverage floors |
 | `self-test [--level unit\|e2e\|acceptance] [--rev REV] [--json]` | The suites of the tooling components; `e2e` runs the built-artifact suites |
 | `fix [--json]` | Safe native fixes and formatting of the active components in the working tree; nothing is staged |
@@ -82,3 +82,7 @@ proved, suspended, and not required by the run; `gate` adds the candidate's
 revisions and trees; `audit` adds the scanned lockfiles and how many findings
 exceptions cover; `scenarios` adds every scenario of the manifests; `doctor`
 adds its check lines.
+
+`check` includes `tests_deferred: true` when the policy delegates suites and
+coverage to CI. If the policy also delegates native profile checks, the
+report includes `profiles_deferred: true`.

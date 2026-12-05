@@ -17,13 +17,15 @@ class CiPolicy(StrictModel):
 
     `required_jobs` are the jobs the aggregate job must find successful;
     `control` adds paths to those derived from the policy that need owner
-    review in `codeowners`.
+    review in `codeowners`. `profiles_in_ci` delegates native checks and test
+    execution from `quality check` to the CI gate.
     """
 
     workflow: RelPath
     aggregate_job: Identifier = "required"
     required_jobs: list[Identifier] = Field(min_length=1)
     tests_in_ci: Flag = False
+    profiles_in_ci: Flag = False
     codeowners: RelPath = ".github/CODEOWNERS"
     control: list[Glob] = Field(default_factory=list[Glob])
 

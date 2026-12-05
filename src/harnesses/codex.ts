@@ -3,7 +3,7 @@ import { RpcError } from "../adapters/codex-protocol/transport.js";
 import { CodexTmuxAdapter } from "../adapters/codex-tmux/index.js";
 import type { HarnessAdapter } from "../adapters/contract.js";
 import { sandboxPolicy } from "../core/codex.js";
-import type { Config } from "../core/config.js";
+import { withoutBotToken, type Config } from "../core/config.js";
 import type { Store } from "../store/index.js";
 import {
   parseDescriptor,
@@ -61,11 +61,8 @@ async function probeSearch(context: HarnessContext) {
       throw new Error(
         "This adapter cannot execute a search probe inside the agent context",
       );
-    const env = Object.fromEntries(
-      Object.entries(process.env).filter(
-        (entry): entry is [string, string] => entry[1] !== undefined,
-      ),
-    );
+    const { token } = context.config;
+    const env = withoutBotToken(token);
     return await adapter.commandExec(
       [
         "bash",
@@ -74,7 +71,8 @@ async function probeSearch(context: HarnessContext) {
       ],
       {
         cwd: context.directory,
-        env,
+        // command/exec merges overrides with the daemon's environment.
+        env: "env" in token ? { ...env, [token.env]: null } : env,
         sandboxPolicy: sandboxPolicy(context.config.sandbox, context.directory),
       },
     );

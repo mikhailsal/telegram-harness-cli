@@ -41,10 +41,12 @@ browser components, and together they are the gate without `--lane`
 ([decision 0018](0018-browser-builds-and-scenarios.md#lanes)).
 
 `[ci].tests_in_ci = true` delegates test execution and coverage from
-`quality check` to the CI gate. It applies to local Git hooks that call
-`quality check`. Static checks, including scenario manifest validation, still
-run locally. `quality gate`, `quality test` and `quality self-test` continue
-to run their suites.
+`quality check` to the CI gate. `[ci].profiles_in_ci = true` delegates that
+work along with profile environment preparation, native configuration,
+formatting, lint, type, structure, and build checks. Both settings apply to
+the managed hooks.
+Common gates and scenario manifest validation still run locally. `quality gate`,
+`quality test`, and `quality self-test` continue to run their suites.
 
 `--reports DIR` writes into a new or empty directory: `report.json` (the JSON
 report with the candidate's revisions and trees), JUnit per suite, LCOV and
@@ -130,10 +132,10 @@ unprivileged user namespaces; without it the suites run with the network and the
 
 ## Dependency gates
 
-Lockfile consistency is part of every check: `uv lock --check --offline`
-before a Python environment is synced, `npm ci`, `dart pub get
---enforce-lockfile`, and `composer validate --check-lock`. A manifest that no
-longer matches its lockfile fails the component.
+Profile environment preparation checks lockfile consistency with
+`uv lock --check --offline` before a Python environment is synced, `npm ci`,
+`dart pub get --enforce-lockfile`, and `composer validate --check-lock`. A
+manifest that no longer matches its lockfile fails the component.
 
 `quality audit` is the vulnerability gate of merge CI and not of `check`:
 current advisories need the network. It scans every lockfile classified as

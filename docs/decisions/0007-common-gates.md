@@ -15,8 +15,11 @@ then checks every candidate file, not only the changed ones:
 4. documentation rules;
 5. Markdown structure lint (pymarkdown);
 6. secret scan (gitleaks) of the snapshot;
-7. profile gates of each active component. Python, TypeScript, Dart, and
-   PHP components get structure metrics and module architecture.
+7. Python structure metrics and module architecture.
+
+The native profile gates also measure TypeScript, Dart, and PHP structure
+and module architecture. The local policy can delegate those gates to CI
+([decision 0015](0015-ci-wrappers-and-merge-gates.md#the-gate)).
 
 Exceptions are applied last. Rules that need the network never run here:
 external links have their own command, and dependency audits run in merge CI

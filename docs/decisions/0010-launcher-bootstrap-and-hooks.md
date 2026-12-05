@@ -91,9 +91,10 @@ launcher:
 A failing local hook stops the managed hook. Hooks check and report; they
 never fix or stage anything.
 
-When the policy enables `[ci].tests_in_ci`, both hooks still run `quality check`
-and enforce the static gates, including scenario manifest checks. Automated suites,
-runtime scenario proof, and coverage run in the CI gate.
+Both hooks apply the candidate's local check policy. With `[ci].tests_in_ci`,
+CI runs suites and coverage. `[ci].profiles_in_ci` delegates both that work
+and the native profile checks. The common checks and scenario manifest
+validation run in both hooks and the CI gate.
 
 Conflicts are never resolved by force. A hook file without the marker, or a
 `core.hooksPath` setting, is `hooks.conflict` (exit 3): the file is left
@@ -132,8 +133,8 @@ calls in scratch repositories with the hooks bootstrap installed.
 ## Limits
 
 - Local hooks are advisory: `git commit --no-verify`, deleting a hook, or
-  setting `core.hooksPath` skips them. The CI gate (P10) runs the same checks
-  on the server side.
+  setting `core.hooksPath` skips them. The CI gate (P10) enforces the full
+  policy on the server side.
 - The scratch acceptance repositories run the core under test through a
   small entry point, not the launcher. The launcher itself is covered by its
   own unit suite and by this repository, whose hooks run through it. Since

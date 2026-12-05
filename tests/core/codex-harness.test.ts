@@ -37,12 +37,13 @@ beforeEach(() => {
 });
 afterEach(() => {
   vi.restoreAllMocks();
+  vi.unstubAllEnvs();
   store.close();
   rmSync(directory, { recursive: true, force: true });
 });
 function configuration(adapter: "protocol" | "tmux") {
   return parseConfig({
-    token: { env: "TOKEN" },
+    token: { env: "THC_TEST_BOT_TOKEN" },
     allowlist: [1],
     sandbox: "workspace-write",
     codex: {
@@ -74,6 +75,8 @@ it("keeps tmux submissions of unfinished turns across a restart", async () => {
 });
 
 it("saves the tmux pane descriptor and builds protocol adapters with unfinished turns", async () => {
+  vi.stubEnv("THC_TEST_BOT_TOKEN", "fixture-token");
+  vi.stubEnv("THC_TEST_KEEP", "preserved");
   vi.spyOn(CodexTmuxAdapter.prototype, "snapshot").mockReturnValue(
     tmuxDescriptor,
   );
@@ -82,6 +85,8 @@ it("saves the tmux pane descriptor and builds protocol adapters with unfinished 
     configuration("tmux"),
     store,
   );
+  expect(tmux).toHaveProperty("options.env.THC_TEST_KEEP", "preserved");
+  expect(tmux).not.toHaveProperty("options.env.THC_TEST_BOT_TOKEN");
   persistAdapter(tmux, configuration("tmux"), store);
   // protects=the tmux descriptor is saved in the format restore reads; fails_when=the saved kind or pane identity changes; no_claim=a live tmux pane
   expect(JSON.parse(store.getCursor("adapter-descriptor") ?? "")).toEqual({
@@ -106,6 +111,8 @@ it("saves the tmux pane descriptor and builds protocol adapters with unfinished 
 });
 
 it("runs the doctor search probe in the Codex sandbox and refuses it in tmux", async () => {
+  vi.stubEnv("THC_TEST_BOT_TOKEN", "fixture-token");
+  vi.stubEnv("THC_TEST_KEEP", "preserved");
   vi.spyOn(ProtocolAdapter.prototype, "reconcile").mockResolvedValue([]);
   const exec = vi
     .spyOn(ProtocolAdapter.prototype, "commandExec")
@@ -122,6 +129,7 @@ it("runs the doctor search probe in the Codex sandbox and refuses it in tmux", a
   expect(command?.at(-1)).toContain("thc search __thc_doctor_probe__");
   expect(options).toMatchObject({
     cwd: directory,
+    env: { THC_TEST_BOT_TOKEN: null, THC_TEST_KEEP: "preserved" },
     sandboxPolicy: { type: "workspaceWrite" },
   });
   vi.spyOn(CodexTmuxAdapter.prototype, "reconcile").mockResolvedValue([]);

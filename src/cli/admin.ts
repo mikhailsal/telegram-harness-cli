@@ -3,7 +3,12 @@ import { renderOutgoing } from "../channels/index.js";
 import { open, readFile, realpath, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { readLockOwner, stopDirectory } from "../core/lock.js";
-import { loadConfig, resolveToken, type Config } from "../core/config.js";
+import {
+  loadConfig,
+  resolveToken,
+  withoutBotToken,
+  type Config,
+} from "../core/config.js";
 import { readUpdateCache, updateCommandName } from "../core/update.js";
 import { Store } from "../store/index.js";
 import { allowedFlags, flag, positive, type Arguments } from "./arguments.js";
@@ -290,20 +295,21 @@ async function diagnoseCodex(
   directory: string,
   deps: CliDependencies,
 ) {
+  const child = { ...deps, env: withoutBotToken(config.token, deps.env) };
   const codex = await checkProgram(
     config.codex.executable,
     ["--version"],
     directory,
-    deps,
+    child,
   );
-  const version = await versionCheck(config, directory, deps);
+  const version = await versionCheck(config, directory, child);
   const codexLogin = await checkProgram(
     config.codex.executable,
     ["login", "status"],
     directory,
-    deps,
+    child,
   );
-  const tmux = await checkProgram("tmux", ["-V"], directory, deps);
+  const tmux = await checkProgram("tmux", ["-V"], directory, child);
   return { codex, version, codexLogin, tmux };
 }
 export async function tail(
