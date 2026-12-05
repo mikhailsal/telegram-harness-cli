@@ -31,11 +31,14 @@ export interface Launch {
 }
 export class TmuxRunner {
   readonly server: string;
-  constructor(server: string) {
+  private readonly env: NodeJS.ProcessEnv;
+  constructor(server: string, env: NodeJS.ProcessEnv = process.env) {
     this.server = server;
+    this.env = env;
   }
   async run(...args: string[]): Promise<string> {
     const { stdout } = await execFile("tmux", ["-L", this.server, ...args], {
+      env: this.env,
       maxBuffer: 1024 * 1024,
     });
     return stdout;
@@ -140,7 +143,9 @@ export class TmuxRunner {
   }
   async load(text: string): Promise<void> {
     await new Promise<void>((resolve, reject) => {
-      const child = spawn("tmux", ["-L", this.server, "load-buffer", "-"]);
+      const child = spawn("tmux", ["-L", this.server, "load-buffer", "-"], {
+        env: this.env,
+      });
       child.once("error", reject);
       child.once("close", (code) => {
         if (code === 0) resolve();

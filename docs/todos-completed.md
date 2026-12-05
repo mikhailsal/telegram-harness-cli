@@ -2,6 +2,15 @@
 
 Items moved here from [TODOS](../TODOS.md) once they shipped.
 
+## Codex children inherit the bot token variable
+
+The bridge omits the configured `token.env` variable when starting the Codex
+daemon, tmux, and Codex CLI commands. The Codex search probe explicitly unsets
+the variable for the diagnostic command. Already running processes retain
+their original environment.
+
+**Completed:** unreleased
+
 ## Install the latest release instead of main
 
 First installs and `thc update` use the verified archive on the latest

@@ -1,6 +1,7 @@
 import { execFile } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { promisify } from "node:util";
+import { withoutBotToken, type Config } from "./config.js";
 
 const execute = promisify(execFile);
 
@@ -9,6 +10,7 @@ export type DaemonExec = (
   args: string[],
   options: {
     cwd: string;
+    env: NodeJS.ProcessEnv;
     timeout: number;
     maxBuffer: number;
     signal: AbortSignal;
@@ -19,6 +21,7 @@ export interface DaemonStartOptions {
   executable: string;
   directory: string;
   env: NodeJS.ProcessEnv;
+  token: Config["token"];
   signal: AbortSignal;
   log: (event: string, details?: Record<string, unknown>) => void;
   exec?: DaemonExec;
@@ -80,6 +83,7 @@ export async function startDaemon(options: DaemonStartOptions): Promise<void> {
   try {
     await exec(command.file, command.args, {
       cwd: options.directory,
+      env: withoutBotToken(options.token, options.env),
       timeout: 30000,
       maxBuffer: 1024 * 1024,
       signal: options.signal,

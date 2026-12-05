@@ -103,22 +103,6 @@
 **Priority:** P3
 **Depends on:** None
 
-## Security
-
-### Codex children inherit the bot token variable
-
-**What:** the Codex daemon, the Codex tmux server and `command/exec` probes start with the bridge's full environment, so a bot token given as `token.env` is visible to Codex and its shell tool.
-
-**Why:** `resolveToken` reads `environment[token.env]` (`src/core/config.ts:119`), and the children get `process.env` (`src/core/runtime.ts:199`, `src/harnesses/codex.ts:65`; `TmuxRunner.run` passes no `env`, so the tmux server inherits it). The agent can print the token into the chat or a file, and the token controls the bot.
-
-**Pros:** the agent never sees the bot token. **Cons:** a Codex daemon already running keeps its old environment until it restarts; the fix must not drop variables Codex needs.
-
-**Context:** found in the eng review of `docs/designs/agy-harness.md` (finding #5). The owner chose to scrub the variable for agy in that plan (D4) and to fix Codex separately. Reuse the agy env filter once it exists; test the spawned environment of the daemon, the tmux server and the exec probe. Configs with `token.file` (the default) are not affected.
-
-**Effort:** human S / CC S
-**Priority:** P2
-**Depends on:** the env filter from the agy harness PR 2 (or write it first here)
-
 ## Completed
 
 Shipped items are in [Completed TODOs](docs/todos-completed.md).

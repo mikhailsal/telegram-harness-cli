@@ -69,6 +69,18 @@ function result(): unknown {
   return JSON.parse(output) as unknown;
 }
 
+function useTokenEnv(): void {
+  writeFileSync(
+    join(directory, ".thc", "config.json"),
+    JSON.stringify({
+      token: { env: "THC_TEST_BOT_TOKEN" },
+      allowlist: [123],
+      sandbox: "read-only",
+    }),
+  );
+  deps.env = { THC_TEST_BOT_TOKEN: "123:fixture-token", PATH: "/bin" };
+}
+
 it("reports stopped status, doctor checks and does not expose the token", async () => {
   expect(await run(["status", "--json"], deps)).toBe(0);
   expect(result()).toMatchObject({ running: false, failed: 0, pending: 0 });
@@ -127,6 +139,7 @@ it("starts only through the supplied runtime entry point", async () => {
   expect(called).toBe(true);
 });
 it("reconciles before attaching through the adapter", async () => {
+  useTokenEnv();
   const events: string[] = [];
   const adapter: HarnessAdapter = {
     capabilities: new Set(["attach", "reconcile"]),
@@ -152,12 +165,27 @@ it("reconciles before attaching through the adapter", async () => {
     },
   };
   deps.openAdapter = () => Promise.resolve(adapter);
-  deps.exec = (file) => {
+  deps.exec = (file, _args, options) => {
     events.push(file);
+    expect(options?.env).toEqual({ PATH: "/bin" });
     return Promise.resolve({ stdout: "", stderr: "" });
   };
   expect(await run(["attach"], deps)).toBe(0);
   expect(events).toEqual(["reconcile", "attach", "tmux", "close"]);
+});
+
+it("checks the bot token in doctor and omits it from Codex and tmux children", async () => {
+  useTokenEnv();
+  const environments: (NodeJS.ProcessEnv | undefined)[] = [];
+  deps.exec = (file, _args, options) => {
+    if (file === "codex" || file === "tmux") environments.push(options?.env);
+    return Promise.resolve({ stdout: "codex-cli 0.169.0", stderr: "" });
+  };
+  expect(await run(["doctor", "--json"], deps)).toBe(0);
+  expect(result()).toMatchObject({ token: "ok" });
+  expect(environments).toEqual(
+    Array.from({ length: 4 }, () => ({ PATH: "/bin" })),
+  );
 });
 
 it("interrupts only the identified active turn before attaching", async () => {

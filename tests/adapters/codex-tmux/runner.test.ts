@@ -4,6 +4,7 @@ import { beforeEach, expect, it, vi } from "vitest";
 
 const state = vi.hoisted(() => ({
   calls: [] as string[][],
+  environments: [] as (NodeJS.ProcessEnv | undefined)[],
   result: "%1 42\n",
   executable: "/bin/codex",
   stat: `42 (codex) ${Array(19).fill("0").join(" ")} 100`,
@@ -15,12 +16,19 @@ vi.mock("node:util", async (importOriginal) => {
   const original = await importOriginal<typeof import("node:util")>();
   return {
     ...original,
-    promisify: () => (_command: string, args: string[]) => {
-      state.calls.push(args);
-      return state.failure
-        ? Promise.reject(new Error("tmux failed"))
-        : Promise.resolve({ stdout: state.result });
-    },
+    promisify:
+      () =>
+      (
+        _command: string,
+        args: string[],
+        options: { env?: NodeJS.ProcessEnv },
+      ) => {
+        state.calls.push(args);
+        state.environments.push(options.env);
+        return state.failure
+          ? Promise.reject(new Error("tmux failed"))
+          : Promise.resolve({ stdout: state.result });
+      },
   };
 });
 vi.mock("node:child_process", () => ({
@@ -33,8 +41,13 @@ vi.mock("node:child_process", () => ({
     state.calls.push(args);
     cb(state.failure ? new Error("tmux failed") : null, state.result, "");
   },
-  spawn: (_command: string, args: string[]) => {
+  spawn: (
+    _command: string,
+    args: string[],
+    options: { env?: NodeJS.ProcessEnv },
+  ) => {
     state.calls.push(args);
+    state.environments.push(options.env);
     const child = new EventEmitter() as EventEmitter & {
       stdin: { end: (text: string) => void };
     };
@@ -61,6 +74,7 @@ const identity = {
 };
 beforeEach(() => {
   state.calls = [];
+  state.environments = [];
   state.result = "%1 42\n";
   state.executable = "/bin/codex";
   state.stat = `42 (codex) ${Array(19).fill("0").join(" ")} 100`;
@@ -72,7 +86,8 @@ beforeEach(() => {
 // Found by /qa on 2026-11-07.
 // Report: .quality/qa-reports/final-regression-20261107/run-20261107T204915Z
 it("starts an owned pane without update prompts and with explicit sandbox", async () => {
-  const runner = new TmuxRunner("thc-owned");
+  const env = { PATH: "/bin" };
+  const runner = new TmuxRunner("thc-owned", env);
   expect(
     await runner.start({
       cwd: "/work",
@@ -82,6 +97,7 @@ it("starts an owned pane without update prompts and with explicit sandbox", asyn
       originator: "thc-marker",
     }),
   ).toEqual(identity);
+  expect(state.environments[0]).toEqual(env);
   expect(state.calls[0]).toEqual([
     "-L",
     "thc-owned",
@@ -160,9 +176,15 @@ it("refuses a replaced pane, executable, and reused pid before input", async () 
   ).toBe(true);
 });
 it("loads bracketed paste via stdin and checks tmux exit status", async () => {
-  const runner = new TmuxRunner("owned");
+  const env = { PATH: "/bin" };
+  const runner = new TmuxRunner("owned", env);
   await runner.paste(identity, "first\nsecond");
   expect(state.input).toBe("first\nsecond");
+  expect(
+    state.environments[
+      state.calls.findIndex((call) => call.includes("load-buffer"))
+    ],
+  ).toEqual(env);
   expect(state.calls).toContainEqual([
     "-L",
     "owned",

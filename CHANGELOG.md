@@ -10,6 +10,12 @@ All notable changes to `thc` are listed here. Versions follow
 - Use `/usage` in Telegram to see subscription quotas and when they reset
   for Codex app-server and Antigravity CLI.
 
+### Security
+
+- Keep the Telegram bot token configured through `token.env` out of new
+  Codex and tmux processes and Codex diagnostic commands. Existing processes
+  keep their original environment until they exit.
+
 ## [0.4.0] - 2026-12-04
 
 ### Added

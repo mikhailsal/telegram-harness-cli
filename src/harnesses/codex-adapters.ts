@@ -4,7 +4,7 @@ import { ProtocolAdapter } from "../adapters/codex-protocol/index.js";
 import { CodexTmuxAdapter } from "../adapters/codex-tmux/index.js";
 import type { HarnessAdapter } from "../adapters/contract.js";
 import { nativeCodex } from "../core/codex.js";
-import { codexHome } from "../core/config.js";
+import { codexHome, withoutBotToken } from "../core/config.js";
 import type { Store } from "../store/index.js";
 import type { HarnessContext } from "./contract.js";
 
@@ -73,11 +73,13 @@ export function protocolAdapter(
   });
 }
 async function tmuxOptions({ directory, config, store }: HarnessContext) {
+  const env = withoutBotToken(config.token);
   return {
     cwd: directory,
     codexHome: codexHome(config),
     sandbox: config.sandbox,
-    executable: await nativeCodex(config.codex.executable, directory),
+    executable: await nativeCodex(config.codex.executable, directory, env),
+    env,
     ackTimeoutMs: config.submit_ack_timeout * 1000,
     persistSubmission: submissionSaver(store),
   };

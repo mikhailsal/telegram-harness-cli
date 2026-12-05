@@ -35,6 +35,23 @@ it.each(["codex", "bin"])(
     }
   },
 );
+it("uses the supplied environment for executable discovery", async () => {
+  const root = await mkdtemp(join(tmpdir(), "thc-native-path-"));
+  try {
+    const native = join(root, "fixture-codex");
+    await writeFile(native, Buffer.from([0x7f, 0x45, 0x4c, 0x46]));
+    await writeFile(
+      join(root, "which"),
+      '#!/bin/sh\nprintf \'%s/%s\\n\' "$PATH" "$2"\n',
+      { mode: 0o700 },
+    );
+    await expect(
+      nativeCodex("fixture-codex", root, { PATH: root }),
+    ).resolves.toBe(native);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
 it("maps only supported sandbox choices", () => {
   expect(sandboxPolicy("read-only", "/work")).toMatchObject({
     type: "readOnly",

@@ -11,7 +11,7 @@ import {
   verifyCodex,
 } from "../../src/cli/onboarding.js";
 import { configSchema } from "../../src/core/config.js";
-import type { CliDependencies } from "../../src/cli/context.js";
+import { defaults, type CliDependencies } from "../../src/cli/context.js";
 
 const roots: string[] = [];
 afterEach(async () => {
@@ -123,17 +123,22 @@ const config = configSchema.parse({
   sandbox: "read-only",
 });
 function authDeps(fail: (args: string[], call: number) => boolean, tty = true) {
-  const calls: { args: string[]; inherit: boolean | undefined }[] = [];
-  const deps = {
-    env: {},
+  const calls: {
+    args: string[];
+    inherit?: boolean;
+    env?: NodeJS.ProcessEnv;
+  }[] = [];
+  const deps: CliDependencies = {
+    ...defaults(),
+    env: { TOKEN: "fixture-token", PATH: "/bin", UNSET: undefined },
     isTTY: tty,
-    exec: (_file: string, args: string[], options?: { inherit?: boolean }) => {
-      calls.push({ args, inherit: options?.inherit });
+    exec: (_file, args, options) => {
+      calls.push({ args, ...options });
       return fail(args, calls.length)
         ? Promise.reject(new Error("failed"))
         : Promise.resolve({ stdout: "", stderr: "" });
     },
-  } as CliDependencies;
+  };
   return { deps, calls };
 }
 it("runs native login only after consent and verifies the resulting session", async () => {
@@ -148,6 +153,9 @@ it("runs native login only after consent and verifies the resulting session", as
     ["login", "status"],
   ]);
   expect(calls[2]?.inherit).toBe(true);
+  expect(calls.map(({ env }) => env)).toEqual(
+    Array.from({ length: 4 }, () => ({ PATH: "/bin" })),
+  );
 });
 it("reports a missing Codex executable before considering login", async () => {
   const { deps, calls } = authDeps(() => true);

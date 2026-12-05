@@ -199,6 +199,7 @@ function daemonStarter(
       executable: ctx.config.codex.executable,
       directory: ctx.directory,
       env: process.env,
+      token: ctx.config.token,
       signal: ctx.signal,
       log: ctx.log,
     });

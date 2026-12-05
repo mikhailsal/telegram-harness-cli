@@ -19,6 +19,7 @@ function options(env: NodeJS.ProcessEnv, exec: DaemonExec) {
       executable: "/opt/codex/bin/codex",
       directory: "/work/project",
       env,
+      token: { env: "THC_TEST_BOT_TOKEN" },
       signal: controller.signal,
       log,
       exec,
@@ -29,7 +30,12 @@ function options(env: NodeJS.ProcessEnv, exec: DaemonExec) {
 
 it("starts the daemon in its own systemd scope when the bridge is a service", async () => {
   const exec = vi.fn<DaemonExec>().mockResolvedValue(undefined);
-  const { value, controller } = options({ INVOCATION_ID: "abc" }, exec);
+  const env = {
+    INVOCATION_ID: "abc",
+    THC_TEST_BOT_TOKEN: "fixture-token",
+    PATH: "/bin",
+  };
+  const { value, controller } = options(env, exec);
   await startDaemon(value);
   // protects=under systemd the daemon leaves the bridge cgroup via a transient scope; fails_when=Codex is executed directly or with other systemd-run flags; no_claim=that systemd accepts the command (exec is a fake)
   expect(exec).toHaveBeenCalledWith(
@@ -48,10 +54,26 @@ it("starts the daemon in its own systemd scope when the bridge is a service", as
     ],
     {
       cwd: "/work/project",
+      env: { INVOCATION_ID: "abc", PATH: "/bin" },
       timeout: 30000,
       maxBuffer: 1024 * 1024,
       signal: controller.signal,
     },
+  );
+  expect(env.THC_TEST_BOT_TOKEN).toBe("fixture-token");
+});
+
+it("passes a filtered environment to a foreground daemon as well", async () => {
+  const exec = vi.fn<DaemonExec>().mockResolvedValue(undefined);
+  const { value } = options(
+    { THC_TEST_BOT_TOKEN: "fixture-token", CODEX_HOME: "/test/codex" },
+    exec,
+  );
+  await startDaemon(value);
+  expect(exec).toHaveBeenCalledWith(
+    "/opt/codex/bin/codex",
+    ["app-server", "daemon", "start"],
+    expect.objectContaining({ env: { CODEX_HOME: "/test/codex" } }),
   );
 });
 

@@ -42,11 +42,12 @@ async function vendorBinary(vendor: string): Promise<string | undefined> {
 export async function nativeCodex(
   executable: string,
   directory: string,
+  env: NodeJS.ProcessEnv = process.env,
 ): Promise<string> {
   const located =
     isAbsolute(executable) || executable.includes("/")
       ? resolve(directory, executable)
-      : (await execFile("which", ["--", executable])).stdout.trim();
+      : (await execFile("which", ["--", executable], { env })).stdout.trim();
   const path = await realpath(located);
   if (await isNative(path)) return path;
   const candidates = [join(dirname(path), "..", "vendor")];
