@@ -3,6 +3,13 @@
 All notable changes to `thc` are listed here. Versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- Use `/usage` in Telegram to see subscription quotas and when they reset
+  for Codex app-server and Antigravity CLI.
+
 ## [0.4.0] - 2026-12-04
 
 ### Added

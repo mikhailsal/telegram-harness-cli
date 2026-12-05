@@ -28,6 +28,7 @@ export function decodeInbox(inbox: Inbox): ChannelEvent {
 export const knownCommands = new Set([
   "stop",
   "status",
+  "usage",
   "new",
   "mode",
   "compact",

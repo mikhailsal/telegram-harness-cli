@@ -13,7 +13,7 @@ interface Request {
   method?: string;
   params?: Record<string, unknown>;
 }
-type Mode = "normal" | "unsupported" | "stall";
+type Mode = "normal" | "unsupported" | "stall" | "legacy-quota" | "no-quota";
 const model = (id: string, hidden = false) => ({
   id,
   model: id,
@@ -35,7 +35,35 @@ const model = (id: string, hidden = false) => ({
       }
     : {}),
 });
-function result(request: Request): unknown {
+const quotaReset = Date.parse("2026-12-04T06:00:00Z");
+
+function rateLimits(mode: Mode): unknown {
+  const rateLimits = {
+    limitId: "codex",
+    limitName: null,
+    primary: {
+      usedPercent: 27,
+      windowDurationMins: 300,
+      resetsAt: quotaReset / 1000,
+    },
+    secondary: { usedPercent: 51, windowDurationMins: 10080, resetsAt: null },
+  };
+  if (mode === "legacy-quota") return { rateLimits };
+  if (mode === "no-quota")
+    return { rateLimits: { primary: null, secondary: null } };
+  return {
+    rateLimits,
+    rateLimitsByLimitId: {
+      codex: rateLimits,
+      extra: {
+        limitName: "Extra models",
+        primary: { usedPercent: 0, windowDurationMins: null, resetsAt: 0 },
+      },
+      unused: { primary: null },
+    },
+  };
+}
+function result(request: Request, mode: Mode): unknown {
   switch (request.method) {
     case "thread/start":
       return { thread: { id: "session" } };
@@ -45,6 +73,8 @@ function result(request: Request): unknown {
       return { thread: { model: "beta", reasoningEffort: "low" } };
     case "turn/start":
       return { turn: { id: "turn-9" } };
+    case "account/rateLimits/read":
+      return rateLimits(mode);
     case "model/list":
       return request.params?.cursor
         ? { data: [model("gamma", true)], nextCursor: null }
@@ -65,7 +95,9 @@ function respond(socket: WebSocket, request: Request, mode: Mode): void {
     );
     return;
   }
-  socket.send(JSON.stringify({ id: request.id, result: result(request) }));
+  socket.send(
+    JSON.stringify({ id: request.id, result: result(request, mode) }),
+  );
 }
 async function setup(mode: Mode = "normal") {
   const directory = await mkdtemp(join(tmpdir(), "thc-settings-test-"));
@@ -258,4 +290,36 @@ it("refuses settings reads before the session is ready", async () => {
   const adapter = new ProtocolAdapter({ socketPath: "/nonexistent", cwd: "/" });
   await expect(adapter.listModels(signal())).rejects.toThrow("not ready");
   await expect(adapter.currentSettings(signal())).rejects.toThrow("not ready");
+  await expect(adapter.readUsage(signal())).rejects.toThrow("not ready");
 });
+
+it.each([
+  ["normal", ["codex", "Extra models"]],
+  ["legacy-quota", ["codex"]],
+  ["no-quota", []],
+] as const)(
+  "reads Codex quota snapshots over the account RPC in %s mode",
+  async (mode, labels) => {
+    const fixture = await setup(mode);
+    try {
+      const groups = await fixture.adapter.readUsage(signal());
+      expect(groups.map(({ label }) => label)).toEqual(labels);
+      if (mode === "no-quota") return;
+      expect(groups[0]?.windows).toEqual([
+        { usedPercent: 27, durationMinutes: 300, resetsAt: quotaReset },
+        { usedPercent: 51, durationMinutes: 10080 },
+      ]);
+      if (mode === "normal")
+        expect(groups[1]?.windows).toEqual([{ usedPercent: 0 }]);
+      expect(fixture.calls.at(-1)).toMatchObject({
+        method: "account/rateLimits/read",
+      });
+      expect(fixture.calls.at(-1)).not.toHaveProperty("params");
+      expect(fixture.calls.some(({ method }) => method === "turn/start")).toBe(
+        false,
+      );
+    } finally {
+      await fixture.close();
+    }
+  },
+);

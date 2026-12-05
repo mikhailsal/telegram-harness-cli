@@ -144,6 +144,13 @@ that shares `CODEX_HOME`, run `systemctl --user stop <unit>` (find it with
 `thc init`. `thc attach` waits for the
 active turn; `thc attach --now` requests an interrupt when the turn is known.
 
+With the Codex protocol adapter or Antigravity ACP, send `/usage` in Telegram
+to see the percentage used for each subscription quota window. When the
+provider supplies a reset time, the bridge shows it in the project's
+configured time zone. Codex reads quotas from app-server using its ChatGPT
+sign-in. For Codex in tmux mode, use `/status` in the Codex terminal.
+See [Antigravity setup](agy.md) for its quota support.
+
 In Telegram, `/mode queue|steer` controls follow-ups and `/format rich|regular`
 selects the next turn's answer format. The mode chooser, confirmations and
 Telegram status use the same names: Queue and Steer (send immediately), with

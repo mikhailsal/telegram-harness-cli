@@ -15,6 +15,7 @@ import { later, readRunning, releaseHold } from "./harness-settings-runner.js";
 import { runSettingsCommand } from "./harness-settings-command.js";
 import { decideRecover, decideSettingsCard } from "./harness-settings-cards.js";
 import { settingsStatusLines } from "./harness-settings-notice.js";
+import { runUsageCommand } from "./usage-command.js";
 export interface CommandDelivery {
   serialize?: Serialize | undefined;
   finish(
@@ -69,6 +70,15 @@ export class Commands {
     }
     if (event.command === "status") {
       await this.status(event);
+      return;
+    }
+    if (event.command === "usage") {
+      await runUsageCommand(
+        this.ctx,
+        this.delivery.serialize,
+        event.language,
+        (text) => this.reply(event, text),
+      );
       return;
     }
     if (event.command === "help") await this.reply(event, this.welcome(event));
