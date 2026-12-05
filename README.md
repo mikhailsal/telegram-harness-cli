@@ -112,10 +112,11 @@ updates for at most 24 hours; another poller can consume them first.
 
 The [quality policy](quality.toml) sets the source/function limits, strict
 TypeScript checks and coverage floors. Stage the candidate before running the
-local check. Git hooks run the static checks and must run normally. GitHub
-Actions runs the test suites and coverage in the
-[quality workflow](.github/workflows/quality.yml). The
-[agent instructions](AGENTS.md) describe the workflow.
+local check. Keep Git hooks enabled. They run the common checks, including
+secret scanning and scenario manifest validation. GitHub Actions runs the
+native profile checks, builds, test suites, and coverage in the
+[quality workflow](.github/workflows/quality.yml). See the
+[agent instructions](AGENTS.md) for the verification workflow.
 
 The [testing guide](docs/testing.md) and
 [release checklist](docs/release-checklist.md) cover the separate live

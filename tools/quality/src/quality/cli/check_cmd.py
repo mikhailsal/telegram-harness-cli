@@ -25,15 +25,17 @@ def register(commands: Subcommands) -> None:
     """Add the `check` subcommand."""
     parser = commands.add_parser(
         NAME,
-        help="run every gate over the staged candidate or a revision",
+        help="run the local gates over the staged candidate or a revision",
         description="Materialize the candidate (the index by default, or --rev) in isolation "
-        "and run the repository, documentation, secret, structure, and architecture gates, "
-        "then the native configuration, format, lint, type, and unit test gates with coverage "
+        "and run the common repository, documentation, secret, and Python structure and "
+        "architecture gates, then the native configuration, format, lint, type, structure, "
+        "build, and unit test gates with coverage "
         "of the components the change affects (every active component with --all), and the "
         "suites that prove the scenarios mandatory at the stage (--stage commit, the default, "
-        "or merge). With [ci].tests_in_ci, check runs the static gates and delegates suites "
-        "and coverage to CI. Exit 0 on pass, 1 on violations, 2 on policy errors, 3 on environment "
-        "errors.",
+        "or merge). [ci].tests_in_ci delegates suites and coverage to CI. "
+        "[ci].profiles_in_ci also delegates native profile checks and build checks, keeping "
+        "the common gates and scenario manifest validation local. Exit 0 on pass, "
+        "1 on violations, 2 on policy errors, 3 on environment errors.",
     )
     source = parser.add_mutually_exclusive_group()
     source.add_argument("--staged", action="store_true", help="check the Git index (default)")

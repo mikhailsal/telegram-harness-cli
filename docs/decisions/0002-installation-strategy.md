@@ -93,10 +93,10 @@ gap: patch versions of PHP and Xdebug follow the system packages.
   `$XDG_CACHE_HOME/quality/composer`
   ([decision 0013](0013-php-profile.md#environments)).
 
-Bootstrap fills the package caches. Ordinary checks run the same commands in
-offline mode (`--offline`, `COMPOSER_DISABLE_NETWORK=1`), so a check never
-fetches floating tools or rules; a cache miss is an actionable error that
-names the install command.
+Bootstrap fills the package caches. Profile checks prepare environments in
+offline mode (`--offline`, `COMPOSER_DISABLE_NETWORK=1`). A cache miss names
+the install command. The local policy can delegate profile checks to CI
+([decision 0015](0015-ci-wrappers-and-merge-gates.md#the-gate)).
 
 ## Clean-environment proof
 

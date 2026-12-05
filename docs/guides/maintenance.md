@@ -80,8 +80,8 @@ Thresholds, components, classification, and exceptions change only in
 [`quality.toml`](../../quality.toml). Validate an edit with
 `./quality policy validate`, and regenerate the schemas with
 `./quality policy schema --write` after a change to the policy models. A
-change to the policy affects every component, so the next check runs every
-active component's suites. Tightening a threshold may surface findings in
+change to the policy affects every component. The CI gate runs every active
+component's suites. Tightening a threshold may surface findings in
 untouched files; fix them in the same change or declare reviewed
 [exceptions](exceptions.md).
 

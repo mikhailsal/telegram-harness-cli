@@ -117,12 +117,16 @@ and how many were suspended or not required by this run.
 
 ### Stages
 
-A scenario is mandatory at `commit`, the pre-commit hook and the default of
-`quality check`, or at `merge`, `quality check --stage merge`. A merge
-requires the commit scenarios too. A stage runs the unit suite and the
-suites of the scenarios it requires, so a slow acceptance scenario can be
-left to the merge gate. Without a manifest, only the unit suite runs.
-`quality test` proves the scenarios of the suites it ran.
+A scenario is mandatory at `commit` or `merge`. The merge stage includes
+the commit scenarios. The gate runs the unit suite and the suites of the
+scenarios required at that stage, so a slow acceptance scenario can run at
+the merge stage. Without a manifest, only the unit suite runs. `quality test`
+proves the scenarios of the suites it ran.
+
+`quality check` defaults to `commit`, including in the pre-commit hook. When
+the local policy delegates suites to CI, `quality check` validates the
+manifests and the CI gate runs the suites and verifies their results
+([decision 0015](0015-ci-wrappers-and-merge-gates.md#the-gate)).
 
 ### What runners may not hide
 

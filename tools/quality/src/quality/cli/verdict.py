@@ -42,13 +42,17 @@ def report_extra(report: Report) -> dict[str, object]:
         "coverage": coverage_json(report.coverage),
         "scenarios": scenarios_json(report.scenarios),
         **({"tests_deferred": True} if report.tests_deferred else {}),
+        **({"profiles_deferred": True} if report.profiles_deferred else {}),
     }
 
 
 def report_text(report: Report) -> str:
     """Return the coverage, scenario, and summary lines that follow a check's findings."""
     summary = f"checked {report.files} files; {report.excepted} findings covered by exceptions\n"
-    deferred = "test suites and coverage are delegated to CI\n" if report.tests_deferred else ""
+    if report.profiles_deferred:
+        deferred = "native profile checks, test suites, and coverage are delegated to CI\n"
+    else:
+        deferred = "test suites and coverage are delegated to CI\n" if report.tests_deferred else ""
     return coverage_text(report.coverage) + scenarios_text(report.scenarios) + deferred + summary
 
 

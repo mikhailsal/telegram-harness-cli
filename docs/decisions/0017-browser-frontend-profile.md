@@ -139,7 +139,9 @@ its path.
 
 ## Static checks
 
-Implemented. They run in every check of a browser component.
+These checks run in the CI gate and in local checks when the local policy
+enables native profile checks
+([decision 0015](0015-ci-wrappers-and-merge-gates.md#the-gate)).
 
 - Prettier checks the TS/TSX files, the configuration scripts, the CSS
   files, and the declared HTML entry points; a page Prettier cannot parse is

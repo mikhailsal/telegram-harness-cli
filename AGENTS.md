@@ -33,19 +33,21 @@ are in [decision 0002](docs/decisions/0002-installation-strategy.md).
 
 ## Checks
 
-Use GitHub Actions for the automated test suites and coverage. For routine
-local verification, run `./quality check` on the staged changes. The
-`[ci].tests_in_ci` setting in [quality.toml](quality.toml) keeps that command
-static, including in Git hooks. Leave suite execution to CI in agent skills
-and before opening a pull request. Run a focused local test only when the user
-explicitly requests a local reproduction. [Release acceptance](docs/releasing.md)
-uses a separate procedure for the live providers and Telegram client.
+For routine local verification, run `./quality check` on the staged changes.
+The `[ci].profiles_in_ci` setting in [quality.toml](quality.toml) keeps the
+common checks local, including file rules, secret scanning, and scenario
+manifest validation. GitHub Actions runs the native profile checks, including
+formatting, lint, type and structure checks, builds, test suites, and coverage. Apply this
+split in agent skills and before opening a pull request. Run a focused local
+reproduction only when the user explicitly requests it.
+[Release acceptance](docs/releasing.md) has its own procedure for live providers
+and the Telegram client.
 
 - `./quality check` checks the staged candidate in an isolated snapshot; the
   pre-commit hook runs exactly this. Stage your changes first, because
   unstaged and untracked files are ignored.
-- `./quality check --rev HEAD` checks a commit; `--all` covers every active
-  component instead of the affected ones.
+- `./quality check --rev HEAD` applies the same local policy to a commit. The
+  pre-push hook uses this check for each pushed revision.
 - `./quality fix` applies safe formatter and lint fixes to the working tree.
   It never stages anything: review the change and stage it yourself.
 - `./quality scenarios` validates the scenario manifests without running
@@ -56,8 +58,8 @@ uses a separate procedure for the live providers and Telegram client.
   network and is not part of `./quality check`.
 - CI runs `./quality gate` for every active component across its main and
   browser lanes. The [quality workflow](.github/workflows/quality.yml) also
-  runs the dependency audit. Use its `required` job as the test and coverage
-  verdict for the pull request
+  runs the dependency audit. Use its `required` job as the full verdict for
+  the pull request
   ([decision 0015](docs/decisions/0015-ci-wrappers-and-merge-gates.md)).
   Changes to control files need code-owner review.
 - `./quality policy validate` validates [`quality.toml`](quality.toml).

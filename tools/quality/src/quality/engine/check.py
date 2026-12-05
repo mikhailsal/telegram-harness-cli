@@ -79,9 +79,15 @@ class Settings:
     lane: Lane | None = None
     local_check: bool = False
 
+    def defers_profiles(self, policy: Policy) -> bool:
+        """Whether this check leaves native profile checks to CI."""
+        ci = policy.ci
+        return self.local_check and ci is not None and ci.profiles_in_ci
+
     def defers_tests(self, policy: Policy) -> bool:
         """Whether this check leaves suite execution and coverage to CI."""
-        return self.local_check and policy.ci is not None and policy.ci.tests_in_ci
+        ci = policy.ci
+        return self.local_check and ci is not None and (ci.tests_in_ci or ci.profiles_in_ci)
 
 
 @dataclass(frozen=True, slots=True)
@@ -95,6 +101,7 @@ class Report:
     coverage: tuple[ComponentCoverage, ...] = ()
     scenarios: tuple[ScenarioSummary, ...] = ()
     tests_deferred: bool = False
+    profiles_deferred: bool = False
 
 
 def _static(component: Component, adapter: ProfileAdapter, scope: Scope) -> list[Diagnostic]:
@@ -188,6 +195,7 @@ def _inspect(repo: Repository, candidate: Candidate, settings: Settings) -> Repo
         held, _ = quarantine.current(policy.quarantine, settings.today)
         browsers = (component.id for component in whole.active if component.in_browser)
         gates.extend((*manifests.diagnostics, *lane_note(settings.lane, browsers)))
+        profiles_deferred = settings.defers_profiles(policy)
         tests_deferred = settings.defers_tests(policy)
 
         def plan(component: Component) -> tuple[Suite, ...]:
@@ -195,7 +203,11 @@ def _inspect(repo: Repository, candidate: Candidate, settings: Settings) -> Repo
                 return ()
             return stage_suites(manifests.subjects.get(component.id), settings.stage)
 
-        profiled, ready, findings = profile_gates(scope, settings.profiles, plan, held)
+        profiled, ready, findings = (
+            ([], [], SuiteFindings())
+            if profiles_deferred
+            else profile_gates(scope, settings.profiles, plan, held)
+        )
         proved, scenarios = (
             ([], [])
             if tests_deferred
@@ -221,6 +233,7 @@ def _inspect(repo: Repository, candidate: Candidate, settings: Settings) -> Repo
         tuple(findings.coverage),
         tuple(scenarios),
         tests_deferred,
+        profiles_deferred,
     )
 
 

@@ -125,4 +125,4 @@ login, and running it there would need an OpenAI API key as a repository
 secret, paid on every run, and a CI job that pushes the tag in place of the
 operator. The self-checks of the acceptance harness in
 `tests/core/release-acceptance.test.ts` need no Codex and run in every pull
-request's `gate` job and in the local hooks.
+request's `gate` job.
