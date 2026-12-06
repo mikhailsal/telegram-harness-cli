@@ -10,6 +10,7 @@ import {
   releaseToolchain,
   requireReleaseToolchain,
   packageTag,
+  type Toolchain,
 } from "../../scripts/release.ts";
 import { newRecord } from "../../scripts/test-live.ts";
 
@@ -21,6 +22,8 @@ const expected = {
   artifact: "a".repeat(64),
   node: "v24",
   npm: "11",
+  platform: "linux",
+  arch: "x64",
   now: Date.parse("2026-01-02T00:00:00Z"),
 };
 function check(record: unknown): number {
@@ -32,13 +35,15 @@ function check(record: unknown): number {
   }
 }
 const passing = {
-  schema: 2,
+  schema: 3,
   result: "passed",
   dirty: false,
   fingerprint: "digest",
   artifact: "a".repeat(64),
   node: "v24",
   npm: "11",
+  platform: "linux",
+  arch: "x64",
   head: "commit",
   tree: "tree",
   version: "1.2.3",
@@ -51,10 +56,13 @@ it("accepts only a recent matching record with both adapters passed", () => {
   expect(check({ ...passing, result: "failed" })).toBe(1);
   expect(check({ ...passing, dirty: true })).toBe(1);
   expect(check({ ...passing, fingerprint: "different" })).toBe(1);
-  expect(check({ ...passing, schema: 1 })).toBe(1);
+  expect(check({ ...passing, schema: 2 })).toBe(1);
   expect(check({ ...passing, artifact: "b".repeat(64) })).toBe(1);
   expect(check({ ...passing, node: "v22" })).toBe(1);
   expect(check({ ...passing, npm: "10" })).toBe(1);
+  expect(check({ ...passing, platform: "darwin" })).toBe(1);
+  expect(check({ ...passing, arch: "arm64" })).toBe(1);
+  expect(check({ ...passing, platform: undefined, arch: undefined })).toBe(1);
   expect(check({ ...passing, codex: "" })).toBe(1);
   expect(check({ ...passing, adapters: { protocol: "passed" } })).toBe(1);
   expect(check({ ...passing, head: "other" })).toBe(1);
@@ -313,21 +321,32 @@ it("reads the release toolchain from an exact .nvmrc version", async () => {
     expect(releaseToolchain(root)).toEqual({
       node: "v24.22.0",
       npm: "11.19.1",
+      platform: "linux",
+      arch: "x64",
     });
   } finally {
     await rm(root, { recursive: true, force: true });
   }
-  const pinned = { node: "v24.22.0", npm: "11.19.1" };
-  const check = (actual: { node: string; npm: string }) => () => {
-    requireReleaseToolchain(actual, pinned);
+  const pinned = {
+    node: "v24.22.0",
+    npm: "11.19.1",
+    platform: "linux",
+    arch: "x64",
   };
-  expect(check(pinned)).not.toThrow();
-  expect(check({ node: "v24.22.1", npm: "11.19.1" })).toThrow(
-    "this run has Node v24.22.1 with npm 11.19.1",
+  const check =
+    (overrides: Partial<Toolchain> = {}) =>
+    () => {
+      requireReleaseToolchain({ ...pinned, ...overrides }, pinned);
+    };
+  expect(check()).not.toThrow();
+  expect(check({ node: "v24.22.1" })).toThrow(
+    "This run has Node v24.22.1 with npm 11.19.1",
   );
-  expect(check({ node: "v24.22.0", npm: "11.20.0" })).toThrow(
-    "this run has Node v24.22.0 with npm 11.20.0",
+  expect(check({ npm: "11.20.0" })).toThrow(
+    "This run has Node v24.22.0 with npm 11.20.0",
   );
+  expect(check({ platform: "darwin" })).toThrow("on darwin/x64");
+  expect(check({ arch: "arm64" })).toThrow("on linux/arm64");
 });
 
 it("takes the release notes from the version's CHANGELOG section", () => {

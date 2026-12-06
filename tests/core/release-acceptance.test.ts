@@ -12,14 +12,14 @@ import {
 } from "../../scripts/test-live.ts";
 import type { AcceptanceOperations } from "../../scripts/test-live.ts";
 
+const runner = { node: "v24", npm: "11", platform: "linux", arch: "x64" };
 const passing = {
-  schema: 2,
+  ...runner,
+  schema: 3,
   result: "passed",
   dirty: false,
   fingerprint: "digest",
   artifact: "a".repeat(64),
-  node: "v24",
-  npm: "11",
   head: "commit",
   tree: "tree",
   version: "1.2.3",
@@ -43,12 +43,11 @@ function acceptanceOperations(): AcceptanceOperations {
       Promise.resolve({
         root: "/tmp/synthetic",
         artifact: "artifact",
-        node: "v24",
-        npm: "11",
+        ...runner,
       }),
     scenario: () => Promise.resolve({ acceptance: () => Promise.resolve() }),
     packageFile: () => Promise.resolve('{"version":"1.2.3"}'),
-    pinned: () => ({ node: "v24", npm: "11" }),
+    pinned: () => runner,
   };
 }
 it("accepts only both adapters against the unchanged isolated artifact", async () => {
@@ -81,25 +80,23 @@ it("accepts only both adapters against the unchanged isolated artifact", async (
   expect(dirty.dirty).toBe(true);
 });
 
-it("refuses a clean run on another toolchain than the tag check uses", async () => {
+it("refuses clean release acceptance on Linux ARM64 before the live scenarios", async () => {
   const ops = acceptanceOperations();
-  ops.pinned = () => ({ node: "v24.22.0", npm: "11.19.1" });
-  let started = false;
-  ops.scenario = () => {
-    started = true;
-    return Promise.resolve({ acceptance: () => Promise.resolve() });
-  };
+  const build = await ops.build();
+  ops.build = () => Promise.resolve({ ...build, arch: "arm64" });
+  const scenario = vi.fn(ops.scenario);
+  ops.scenario = scenario;
   const clean = newRecord();
   await expect(
     runAcceptance(clean, {}, ["node", "script"], ops),
   ).rejects.toThrow(
-    "Release needs Node v24.22.0 with npm 11.19.1 (the tag workflow's toolchain: Node from .nvmrc, npm from RELEASE_NPM in scripts/release.ts); this run has Node v24 with npm 11",
+    "Release needs Node v24 with npm 11 on linux/x64 to match the tag workflow. This run has Node v24 with npm 11 on linux/arm64",
   );
-  expect(started).toBe(false);
+  expect(scenario).not.toHaveBeenCalled();
   expect(clean.result).toBe("failed");
   const dirty = newRecord();
   await runAcceptance(dirty, {}, ["node", "script", "--allow-dirty"], ops);
-  expect(dirty).toMatchObject({ result: "passed", dirty: true });
+  expect(dirty).toMatchObject({ result: "passed", dirty: true, arch: "arm64" });
 });
 
 it("pins a low effort unless the run names a model or an effort", () => {
@@ -216,13 +213,12 @@ it("writes the live record after success or failure and removes the temporary bu
       Promise.resolve({
         root: buildRoot,
         artifact: "artifact",
-        node: "v24",
-        npm: "11",
+        ...runner,
       });
     expect(await runLive(["node", "script"], ops)).toBe(true);
     expect(
       JSON.parse(await readFile(".quality/test-live.json", "utf8")),
-    ).toMatchObject({ result: "passed" });
+    ).toMatchObject({ result: "passed", schema: 3, ...runner });
     await expect(readFile(buildRoot)).rejects.toThrow();
   } finally {
     process.chdir(prior);

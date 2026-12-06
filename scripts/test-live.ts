@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import {
   artifactFingerprint,
+  LIVE_RECORD_SCHEMA,
   prepareBuild,
   releaseToolchain,
   requireReleaseToolchain,
@@ -30,7 +31,7 @@ function command(
 }
 export function newRecord(): LiveRecord {
   return {
-    schema: 2,
+    schema: LIVE_RECORD_SCHEMA,
     date: new Date().toISOString(),
     head: "",
     tree: "",
@@ -43,6 +44,8 @@ export function newRecord(): LiveRecord {
     artifact: "",
     node: "",
     npm: "",
+    platform: "",
+    arch: "",
   };
 }
 export interface LiveSettings {
@@ -252,6 +255,8 @@ export async function runAcceptance(
   record.artifact = state.build.artifact;
   record.node = state.build.node;
   record.npm = state.build.npm;
+  record.platform = state.build.platform;
+  record.arch = state.build.arch;
   // A clean record only authorizes a release made with the tag check's toolchain.
   if (!record.dirty) requireReleaseToolchain(state.build, ops.pinned());
   if (record.fingerprint !== ops.fingerprint())
