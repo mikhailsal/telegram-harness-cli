@@ -12,7 +12,7 @@ import {
 } from "../../scripts/release.ts";
 
 const passing = {
-  schema: 2,
+  schema: 3,
   result: "passed",
   dirty: false,
   fingerprint: "digest",
@@ -95,7 +95,7 @@ async function releaseFailureCases(root: string): Promise<void> {
   expect(() => toolchain()).toThrow("npm version unavailable");
   await expect(prepareBuild()).rejects.toThrow("npm ci failed");
   await writeFile(npmPath, "#!/bin/sh\necho 11.0.0\n");
-  const other = `Release needs Node ${process.version} with npm ${RELEASE_NPM} (the tag workflow's toolchain: Node from .nvmrc, npm from RELEASE_NPM in scripts/release.ts); this run has Node ${process.version} with npm 11.0.0`;
+  const other = `This run has Node ${process.version} with npm 11.0.0 on linux/x64`;
   await expect(createRelease()).rejects.toThrow(other);
   await expect(verifyTag("v1.2.3")).rejects.toThrow(other);
   await writeFile(npmPath, npm);
@@ -152,6 +152,7 @@ async function recordPassingBuild(root: string): Promise<void> {
   const { readFile, rm, writeFile } = await import("node:fs/promises");
   const build = await prepareBuild();
   await rm(build.root, { recursive: true, force: true });
+  expect(build).toMatchObject({ platform: "linux", arch: "x64" });
   // The npm version comes from where npm ci ran, not from the checkout.
   const probed = await readFile(join(root, ".quality/npm-cwd"), "utf8");
   expect(probed.trim().split("\n").at(-1)).toBe(build.root);
@@ -168,7 +169,10 @@ async function recordPassingBuild(root: string): Promise<void> {
     JSON.stringify(record),
   );
 }
-it("rebuilds and verifies an annotated release in an isolated repository", async () => {
+const itOnReleaseHost = it.runIf(
+  process.platform === "linux" && process.arch === "x64",
+);
+itOnReleaseHost("rebuilds and verifies a release tag", async () => {
   const { mkdtemp, rm } = await import("node:fs/promises");
   const { tmpdir } = await import("node:os");
   const root = await mkdtemp(join(tmpdir(), "thc-release-"));

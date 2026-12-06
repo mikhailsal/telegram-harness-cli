@@ -76,13 +76,14 @@ release brings new commands or only fixes.
    this merge until the tag is pushed, only fixes for this release merge, so
    the tag holds exactly what `## [X.Y.Z]` lists.
 2. **Live acceptance** on the merged commit of `main`: a clean
-   `npm run test:live` on Linux x64 with the Node version in `.nvmrc`. It
-   needs a logged-in `codex`, a running Codex daemon and `tmux`, and it spends
-   the account's Codex quota. The agent may run it on the owner's machine. The
-   record it writes binds the commit, so it cannot run on the release branch.
-   It also holds a digest of the installed `node_modules`, which `release.yml`
-   rebuilds on an `ubuntu-24.04` x64 runner, so on another platform the
-   pushed tag fails that check.
+   `npm run test:live` on Linux x64 with the Node version in `.nvmrc` and its
+   bundled npm. It needs a logged-in `codex`, a running Codex daemon and `tmux`,
+   and it spends the account's Codex quota. The agent may run it on the owner's
+   machine. The record it writes binds the commit, so it cannot run on the
+   release branch.
+   The record includes a digest of the installed `node_modules`, including
+   platform-specific build dependencies. Clean acceptance and tagging enforce
+   Linux x64 to match the `ubuntu-24.04` runner that rebuilds it in `release.yml`.
 3. **Manual Telegram checklist** from the testing guide, with a separate test
    bot. The owner does it: the agent has no Telegram client and must not use a
    real bot. The agent tags only after the owner says the checklist passed or

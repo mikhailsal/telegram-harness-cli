@@ -76,6 +76,8 @@ it("bundles one production-only package root with a verified checksum", async ()
           artifact: "a".repeat(64),
           node: "v24",
           npm: "11",
+          platform: "linux",
+          arch: "x64",
         }),
       installProduction: (root) => {
         const result = spawnSync(

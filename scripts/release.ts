@@ -7,25 +7,36 @@ import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { codexModes, type CodexMode } from "../src/harnesses/ids.ts";
 import { createDistribution } from "./release-bundle.ts";
+import {
+  matchesToolchain,
+  releaseToolchain,
+  requireReleaseToolchain,
+  toolchain,
+  type Toolchain,
+} from "./release-toolchain.ts";
 export {
   createDistribution,
   requirePortableRuntimeDependencies,
 } from "./release-bundle.ts";
+export {
+  RELEASE_NPM,
+  releaseToolchain,
+  requireReleaseToolchain,
+  toolchain,
+  type Toolchain,
+} from "./release-toolchain.ts";
 const MAX_AGE = 24 * 60 * 60 * 1000;
-export interface BuildResult {
+export const LIVE_RECORD_SCHEMA = 3;
+export interface BuildResult extends Toolchain {
   root: string;
   artifact: string;
-  node: string;
-  npm: string;
 }
-export interface RecordContext {
+export interface RecordContext extends Toolchain {
   head: string;
   tree: string;
   version: string;
   fingerprint: string;
   artifact: string;
-  node: string;
-  npm: string;
   now: number;
 }
 export interface LiveRecord extends Omit<RecordContext, "now"> {
@@ -154,45 +165,10 @@ export function artifactFingerprint(root: string): string {
     add(name);
   return hash.digest("hex");
 }
-export const RELEASE_NPM = "11.19.1";
-export interface Toolchain {
-  node: string;
-  npm: string;
-}
-export function releaseToolchain(cwd = process.cwd()): Toolchain {
-  let pinned: string;
-  try {
-    pinned = readFileSync(join(cwd, ".nvmrc"), "utf8").trim();
-  } catch {
-    throw new Error("Release needs an exact Node version in .nvmrc");
-  }
-  if (!/^\d+\.\d+\.\d+$/.test(pinned))
-    throw new Error("Release needs an exact Node version in .nvmrc");
-  return { node: `v${pinned}`, npm: RELEASE_NPM };
-}
-export function requireReleaseToolchain(
-  actual: Toolchain,
-  pinned: Toolchain,
-): void {
-  if (actual.node !== pinned.node || actual.npm !== pinned.npm)
-    throw new Error(
-      `Release needs Node ${pinned.node} with npm ${pinned.npm} (the tag workflow's toolchain: Node from .nvmrc, npm from RELEASE_NPM in scripts/release.ts); this run has Node ${actual.node} with npm ${actual.npm}`,
-    );
-}
 function runBuildCommand(program: string, args: string[], cwd: string): void {
   const result = spawnSync(program, args, { cwd, stdio: "inherit" });
   if (result.error || result.status !== 0)
     throw new Error(`${program} ${args[0] ?? ""} failed`);
-}
-/** Node and the npm that runs in `cwd`, where a directory-aware shim may pick another. */
-export function toolchain(cwd?: string): Toolchain {
-  const result = spawnSync("npm", ["--version"], {
-    encoding: "utf8",
-    ...(cwd === undefined ? {} : { cwd }),
-  });
-  if (result.error || result.status !== 0)
-    throw new Error("npm version unavailable");
-  return { node: process.version, npm: result.stdout.trim() };
 }
 export async function prepareBuild(): Promise<BuildResult> {
   const root = await mkdtemp(join(tmpdir(), "thc-build-"));
@@ -246,18 +222,17 @@ function validateArtifact(
   expected: RecordContext,
 ): void {
   if (
-    record.schema !== 2 ||
+    record.schema !== LIVE_RECORD_SCHEMA ||
     !/^[a-f0-9]{64}$/.test(record.artifact ?? "") ||
     record.artifact !== expected.artifact ||
-    record.node !== expected.node ||
-    record.npm !== expected.npm
+    !matchesToolchain(record, expected)
   )
     throw new Error(
       "Live record does not match the rebuilt artifact and toolchain",
     );
 }
 async function context(): Promise<
-  Omit<RecordContext, "artifact" | "node" | "npm" | "now">
+  Omit<RecordContext, keyof Toolchain | "artifact" | "now">
 > {
   const pkg: unknown = JSON.parse(await readFile("package.json", "utf8"));
   if (
