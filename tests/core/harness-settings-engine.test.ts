@@ -22,6 +22,7 @@ import {
   catalogModels,
   command,
   decision,
+  model,
   seedStore,
   telegramFakes,
 } from "./harness-settings-fixture.js";
@@ -207,8 +208,10 @@ it("records what a turn is sent with before its first status frame", async () =>
   }
 });
 
-it("holds queued turns after modelNotFound until the owner taps recover", async () => {
+// Value: protects=effort and tier changes leave queued turns held after modelNotFound and the original button still switches models; fails_when=the queued turn is sent to the rejected model or the button goes stale; why_new=the original recovery test made no settings changes before the tap; seam=none; no_claim=live Codex or Telegram behavior
+it("holds queued turns through /effort and /fast until the owner taps recover", async () => {
   const f = setup();
+  f.listModels.mockResolvedValue([...catalogModels(), model("retired")]);
   applySetting(f.context, audit, "harness", { model: "retired" });
   await f.engine.accept([message(1, "first"), message(2, "queued")], 3);
   expect(f.submit).toHaveBeenCalledTimes(1);
@@ -235,13 +238,57 @@ it("holds queued turns after modelNotFound until the owner taps recover", async 
     call[1].includes("retired is not available"),
   );
   expect(index).toBeGreaterThanOrEqual(0);
-  await f.engine.accept([decision("recover", 100 + index, 4)], 5);
+  await f.engine.accept([command("effort", "high", 4)], 5);
+  await settingsIdle(f.context);
+  expect(f.submit).toHaveBeenCalledTimes(1);
+  expect(f.store.getCursor("harness-settings/desired")).toContain(
+    '"effort":"high"',
+  );
+  await f.engine.accept([command("fast", "off", 6)], 7);
+  await settingsIdle(f.context);
+  expect(f.submit).toHaveBeenCalledTimes(1);
+  await f.engine.accept([decision("recover", 100 + index, 8)], 9);
   await settingsIdle(f.context);
   expect(f.submit).toHaveBeenCalledTimes(2);
   expect(f.submit.mock.calls[1]?.[0].settings).toEqual({
     model: "alpha",
     effort: "medium",
+    serviceTier: null,
   });
+});
+
+// Value: protects=a rejection from a previous submission cannot hold or override a later selection of the same model; fails_when=rejection uses the owner setting at error receipt instead of the one at submit; why_new=other tests cover changes after the notice, not while the turn is active; seam=none; no_claim=live provider timing
+it("keeps the queue moving when a previous selection of the same model fails", async () => {
+  const f = setup();
+  f.listModels.mockResolvedValue([...catalogModels(), model("retired")]);
+  applySetting(f.context, audit, "harness", { model: "retired" });
+  await f.engine.accept([message(1, "first"), message(2, "queued")], 3);
+  await f.engine.accept([command("model", "beta", 4)], 5);
+  await settingsIdle(f.context);
+  await f.engine.accept([command("model", "retired", 6)], 7);
+  await settingsIdle(f.context);
+  await f.engine.event({
+    kind: "turn-error",
+    sessionId: "thread",
+    turnId: "turn-1",
+    cursor: "turn-error/turn-1",
+    errorCode: "modelNotFound",
+  });
+  await settingsIdle(f.context);
+  const notice = f.sendMessage.mock.calls.find((call) =>
+    call[1].includes("retired was unavailable"),
+  );
+  expect(notice?.[1]).toContain("Send it again with your current model");
+  expect(notice?.[2]?.reply_markup).toBeUndefined();
+  await f.engine.event({
+    kind: "turn-completed",
+    sessionId: "thread",
+    turnId: "turn-1",
+    cursor: "c1",
+    outcome: "failed",
+  });
+  expect(f.submit).toHaveBeenCalledTimes(2);
+  expect(f.submit.mock.calls[1]?.[0].settings?.model).toBe("retired");
 });
 
 it("processes /stop at once while a model list read is still pending", async () => {

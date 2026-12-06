@@ -18,8 +18,13 @@ import {
   later,
   precondition,
   readState,
+  settingsHeld,
 } from "./harness-settings-runner.js";
 import type { Outcome, Serialize } from "./harness-settings-runner.js";
+import {
+  modelSelectionMatches,
+  parseDesiredSettings,
+} from "./settings-audit.js";
 import { editCard, readSnapshot, sendText } from "./harness-settings-io.js";
 import {
   afterChange,
@@ -188,9 +193,13 @@ export async function decideRecover(
 ): Promise<boolean> {
   if (event.data !== "recover") return false;
   const key = recoverKey(event.chatId, event.messageId);
-  const version = recoverVersion(ctx.store.getCursor(key));
-  // Stale once used, or once the setting changed after the notice was sent.
-  if (version === undefined || version !== desiredVersion(ctx)) {
+  const saved = ctx.store.getCursor(key);
+  const target = recoveryTarget(saved);
+  const canRecover = () =>
+    target !== undefined &&
+    ctx.store.getCursor(key) === saved &&
+    modelSelectionMatches(ctx, target);
+  if (!canRecover()) {
     await ctx.channel.answerCallback(
       event.callbackId,
       catalog[event.language].stale,
@@ -205,41 +214,66 @@ export async function decideRecover(
     serialize,
     (signal) => readState(ctx, signal),
     async (outcome) => {
-      if (desiredVersion(ctx) !== version) {
+      if (!canRecover()) {
         await sendText(ctx, event, catalog[event.language].stale);
         return;
       }
-      const model = outcome.ok ? defaultModel(outcome.value) : undefined;
-      if (!outcome.ok || !model) {
-        const text = outcome.ok
-          ? fill(event.language, "noModels", { agent: outcome.value.agent })
-          : failureText(ctx, event.language, outcome.error);
-        await sendText(ctx, event, text);
-        return;
-      }
-      const choice = defaultChoice(model);
-      commit(ctx, event, choice.settings);
-      ctx.store.setCursor(key, "");
-      await editCard(
-        ctx,
-        event,
-        modelConfirmation(ctx, event, outcome.value, choice),
-      );
+      await applyRecovery(ctx, event, key, outcome);
     },
   );
   return true;
 }
 
+async function applyRecovery(
+  ctx: RuntimeContext,
+  event: Decision,
+  key: string,
+  outcome: Outcome<SettingsState>,
+): Promise<void> {
+  const model = outcome.ok ? defaultModel(outcome.value) : undefined;
+  if (!outcome.ok || !model) {
+    const text = outcome.ok
+      ? fill(event.language, "noModels", { agent: outcome.value.agent })
+      : failureText(ctx, event.language, outcome.error);
+    await sendText(ctx, event, text);
+    return;
+  }
+  const state = outcome.value;
+  if (model.id === state.desired?.model && settingsHeld(ctx)) {
+    await sendText(
+      ctx,
+      event,
+      fill(event.language, "modelUnavailableManual", {
+        agent: state.agent,
+        model: model.id,
+      }),
+    );
+    return;
+  }
+  const choice = defaultChoice(model);
+  commit(ctx, event, choice.settings);
+  ctx.store.setCursor(key, "");
+  await editCard(ctx, event, modelConfirmation(ctx, event, state, choice));
+}
+
 export const recoverKey = (chatId: string, messageId: number) =>
   `settings-recover/${chatId}/${String(messageId)}`;
 
-// A live recover button stores the desired version it was offered against.
-export const recoverValue = (version: string) => JSON.stringify({ version });
-function recoverVersion(raw: string | undefined): string | undefined {
+export const recoverValue = (model: string | undefined, revision: string) =>
+  JSON.stringify({ version: model ? JSON.stringify({ model }) : "", revision });
+
+// Older notices have a full settings snapshot and no model revision.
+function recoveryTarget(raw: string | undefined) {
   if (!raw) return undefined;
   try {
-    const parsed = JSON.parse(raw) as { version?: unknown };
-    return typeof parsed.version === "string" ? parsed.version : undefined;
+    const { version, revision = "" } = JSON.parse(raw) as {
+      version?: unknown;
+      revision?: unknown;
+    };
+    if (typeof version !== "string" || typeof revision !== "string")
+      return undefined;
+    const settings = parseDesiredSettings(version || "{}");
+    return settings ? { model: settings.model, revision } : undefined;
   } catch {
     return undefined;
   }

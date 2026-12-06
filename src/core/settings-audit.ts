@@ -11,6 +11,23 @@ export function desiredCursor(ctx: RuntimeContext): string {
     ? "harness-settings/desired"
     : `harness-settings/desired/${ctx.config.harness}`;
 }
+const modelRevisionCursor = (ctx: RuntimeContext) =>
+  `${desiredCursor(ctx)}/model-revision`;
+
+export function desiredModelRevision(ctx: RuntimeContext): string {
+  return ctx.store.getCursor(modelRevisionCursor(ctx)) ?? "";
+}
+
+export function modelSelectionMatches(
+  ctx: RuntimeContext,
+  selection: { model: string | undefined; revision: string },
+): boolean {
+  return (
+    desiredModelRevision(ctx) === selection.revision &&
+    desiredSettings(ctx)?.model === selection.model
+  );
+}
+
 const desiredSchema = z
   .object({
     model: z.string().min(1).optional(),
@@ -78,6 +95,10 @@ export function applySetting<K extends Setting>(
 ): boolean {
   const entry = settings[setting];
   const stored = entry.encode(value);
+  // Keep the model revision in the same transaction as the setting it tracks.
+  const modelChanged =
+    setting === "harness" &&
+    parseDesiredSettings(stored)?.model !== desiredSettings(ctx)?.model;
   const audit = {
     updateId: event.updateId,
     chatId: event.chatId,
@@ -92,18 +113,13 @@ export function applySetting<K extends Setting>(
     entry.cursor(event.chatId, ctx),
     stored,
     JSON.stringify(audit),
+    modelChanged ? modelRevisionCursor(ctx) : undefined,
   );
   if (applied) ctx.log("setting.applied", audit);
   return applied;
 }
 
-// The one reader of the desired harness settings: absent, `{}` and invalid
-// values all mean "no Telegram override".
-export function desiredSettings(
-  ctx: RuntimeContext,
-): DesiredSettings | undefined {
-  const raw = ctx.store.getCursor(desiredCursor(ctx));
-  if (!raw) return undefined;
+export function parseDesiredSettings(raw: string): DesiredSettings | undefined {
   let value: unknown;
   try {
     value = JSON.parse(raw);
@@ -111,14 +127,18 @@ export function desiredSettings(
     value = undefined;
   }
   const parsed = desiredSchema.safeParse(value);
-  if (!parsed.success) {
-    ctx.log("settings.desired-invalid");
-    return undefined;
-  }
-  const { model, effort, serviceTier } = parsed.data;
-  return model || effort || serviceTier !== undefined
-    ? clean(parsed.data)
-    : undefined;
+  return parsed.success ? clean(parsed.data) : undefined;
+}
+
+// Absent, empty and invalid settings all mean "no Telegram override".
+export function desiredSettings(
+  ctx: RuntimeContext,
+): DesiredSettings | undefined {
+  const raw = ctx.store.getCursor(desiredCursor(ctx));
+  if (!raw) return undefined;
+  const settings = parseDesiredSettings(raw);
+  if (!settings) ctx.log("settings.desired-invalid");
+  return settings && Object.keys(settings).length ? settings : undefined;
 }
 
 export function effectiveSettings(
@@ -143,7 +163,17 @@ export function recordExecution(
 ): void {
   const chatId = turnChatId(ctx, turn);
   const key = `turn-execution/${turn.id}/${action}`;
-  if (ctx.store.getCursor(key)) return;
+  const model = sent?.model ?? "none";
+  const submission =
+    action === "submit"
+      ? { model, modelRevision: desiredModelRevision(ctx) }
+      : undefined;
+  if (ctx.store.getCursor(key)) {
+    // Auth retry can submit the same turn again. Preserve the original audit.
+    if (submission)
+      ctx.store.setCursor(`${key}/latest-model`, JSON.stringify(submission));
+    return;
+  }
   const details = {
     turnId: turn.id,
     sessionId: ctx.sessionId,
@@ -155,7 +185,8 @@ export function recordExecution(
       ctx.config.harness === "codex"
         ? ctx.config.codex.adapter
         : ctx.config.agy.adapter,
-    model: sent?.model ?? "none",
+    model,
+    ...(submission ? { modelRevision: submission.modelRevision } : {}),
     effort: sent?.effort ?? "none",
     serviceTier:
       sent?.serviceTier === undefined

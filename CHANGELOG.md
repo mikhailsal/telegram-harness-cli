@@ -15,6 +15,8 @@ All notable changes to `thc` are listed here. Versions follow
 - If the bridge cannot save the adapter details, execution record, or
   settings before sending a request to the agent, it can now time out the
   request and resume the queue without a reconnect or restart.
+- When Codex rejects a model, changing `/effort` or `/fast` keeps the queue
+  held and the original button to switch to Codex's default available.
 
 ### Security
 

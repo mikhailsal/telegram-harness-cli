@@ -16,21 +16,20 @@ type Event = Pick<
   "updateId" | "chatId" | "userId" | "sentAt" | "language"
 >;
 
-// Every owner change is one audited write. A model or effort choice also
-// lifts a queue hold; a fast-mode change keeps the model Codex rejected, so it
-// leaves the hold in place. Only /fast sets the service tier; others keep it.
+// Only /fast sets the service tier. The queue waits while the rejected model
+// is still selected, even when its effort or tier changes.
 export function commit(
   ctx: RuntimeContext,
   event: Event,
   settings: DesiredSettings,
-  liftsHold = true,
 ): void {
-  const tier = desiredSettings(ctx)?.serviceTier;
-  applySetting(ctx, event, "harness", {
+  const previous = desiredSettings(ctx);
+  const tier = previous?.serviceTier;
+  const applied = applySetting(ctx, event, "harness", {
     ...(tier === undefined ? {} : { serviceTier: tier }),
     ...settings,
   });
-  if (liftsHold) releaseHold(ctx);
+  if (applied && previous?.model !== settings.model) releaseHold(ctx);
 }
 
 function runningLabel(language: Language, state: SettingsState): string {

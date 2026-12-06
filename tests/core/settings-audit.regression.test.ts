@@ -113,11 +113,21 @@ it("preserves the effective mode and format for each submission or steering atte
     recordExecution(ctx, turn, "submit");
     store.setCursor("message-format/1", "rich");
     store.setCursor("followup-mode", "steer");
-    recordExecution(ctx, turn, "submit");
+    recordExecution(ctx, turn, "submit", { model: "beta" });
     recordExecution(ctx, turn, "steer");
     expect(
       JSON.parse(store.getCursor("turn-execution/t/submit") ?? "null"),
-    ).toMatchObject({ mode: "queue", format: "regular", action: "submit" });
+    ).toMatchObject({
+      mode: "queue",
+      format: "regular",
+      action: "submit",
+      model: "none",
+    });
+    expect(
+      JSON.parse(
+        store.getCursor("turn-execution/t/submit/latest-model") ?? "null",
+      ),
+    ).toMatchObject({ model: "beta" });
     expect(
       JSON.parse(store.getCursor("turn-execution/t/steer") ?? "null"),
     ).toMatchObject({ mode: "steer", format: "regular", action: "steer" });
