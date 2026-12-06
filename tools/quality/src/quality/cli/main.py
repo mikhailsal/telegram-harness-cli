@@ -29,6 +29,7 @@ from quality.cli import (
     tools_cmd,
 )
 from quality.cli.provenance import judge
+from quality.cli.stop import Terminated, stop_signals_raise
 from quality.diagnostics import ExitCode
 
 type Handler = Callable[[argparse.Namespace], int]
@@ -86,12 +87,16 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = build_parser().parse_args(arguments)
     handler = cast(Handler, args.handler)
     try:
-        # Verdict commands first make sure the candidate's own core judges it.
-        verdict = judge(args, arguments) if getattr(args, "judged", False) else None
-        return int(handler(args)) if verdict is None else verdict
+        with stop_signals_raise():
+            # Verdict commands first make sure the candidate's own core judges it.
+            verdict = judge(args, arguments) if getattr(args, "judged", False) else None
+            return int(handler(args)) if verdict is None else verdict
     except KeyboardInterrupt:
         print("interrupted", file=sys.stderr)
         return 130
+    except Terminated as stopped:
+        print(f"terminated by {stopped.name}", file=sys.stderr)
+        return stopped.exit_code
     except Exception:  # noqa: BLE001 - reported as an internal error, never as success
         traceback.print_exc(file=sys.stderr)
         print("quality: internal error (exit 4); please report it", file=sys.stderr)

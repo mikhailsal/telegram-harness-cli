@@ -69,6 +69,21 @@ and the Telegram client.
   [core README](tools/quality/README.md#native-development-commands).
 - Never bypass the hooks with `--no-verify`; fix the finding instead.
 
+## Temporary directories
+
+- `./quality` writes its candidate snapshot under `TMPDIR` and removes it on
+  exit. When it fails with `git.snapshot-not-isolated`, first remove the
+  reported marker if it is a stray, such as an empty `.git` in `/tmp` or in
+  your home directory.
+- If you still need another `TMPDIR`, or any scratch copy, make one directory
+  per task with `mktemp -d`. When the task ends, remove its worktrees with
+  `git worktree remove --force`, then delete it with `rm -rf --` and its full
+  literal path. Shell variables do not survive between agent commands, and an
+  empty one must never reach `rm -rf`. Delete nothing you did not create. Do
+  not keep clones, worktrees, or `node_modules` there as evidence.
+- `npm run test:live -- --harness agy` keeps its scratch folders after a
+  failure and prints their paths; delete them once you have read them.
+
 ## Boundaries
 
 - [`quality.toml`](quality.toml) is the only place for thresholds, components,

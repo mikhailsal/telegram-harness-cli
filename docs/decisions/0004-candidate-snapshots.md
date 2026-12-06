@@ -38,6 +38,18 @@ markers such as `quality.toml`, `pyproject.toml`, `conftest.py`,
 `package.json`, `node_modules`, `pubspec.yaml`, or `composer.json`; one
 found there fails with `git.snapshot-not-isolated`.
 
+The snapshot lives only as long as the command and is removed on every exit
+path: success, failure, Ctrl-C, and SIGTERM or SIGHUP, which the command
+turns into an exception so that cleanup runs before it exits with 128 plus
+the signal number. A signal the caller ignores, such as SIGHUP under
+`nohup`, stays ignored. SIGKILL leaves no chance to clean up, so the owner
+holds an exclusive `flock` on `owner.lock` in the snapshot directory, which
+the kernel releases when the process ends. Each new snapshot first removes
+the user's `quality-snapshot-*` directories beside it whose lock is free,
+and those without a lock file, left by an older core, once they are a day
+old. On a filesystem that refuses `flock`, the snapshot runs without the
+lock file and falls under the same one-day rule.
+
 Paths with spaces, newlines, or non-UTF-8 bytes are handled as bytes from the
 `-z` output.
 
@@ -88,9 +100,10 @@ Residual risks:
   branch with a different core lockfile is pushed from its own checkout.
 - An older commit is judged by its own core and rules, including cores from
   before this step existed.
-- The child runs in its own process session. Ctrl-C stops it; a parent killed
-  with `SIGTERM` or `SIGHUP` leaves it running until it ends or reaches its
-  6-hour timeout, like the other subprocesses of the core.
+- The child runs in its own process session. Ctrl-C, `SIGTERM`, and `SIGHUP`
+  stop it, because the parent unwinds and terminates it before it removes the
+  snapshot. A parent killed with `SIGKILL` leaves it running until it ends or
+  reaches its 6-hour timeout, like the other subprocesses of the core.
 
 ## Environment sanitation
 
