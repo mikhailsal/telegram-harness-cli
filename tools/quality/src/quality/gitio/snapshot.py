@@ -26,9 +26,14 @@ from quality.gitio.tree import TreeEntry, list_tree, read_blobs
 # A snapshot is `<temporary directory>/quality-snapshot-*/candidate`, with `work` beside it.
 SNAPSHOT_PREFIX = "quality-snapshot-"
 CANDIDATE_DIRECTORY = "candidate"
+WORK_DIRECTORY = "work"
 # The owning process holds an exclusive lock on this file; the kernel drops it when the
 # process ends, however it ends, so a lockable snapshot has no owner left.
 OWNER_LOCK = "owner.lock"
+PENDING_LOCK = f"{OWNER_LOCK}.pending"
+# Everything a snapshot holds at its top. A directory with anything else in it was not
+# made by `materialize`, whatever its name, and the sweep leaves it alone.
+SNAPSHOT_ENTRIES = frozenset({CANDIDATE_DIRECTORY, WORK_DIRECTORY, OWNER_LOCK, PENDING_LOCK})
 # A snapshot without the lock file is from an older core, or on a filesystem that refuses
 # `flock`; after a day it is abandoned.
 UNLOCKED_GRACE_SECONDS = 24 * 60 * 60
@@ -129,7 +134,7 @@ def _populate(repo: Repository, root: Path, entries: tuple[TreeEntry, ...]) -> N
 def _lock_owner(top: Path) -> int | None:
     # Lock under another name first: a sweep must never find the lock file free while
     # its owner is still starting.
-    pending = top / f"{OWNER_LOCK}.pending"
+    pending = top / PENDING_LOCK
     flags = os.O_RDWR | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC
     descriptor = os.open(pending, flags, 0o600)
     try:
@@ -150,6 +155,8 @@ def _lock_owner(top: Path) -> int | None:
 def _abandoned(top: Path) -> bool:
     status = top.lstat()
     if not stat.S_ISDIR(status.st_mode) or status.st_uid != os.getuid():
+        return False
+    if not {entry.name for entry in top.iterdir()} <= SNAPSHOT_ENTRIES:
         return False
     try:
         descriptor = os.open(top / OWNER_LOCK, os.O_RDWR | os.O_NOFOLLOW | os.O_CLOEXEC)
@@ -198,7 +205,7 @@ def materialize(repo: Repository, tree: str, *, base: Path | None = None) -> Gen
     owner: int | None = None
     try:
         owner = _lock_owner(top)
-        root, work = top / CANDIDATE_DIRECTORY, top / "work"
+        root, work = top / CANDIDATE_DIRECTORY, top / WORK_DIRECTORY
         root.mkdir()
         work.mkdir()
         entries = list_tree(repo, tree)

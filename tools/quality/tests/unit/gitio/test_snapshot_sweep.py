@@ -88,6 +88,17 @@ def test_an_unlocked_snapshot_is_removed_only_after_the_grace_period(base: Path)
     assert sweep_abandoned(base) == (top,)
 
 
+@pytest.mark.parametrize("lock", [True, False])
+def test_a_directory_holding_anything_else_is_never_swept(base: Path, lock: bool) -> None:
+    # A copy kept for debugging, or anything else that only shares the name.
+    top = leftover(base, "kept", lock=lock)
+    (top / "notes.txt").write_text("mine")
+    old = time.time() - UNLOCKED_GRACE_SECONDS - 60
+    os.utime(top, (old, old))
+    assert sweep_abandoned(base) == ()
+    assert (top / "notes.txt").read_text() == "mine"
+
+
 def test_other_entries_are_left_alone(base: Path, tmp_path: Path) -> None:
     unrelated = base / "unrelated"
     unrelated.mkdir()

@@ -2,6 +2,7 @@ import os
 import signal
 import threading
 import time
+from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
@@ -9,6 +10,16 @@ import pytest
 from quality.cli.stop import STOP_SIGNALS, Terminated, stop_signals_raise
 from quality.gitio import materialize
 from quality.testkit.gitrepo import GitRepo
+
+
+@pytest.fixture(autouse=True)
+def default_stop_handlers() -> Iterator[None]:
+    # A runner started under nohup ignores SIGHUP, and the code under test keeps an
+    # ignored signal ignored; each test starts from the default instead.
+    previous = {each: signal.signal(each, signal.SIG_DFL) for each in STOP_SIGNALS}
+    yield
+    for each, handler in previous.items():
+        signal.signal(each, handler)
 
 
 def send(stop: signal.Signals) -> None:
