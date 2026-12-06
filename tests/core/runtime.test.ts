@@ -1,5 +1,5 @@
 import { join } from "node:path";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import type { HarnessAdapter } from "../../src/adapters/contract.js";
 import { readLockOwner } from "../../src/core/lock.js";
 import { startBridge } from "../../src/core/runtime.js";
@@ -15,6 +15,22 @@ import {
   inspect,
   channel,
 } from "./runtime-fixture.js";
+
+it("keeps polling when the system clock jumps forward", async () => {
+  vi.useFakeTimers();
+  try {
+    let ready = false;
+    const waiting = waitFor(() => ready);
+
+    vi.setSystemTime(Date.now() + 10_000);
+    ready = true;
+    vi.advanceTimersByTime(20);
+
+    await expect(waiting).resolves.toBeUndefined();
+  } finally {
+    vi.useRealTimers();
+  }
+});
 
 it("commits incoming updates before offset, deduplicates and delivers one visible response", async () => {
   const fake = new FakeChannel();
