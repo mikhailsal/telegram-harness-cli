@@ -100,9 +100,10 @@ Residual risks:
   branch with a different core lockfile is pushed from its own checkout.
 - An older commit is judged by its own core and rules, including cores from
   before this step existed.
-- The child runs in its own process session. Ctrl-C stops it; a parent killed
-  with `SIGTERM` or `SIGHUP` leaves it running until it ends or reaches its
-  6-hour timeout, like the other subprocesses of the core.
+- The child runs in its own process session. Ctrl-C, `SIGTERM`, and `SIGHUP`
+  stop it, because the parent unwinds and terminates it before it removes the
+  snapshot. A parent killed with `SIGKILL` leaves it running until it ends or
+  reaches its 6-hour timeout, like the other subprocesses of the core.
 
 ## Environment sanitation
 
