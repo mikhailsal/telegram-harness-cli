@@ -2,6 +2,20 @@
 
 Items moved here from [TODOS](../TODOS.md) once they shipped.
 
+## Runtime test waits end early when the system clock steps
+
+The shared runtime `waitFor` measures its timeout with `performance.now()`.
+Before the fix, a jump in the system clock cut waits short in seven of ten
+local gate runs on 2026-11-22.
+
+Other wall-clock deadlines identified during the investigation are in
+`tests/fakes/runtime-fixture.ts`, `tests/core/runtime-recovery.test.ts`,
+`tests/live/live-runtime.ts`, `tests/e2e/install-pty.test.ts`,
+`src/cli/attach.ts`, `src/cli/setup-lock.ts`, `src/adapters/codex-tmux/ui.ts`,
+and the acknowledgment loop in `src/adapters/codex-tmux/index.ts`.
+
+**Completed:** unreleased
+
 ## Effort and tier changes break recovery after a model rejection
 
 Queued messages wait while Telegram still selects the rejected model. The
