@@ -77,6 +77,14 @@ it("journals each update atomically, ignores replay and restores settings after 
   }
 });
 
+function seedAuditTurn(store: ReturnType<typeof openStore>, createdAt: string) {
+  store.putEntity({ id: "e", botId: "b", directory: "/tmp/audit", createdAt });
+  store.createTurn({ id: "t", entityId: "e", source: "telegram", createdAt });
+  const turn = store.getTurn("t");
+  if (!turn) throw new Error("Missing test turn");
+  return turn;
+}
+
 it("preserves the effective mode and format for each submission or steering attempt", () => {
   const store = openStore(":memory:");
   const now = () => new Date("2026-11-02T00:00:00Z");
@@ -94,20 +102,7 @@ it("preserves the effective mode and format for each submission or steering atte
     sessionId: "s",
   } as unknown as RuntimeContext;
   try {
-    store.putEntity({
-      id: "e",
-      botId: "b",
-      directory: "/tmp/audit",
-      createdAt: now().toISOString(),
-    });
-    store.createTurn({
-      id: "t",
-      entityId: "e",
-      source: "telegram",
-      createdAt: now().toISOString(),
-    });
-    const turn = store.getTurn("t");
-    if (!turn) throw new Error("Missing test turn");
+    const turn = seedAuditTurn(store, now().toISOString());
     store.setCursor("message-format/1", "regular");
     store.setCursor("followup-mode", "queue");
     recordExecution(ctx, turn, "submit");
