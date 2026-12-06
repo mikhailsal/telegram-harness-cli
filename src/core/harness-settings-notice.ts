@@ -4,11 +4,14 @@ import { harnessDefinition } from "../harnesses/registry.js";
 import type { Language } from "../channels/index.js";
 import type { RuntimeContext } from "./context.js";
 import type { Turn } from "../store/index.js";
-import { desiredSettings } from "./settings-audit.js";
+import {
+  desiredModelRevision,
+  desiredSettings,
+  modelSelectionMatches,
+} from "./settings-audit.js";
 import { defaultModel, effortLabel } from "./harness-settings-model.js";
 import type { SettingsState } from "./harness-settings-model.js";
 import {
-  desiredVersion,
   holdCursor,
   later,
   readState,
@@ -16,6 +19,16 @@ import {
 } from "./harness-settings-runner.js";
 import type { Outcome, Serialize } from "./harness-settings-runner.js";
 import { recoverKey, recoverValue } from "./harness-settings-cards.js";
+
+interface ModelSelection {
+  model: string | undefined;
+  revision: string;
+}
+
+interface NoticeTarget extends ModelSelection {
+  chatId: string;
+  language: Language;
+}
 
 // Codex rejected the model of a turn: hold the queue while that model is
 // still desired and offer one tap back to Codex's default. Settings change
@@ -36,18 +49,26 @@ export function noticeModelUnavailable(
     ctx.log("settings.model-unavailable", { model: "unknown", source: "tui" });
     return;
   }
-  const failed = rejectedModel(ctx, turn.id);
-  ctx.log("settings.model-unavailable", { model: failed ?? "unknown" });
+  const selection = rejectedSelection(ctx, turn.id);
+  ctx.log("settings.model-unavailable", {
+    model: selection.model ?? "unknown",
+  });
   const chatId = ctx.store.getCursor("chat-id");
   // Without a chat to explain it in, holding the queue would stall it silently.
   if (!chatId) return;
-  if (failed) ctx.store.setCursor(holdCursor, failed);
+  if (selection.model && modelSelectionMatches(ctx, selection))
+    ctx.store.setCursor(holdCursor, selection.model);
   const language = ctx.store.getCursor("language") === "ru" ? "ru" : "en";
+  const target: NoticeTarget = {
+    chatId,
+    language,
+    ...selection,
+  };
   later(
     ctx,
     serialize,
     (signal) => readState(ctx, signal),
-    (outcome) => sendNotice(ctx, { chatId, language, failed }, outcome),
+    (outcome) => sendNotice(ctx, target, outcome),
   );
 }
 
@@ -66,42 +87,47 @@ function telegramTurn(
     );
 }
 
-// The model that turn was sent with, from its execution record; desired may
-// have moved on since. "none" means the thread's own model was rejected.
-function rejectedModel(
+// Older records lack a revision. A recorded "none" means the thread's own
+// model was rejected, even if there is now a Telegram override.
+function rejectedSelection(
   ctx: RuntimeContext,
   turnId: string,
-): string | undefined {
-  const record = ctx.store.getCursor(`turn-execution/${turnId}/submit`);
-  if (record === undefined) return desiredSettings(ctx)?.model;
+): ModelSelection {
+  const key = `turn-execution/${turnId}/submit`;
+  const record =
+    ctx.store.getCursor(`${key}/latest-model`) ?? ctx.store.getCursor(key);
+  if (record === undefined)
+    return {
+      model: desiredSettings(ctx)?.model,
+      revision: desiredModelRevision(ctx),
+    };
   try {
-    const parsed = JSON.parse(record) as { model?: unknown };
-    return typeof parsed.model === "string" && parsed.model !== "none"
-      ? parsed.model
-      : undefined;
+    const { model, modelRevision } = JSON.parse(record) as {
+      model?: unknown;
+      modelRevision?: unknown;
+    };
+    return {
+      model: typeof model === "string" && model !== "none" ? model : undefined,
+      revision: typeof modelRevision === "string" ? modelRevision : "",
+    };
   } catch {
-    return undefined;
+    return { model: undefined, revision: "" };
   }
 }
 
 async function sendNotice(
   ctx: RuntimeContext,
-  target: { chatId: string; language: Language; failed: string | undefined },
+  target: NoticeTarget,
   outcome: Outcome<SettingsState>,
 ): Promise<void> {
   const state = outcome.ok ? outcome.value : undefined;
-  const model = target.failed ?? state?.running?.model ?? "?";
   const fallback = state ? defaultModel(state) : undefined;
+  const superseded = !modelSelectionMatches(ctx, target);
   const usable =
-    fallback && fallback.id !== target.failed ? fallback : undefined;
-  const agent = harnessDefinition(ctx.config).displayName;
-  const text = usable
-    ? fill(target.language, "modelUnavailable", {
-        agent,
-        model,
-        default: usable.id,
-      })
-    : fill(target.language, "modelUnavailableManual", { agent, model });
+    !superseded && fallback && fallback.id !== target.model
+      ? fallback
+      : undefined;
+  const text = noticeText(ctx, target, state, superseded, usable?.id);
   const message = await ctx.channel.bot.api
     .sendMessage(target.chatId, text, {
       ...(usable
@@ -123,14 +149,33 @@ async function sendNotice(
     })
     .catch((error: unknown) => {
       // No notice reached the owner, so nothing would ever lift the hold.
-      releaseHold(ctx);
+      if (!superseded && target.model) releaseHold(ctx);
       throw error;
     });
   if (usable)
     ctx.store.setCursor(
       recoverKey(target.chatId, message.message_id),
-      recoverValue(desiredVersion(ctx)),
+      recoverValue(target.model, target.revision),
     );
+}
+
+function noticeText(
+  ctx: RuntimeContext,
+  target: NoticeTarget,
+  state: SettingsState | undefined,
+  superseded: boolean,
+  fallback: string | undefined,
+): string {
+  const key = superseded
+    ? "modelUnavailableSuperseded"
+    : fallback
+      ? "modelUnavailable"
+      : "modelUnavailableManual";
+  return fill(target.language, key, {
+    agent: harnessDefinition(ctx.config).displayName,
+    model: target.model ?? state?.running?.model ?? "?",
+    default: fallback,
+  });
 }
 
 const tier = (language: Language, value: string | null | undefined) =>

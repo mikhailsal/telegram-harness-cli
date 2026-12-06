@@ -9,8 +9,10 @@ import {
 } from "../../src/core/harness-settings-runner.js";
 import { applySetting } from "../../src/core/settings-audit.js";
 import {
+  catalogModels,
   command,
   decision,
+  model,
   settingsFixture,
   telegramTurn,
 } from "./harness-settings-fixture.js";
@@ -54,8 +56,11 @@ it("refuses an effort from a card shown for a model that is no longer current", 
   expect(edited).toContain("Reasoning effort for beta");
 });
 
-it("turns the recover button stale once the owner changes the model by hand", async () => {
-  const f = settingsFixture({ running: { model: "retired" } });
+it("keeps the recover button stale after the owner returns to the rejected model", async () => {
+  const f = settingsFixture({
+    models: [...catalogModels(), model("retired")],
+    running: { model: "retired" },
+  });
   f.store.setCursor("chat-id", "1");
   applySetting(f.ctx, audit, "harness", { model: "retired" });
   await notify(f);
@@ -67,17 +72,103 @@ it("turns the recover button stale once the owner changes the model by hand", as
     "Already resolved",
   );
   expect(desired(f)).toEqual({ model: "beta", effort: "minimal" });
+  await run(f, command("model", "retired", 51));
+  await tap(f, "recover", 100, 52);
+  expect(f.answerCallback).toHaveBeenLastCalledWith(
+    "cb-52",
+    "Already resolved",
+  );
+  expect(desired(f)).toEqual({ model: "retired", effort: "medium" });
 });
 
-it("holds the model the failing turn was sent with, not a newer choice", async () => {
+// Value: protects=tapping an effort card updates the effort without lifting a hold on that model; fails_when=a queued turn can run on the rejected model after the tap; why_new=the engine regression checks typed /effort; seam=none; no_claim=live Telegram callback delivery
+it("keeps the hold when the owner picks an effort from a card", async () => {
+  const f = settingsFixture({ models: [...catalogModels(), model("retired")] });
+  f.store.setCursor("chat-id", "1");
+  applySetting(f.ctx, audit, "harness", { model: "retired" });
+  await notify(f);
+  await run(f, command("effort", "", 2));
+  await tap(f, "effort:2", 101);
+  expect(desired(f)).toEqual({ model: "retired", effort: "high" });
+  expect(settingsHeld(f.ctx)).toBe(true);
+});
+
+// Value: protects=an existing recovery button survives a tier change after upgrading; fails_when=the stored snapshot's old effort or tier makes the tap stale; why_new=new notices only need to store the rejected model; seam=none; no_claim=production database migration
+it("recovers from a notice that stored the previous full settings snapshot", async () => {
   const f = settingsFixture();
+  f.store.setCursor(
+    "harness-settings/desired",
+    JSON.stringify({ model: "retired", effort: "low" }),
+  );
+  f.store.setCursor("settings-blocked", "retired");
+  f.store.setCursor(
+    "settings-recover/1/100",
+    JSON.stringify({ version: f.store.getCursor("harness-settings/desired") }),
+  );
+  await run(f, command("fast", "off", 2));
+  await tap(f, "recover", 100);
+  expect(desired(f)).toEqual({
+    model: "alpha",
+    effort: "medium",
+    serviceTier: null,
+  });
+  expect(settingsHeld(f.ctx)).toBe(false);
+});
+
+// Value: protects=the recovery button stays usable when the default temporarily points at the rejected model; fails_when=a tap consumes the button without unblocking the queue; why_new=no recovery test changed the catalog's default after notification; seam=none; no_claim=live catalog behavior
+it("keeps the recover button available if the catalog makes the rejected model default", async () => {
+  const f = settingsFixture();
+  f.store.setCursor("chat-id", "1");
+  applySetting(f.ctx, audit, "harness", { model: "retired" });
+  await notify(f);
+  f.listModels.mockResolvedValueOnce([model("retired", { isDefault: true })]);
+  await tap(f, "recover", 100);
+  expect(f.texts().at(-1)).toContain("Pick another model with /model");
+  expect(settingsHeld(f.ctx)).toBe(true);
+  await tap(f, "recover", 100, 51);
+  expect(desired(f)).toEqual({ model: "alpha", effort: "medium" });
+  expect(settingsHeld(f.ctx)).toBe(false);
+});
+
+it("reports a late rejection without holding or offering to replace a newer model choice", async () => {
+  const f = settingsFixture({ models: [...catalogModels(), model("old")] });
   f.store.setCursor("chat-id", "1");
   telegramTurn(f.store, "turn-7", "old");
   applySetting(f.ctx, audit, "harness", { model: "beta" });
   await notify(f);
-  expect(f.store.getCursor("settings-blocked")).toBe("old");
   expect(settingsHeld(f.ctx)).toBe(false);
-  expect(f.texts()[0]).toContain("old is not available");
+  expect(f.texts()[0]).toContain("old was unavailable");
+  expect(f.lastMarkup()).toBeUndefined();
+  await run(f, command("model", "old", 10));
+  expect(desired(f)).toMatchObject({ model: "old" });
+  expect(settingsHeld(f.ctx)).toBe(false);
+});
+
+it("leaves a reselected model running after a rejection of a legacy submission", async () => {
+  const f = settingsFixture({ models: [...catalogModels(), model("retired")] });
+  f.store.setCursor("chat-id", "1");
+  f.store.setCursor(
+    "harness-settings/desired",
+    JSON.stringify({ model: "retired" }),
+  );
+  telegramTurn(f.store, "turn-7", "retired");
+  await run(f, command("model", "beta", 2));
+  await run(f, command("model", "retired", 3));
+  await notify(f);
+  expect(f.texts().at(-1)).toContain("retired was unavailable");
+  expect(f.lastMarkup()).toBeUndefined();
+  expect(settingsHeld(f.ctx)).toBe(false);
+});
+
+// Value: protects=recovery from the thread's rejected model works when a saved override is malformed; fails_when=the notice renders a button that is immediately stale; why_new=existing malformed-cursor coverage checks recovery button storage, not the desired settings cursor; seam=none; no_claim=live catalog behavior
+it("offers a usable recovery for the thread's model with an unreadable override", async () => {
+  const f = settingsFixture({ running: { model: "retired" } });
+  f.store.setCursor("chat-id", "1");
+  f.store.setCursor("harness-settings/desired", "{");
+  telegramTurn(f.store, "turn-7", "none");
+  await notify(f);
+  await tap(f, "recover", 100);
+  expect(desired(f)).toEqual({ model: "alpha", effort: "medium" });
 });
 
 it("does not hold the queue when the notice cannot reach the owner", async () => {
@@ -174,5 +265,6 @@ it("holds nothing when the failing turn sent no model of its own", async () => {
   applySetting(f.ctx, audit, "harness", { model: "beta" });
   await notify(f);
   expect(f.store.getCursor("settings-blocked")).toBeUndefined();
-  expect(f.texts()[0]).toContain("alpha is not available");
+  expect(f.texts()[0]).toContain("alpha was unavailable");
+  expect(f.lastMarkup()).toBeUndefined();
 });

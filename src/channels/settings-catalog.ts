@@ -51,6 +51,8 @@ export const settingsCatalog = {
       "⚠️ {model} is not available in this {agent}. Your last message was not processed. Queued messages wait until you switch. Switch to {default}, then send it again.",
     modelUnavailableManual:
       "⚠️ {model} is not available in this {agent}. Your last message was not processed. Queued messages wait until you switch. Pick another model with /model, then send it again.",
+    modelUnavailableSuperseded:
+      "⚠️ {model} was unavailable in this {agent}. Your last message was not processed. Send it again with your current model.",
     recoverButton: "Switch to {default}",
     statusRunning: "Running: {model} · effort {effort}",
     statusRunningUnknown: "Running: unknown",
@@ -122,6 +124,8 @@ export const settingsCatalog = {
       "⚠️ Модель {model} недоступна в этом {agent}. Последнее сообщение не обработано. Сообщения в очереди ждут, пока не сменишь модель. Переключись на {default} и отправь его снова.",
     modelUnavailableManual:
       "⚠️ Модель {model} недоступна в этом {agent}. Последнее сообщение не обработано. Сообщения в очереди ждут, пока не сменишь модель. Выбери другую модель через /model и отправь его снова.",
+    modelUnavailableSuperseded:
+      "⚠️ Модель {model} была недоступна в этом {agent}. Последнее сообщение не обработано. Отправь его снова с текущей моделью.",
     recoverButton: "Переключиться на {default}",
     statusRunning: "Сейчас: {model} · глубина {effort}",
     statusRunningUnknown: "Сейчас: неизвестно",

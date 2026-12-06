@@ -191,10 +191,10 @@ keeps its settings, and in Steer mode follow-ups join it. Telegram's choice
 wins: while one is set, every Telegram turn sends it, even after a `/model` in
 the attached TUI. Without one, the bridge sends nothing and TUI changes stay in
 force. `/status` shows the running model, the Telegram override and a note when
-they differ. If Codex rejects the chosen model, the failed message is not
-resent, queued messages wait until a `/model` or `/effort` choice releases them
-(`/fast` does not), and a notice offers one tap back to Codex's default. The
-tmux adapter cannot switch models.
+they differ. If Codex rejects Telegram's selected model, queued messages wait
+for a model change or `/model reset`. `/effort` and `/fast` keep the queue held
+and the `Switch to <default>` button usable. Resend the failed message after
+switching. Model switching requires the protocol adapter.
 
 `/fast on` sends the current model's tier that Codex names Fast with every
 Telegram turn (`priority`, "2x speed, increased usage", in codex-cli 0.169.0);

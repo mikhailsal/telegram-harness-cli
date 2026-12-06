@@ -77,6 +77,14 @@ it("journals each update atomically, ignores replay and restores settings after 
   }
 });
 
+function seedAuditTurn(store: ReturnType<typeof openStore>, createdAt: string) {
+  store.putEntity({ id: "e", botId: "b", directory: "/tmp/audit", createdAt });
+  store.createTurn({ id: "t", entityId: "e", source: "telegram", createdAt });
+  const turn = store.getTurn("t");
+  if (!turn) throw new Error("Missing test turn");
+  return turn;
+}
+
 it("preserves the effective mode and format for each submission or steering attempt", () => {
   const store = openStore(":memory:");
   const now = () => new Date("2026-11-02T00:00:00Z");
@@ -94,30 +102,27 @@ it("preserves the effective mode and format for each submission or steering atte
     sessionId: "s",
   } as unknown as RuntimeContext;
   try {
-    store.putEntity({
-      id: "e",
-      botId: "b",
-      directory: "/tmp/audit",
-      createdAt: now().toISOString(),
-    });
-    store.createTurn({
-      id: "t",
-      entityId: "e",
-      source: "telegram",
-      createdAt: now().toISOString(),
-    });
-    const turn = store.getTurn("t");
-    if (!turn) throw new Error("Missing test turn");
+    const turn = seedAuditTurn(store, now().toISOString());
     store.setCursor("message-format/1", "regular");
     store.setCursor("followup-mode", "queue");
     recordExecution(ctx, turn, "submit");
     store.setCursor("message-format/1", "rich");
     store.setCursor("followup-mode", "steer");
-    recordExecution(ctx, turn, "submit");
+    recordExecution(ctx, turn, "submit", { model: "beta" });
     recordExecution(ctx, turn, "steer");
     expect(
       JSON.parse(store.getCursor("turn-execution/t/submit") ?? "null"),
-    ).toMatchObject({ mode: "queue", format: "regular", action: "submit" });
+    ).toMatchObject({
+      mode: "queue",
+      format: "regular",
+      action: "submit",
+      model: "none",
+    });
+    expect(
+      JSON.parse(
+        store.getCursor("turn-execution/t/submit/latest-model") ?? "null",
+      ),
+    ).toMatchObject({ model: "beta" });
     expect(
       JSON.parse(store.getCursor("turn-execution/t/steer") ?? "null"),
     ).toMatchObject({ mode: "steer", format: "regular", action: "steer" });

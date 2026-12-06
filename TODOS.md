@@ -34,18 +34,6 @@
 
 ## Settings commands
 
-### The model-rejected hold: `/effort` releases it and the recover button goes stale
-
-**What:** after Codex rejects the Telegram model, queued messages stay held until the model actually changes, and the notice's `Switch to <default>` button keeps working until then.
-
-**Why:** two paths break the hold today. `/effort` on a rejected model that `model/list` still lists commits the new effort with the same model (`effortCommand` in `src/core/harness-settings-command.ts`), which releases the hold, so the next queued message goes to the rejected model and fails again; this predates `/fast`. And `/fast` during the hold keeps the queue held but changes the desired-settings version, so the notice's button answers "Already resolved" (the `recover` handler in `src/core/harness-settings-cards.ts`) while the queue still waits; the owner has to type `/model`.
-
-**Context:** review notes of #31 (Codex adversarial and structured passes). `docs/cli.md` says a `/model` or `/effort` choice releases the hold; the fix should release it on `/effort` only when the model differs from the rejected one, and compare the button's version against the model alone. Start with a test that holds the queue through `modelNotFound`, then sends `/effort` and `/fast`.
-
-**Effort:** human S / CC S
-**Priority:** P2
-**Depends on:** None
-
 ### `/fast` edge cases
 
 **What:** four small `/fast` behaviors found in the review of #31.

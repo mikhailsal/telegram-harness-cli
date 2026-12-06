@@ -2,6 +2,13 @@
 
 Items moved here from [TODOS](../TODOS.md) once they shipped.
 
+## Effort and tier changes break recovery after a model rejection
+
+Queued messages wait while Telegram still selects the rejected model. The
+original recovery button also works after `/effort` or `/fast` changes.
+
+**Completed:** unreleased
+
 ## A store error before submit leaves the turn submitting
 
 Failures to write the adapter descriptor, execution record, or sent-settings

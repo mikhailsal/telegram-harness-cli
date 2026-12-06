@@ -230,6 +230,7 @@ export class QueueStore extends StoreBase {
     cursor: string,
     value: string,
     audit: string,
+    revisionCursor?: string,
   ): boolean {
     return this.atomic(() => {
       const inserted = this.db
@@ -237,6 +238,7 @@ export class QueueStore extends StoreBase {
         .run(`setting-applied/${String(updateId)}`, audit).changes;
       if (!inserted) return false;
       this.setCursor(cursor, value);
+      if (revisionCursor) this.setCursor(revisionCursor, String(updateId));
       return true;
     });
   }
