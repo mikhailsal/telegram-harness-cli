@@ -233,8 +233,9 @@ it.each(["adapter-descriptor", "turn-execution/", sentCursor])(
   "marks a turn uncertain and drains the queue after a write failure at %s",
   async (cursor) => {
     const { engine, store, submit, context, now } = setup();
-    context.persistAdapter = () =>
+    context.persistAdapter = () => {
       persistAdapter(context.adapter, context.config, store, "thread");
+    };
     const save = store.setCursor.bind(store);
     const write = vi
       .spyOn(store, "setCursor")
@@ -253,9 +254,8 @@ it.each(["adapter-descriptor", "turn-execution/", sentCursor])(
       now.setTime(now.getTime() + context.config.submit_ack_timeout * 1000);
       await engine.tick();
       expect(store.listTurns(["failed"])).toHaveLength(1);
-      expect(submit).toHaveBeenCalledExactlyOnceWith(
-        expect.objectContaining({ text: expect.stringContaining("second") }),
-      );
+      expect(submit).toHaveBeenCalledTimes(1);
+      expect(submit.mock.calls[0]?.[0].text).toContain("second");
     } finally {
       await engine.close();
       store.close();
