@@ -2,6 +2,14 @@
 
 Items moved here from [TODOS](../TODOS.md) once they shipped.
 
+## A store error before submit leaves the turn submitting
+
+Failures to write the adapter descriptor, execution record, or sent-settings
+cursor now move the Telegram turn to `uncertain` immediately. The normal
+delivery timeout then lets the next queued request run.
+
+**Completed:** unreleased
+
 ## Codex children inherit the bot token variable
 
 The bridge omits the configured `token.env` variable when starting the Codex
