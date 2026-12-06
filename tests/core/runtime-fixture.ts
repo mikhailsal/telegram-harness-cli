@@ -194,8 +194,8 @@ export async function waitFor(
   check: () => boolean,
   timeout = 5000,
 ): Promise<void> {
-  const end = Date.now() + timeout;
-  while (Date.now() < end) {
+  const end = performance.now() + timeout;
+  while (performance.now() < end) {
     if (check()) return;
     await new Promise((resolve) => setTimeout(resolve, 20));
   }
