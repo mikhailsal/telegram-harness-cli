@@ -87,7 +87,9 @@ async function daemon(
   const server = createServer();
   const seen: string[] = [];
   const drop =
-    mode === "wedged" ? wedge(server) : answer(server, mode, seen, onConnection);
+    mode === "wedged"
+      ? wedge(server)
+      : answer(server, mode, seen, onConnection);
   await new Promise<void>((resolve, reject) => {
     server.once("error", reject);
     server.listen(socket, resolve);
@@ -133,13 +135,17 @@ it.each([
   async (mode, status) => {
     const shutdown = Promise.withResolvers<"close frame" | "disconnect">();
     const fake = await daemon(mode, (client) => {
-      client.close = () => shutdown.resolve("close frame");
-      client.once("close", () => shutdown.resolve("disconnect"));
+      client.close = () => {
+        shutdown.resolve("close frame");
+      };
+      client.once("close", () => {
+        shutdown.resolve("disconnect");
+      });
     });
 
-    expect(await modelListCheck(config({ socket: fake.socket }), deps())).toMatch(
-      status,
-    );
+    expect(
+      await modelListCheck(config({ socket: fake.socket }), deps()),
+    ).toMatch(status);
     expect(await shutdown.promise).toBe("disconnect");
   },
 );
