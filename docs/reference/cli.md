@@ -19,6 +19,7 @@ environment fails with `core.environment`.
 | 2 | Usage or policy error |
 | 3 | Environment or tool error |
 | 4 | Internal error |
+| 128 + signal | Stopped: 130 by Ctrl-C (SIGINT), 129 by SIGHUP, 143 by SIGTERM; temporary snapshots are removed first ([decision 0004](../decisions/0004-candidate-snapshots.md#materialization)) |
 
 ## Setup and environment
 

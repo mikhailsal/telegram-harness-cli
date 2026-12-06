@@ -1,12 +1,16 @@
 import argparse
+import os
 import runpy
+import signal
 import sys
+import time
 
 import pytest
 
 from quality import __version__
 from quality.cli import explain_cmd
 from quality.cli.main import build_parser, command_table, main
+from quality.cli.stop import Terminated
 
 
 def test_version_is_printed(capsys: pytest.CaptureFixture[str]) -> None:
@@ -54,6 +58,32 @@ def test_interrupts_exit_with_130(
     monkeypatch.setattr(explain_cmd, "build_registry", lambda: fail_with(KeyboardInterrupt()))
     assert main(["explain", "--list"]) == 130
     assert capsys.readouterr().err == "interrupted\n"
+
+
+def test_stop_signals_exit_with_128_plus_the_signal(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    stopped = Terminated(signal.SIGTERM)
+    monkeypatch.setattr(explain_cmd, "build_registry", lambda: fail_with(stopped))
+    assert main(["explain", "--list"]) == 143
+    assert capsys.readouterr().err == "terminated by SIGTERM\n"
+
+
+def test_a_real_sigterm_during_a_command_exits_143(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # Value: protects=main installs the stop-signal handler around every command
+    # fails_when=main drops stop_signals_raise, so SIGTERM skips cleanup and exits by signal
+    # why_new=test_stop covers the context manager and the Terminated catch only separately
+    # seam=none; no_claim=other commands' cleanup (only explain --list runs here)
+    def stop_here() -> None:
+        assert signal.getsignal(signal.SIGTERM) not in (signal.SIG_DFL, signal.SIG_IGN)
+        os.kill(os.getpid(), signal.SIGTERM)
+        time.sleep(5)  # The handler raises before this ends.
+
+    monkeypatch.setattr(explain_cmd, "build_registry", stop_here)
+    assert main(["explain", "--list"]) == 143
+    assert capsys.readouterr().err == "terminated by SIGTERM\n"
 
 
 def test_parser_requires_a_command() -> None:

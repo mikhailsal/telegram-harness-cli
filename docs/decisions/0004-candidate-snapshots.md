@@ -38,6 +38,18 @@ markers such as `quality.toml`, `pyproject.toml`, `conftest.py`,
 `package.json`, `node_modules`, `pubspec.yaml`, or `composer.json`; one
 found there fails with `git.snapshot-not-isolated`.
 
+The snapshot lives only as long as the command and is removed on every exit
+path: success, failure, Ctrl-C, and SIGTERM or SIGHUP, which the command
+turns into an exception so that cleanup runs before it exits with 128 plus
+the signal number. A signal the caller ignores, such as SIGHUP under
+`nohup`, stays ignored. SIGKILL leaves no chance to clean up, so the owner
+holds an exclusive `flock` on `owner.lock` in the snapshot directory, which
+the kernel releases when the process ends. Each new snapshot first removes
+the user's `quality-snapshot-*` directories beside it whose lock is free,
+and those without a lock file, left by an older core, once they are a day
+old. On a filesystem that refuses `flock`, the snapshot runs without the
+lock file and falls under the same one-day rule.
+
 Paths with spaces, newlines, or non-UTF-8 bytes are handled as bytes from the
 `-z` output.
 

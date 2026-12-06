@@ -62,7 +62,11 @@ SNAPSHOT_NOT_ISOLATED = Rule(
         "Tools search parent directories for configuration and dependencies. A project "
         "marker above the snapshot directory could leak into the candidate's results."
     ),
-    remedy="Remove the reported file or point TMPDIR at a directory without project markers.",
+    remedy=(
+        "Remove the reported file if it is a stray, such as an empty .git directory. "
+        "Otherwise point TMPDIR at a new directory without project markers, and delete "
+        "that directory when you are done: tools leave lock and cache files in it."
+    ),
     kind=Kind.ENVIRONMENT,
 )
 GIT_VERSION = Rule(
