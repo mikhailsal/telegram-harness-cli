@@ -29,7 +29,7 @@ export async function askModelList(
     await listModels(transport, signal);
   } finally {
     signal.removeEventListener("abort", abort);
-    transport.close();
+    transport.terminate();
   }
 }
 

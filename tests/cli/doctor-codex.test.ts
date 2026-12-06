@@ -5,7 +5,7 @@ import { mkdtemp, open, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Duplex } from "node:stream";
-import { WebSocketServer } from "ws";
+import { WebSocketServer, type WebSocket } from "ws";
 import { afterEach, expect, it } from "vitest";
 import { SettingsUnsupportedError } from "../../src/adapters/contract.js";
 import type { CliDependencies } from "../../src/cli/context.js";
@@ -20,9 +20,15 @@ afterEach(async () => {
 
 // Answers initialize and then model/list as the mode says, or nothing at all
 // when silent. A silent daemon still answers the closing handshake.
-function answer(server: Server, mode: Mode, seen: string[]): () => void {
+function answer(
+  server: Server,
+  mode: Mode,
+  seen: string[],
+  onConnection?: (client: WebSocket) => void,
+): () => void {
   const ws = new WebSocketServer({ server });
   ws.on("connection", (client) => {
+    onConnection?.(client);
     client.on("message", (data) => {
       const request = JSON.parse(Buffer.from(data as Buffer).toString()) as {
         id?: string;
@@ -69,7 +75,10 @@ function wedge(server: Server): () => void {
 }
 
 // A Codex daemon stand-in on a Unix socket.
-async function daemon(mode: Mode): Promise<{ socket: string; seen: string[] }> {
+async function daemon(
+  mode: Mode,
+  onConnection?: (client: WebSocket) => void,
+): Promise<{ socket: string; seen: string[] }> {
   const directory = await mkdtemp(join(tmpdir(), "thc-doctor-"));
   // A Unix socket path is limited to 108 bytes and the gate's temporary
   // folder is longer, so the socket is bound through a descriptor's short path.
@@ -77,7 +86,8 @@ async function daemon(mode: Mode): Promise<{ socket: string; seen: string[] }> {
   const socket = `/proc/self/fd/${String(handle.fd)}/control.sock`;
   const server = createServer();
   const seen: string[] = [];
-  const drop = mode === "wedged" ? wedge(server) : answer(server, mode, seen);
+  const drop =
+    mode === "wedged" ? wedge(server) : answer(server, mode, seen, onConnection);
   await new Promise<void>((resolve, reject) => {
     server.once("error", reject);
     server.listen(socket, resolve);
@@ -113,6 +123,26 @@ it("asks the daemon for model/list after the handshake and closes", async () => 
     "supported",
   );
 });
+
+// Value: protects=doctor releases its socket after a successful model check; fails_when=doctor sends a close frame the daemon leaves unanswered; why_new=the existing wedged peer never answers model/list; seam=none; no_claim=a real Codex process
+it.each([
+  ["answer", /^supported$/],
+  ["unsupported", /^unsupported:/],
+] as const)(
+  "drops the socket after model/list when the daemon ignores close frames (%s)",
+  async (mode, status) => {
+    const shutdown = Promise.withResolvers<"close frame" | "disconnect">();
+    const fake = await daemon(mode, (client) => {
+      client.close = () => shutdown.resolve("close frame");
+      client.once("close", () => shutdown.resolve("disconnect"));
+    });
+
+    expect(await modelListCheck(config({ socket: fake.socket }), deps())).toMatch(
+      status,
+    );
+    expect(await shutdown.promise).toBe("disconnect");
+  },
+);
 
 it("tells an old Codex without model/list from a missing daemon", async () => {
   const fake = await daemon("unsupported");
