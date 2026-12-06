@@ -3,9 +3,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
 import { openStore } from "../../src/store/index.js";
+import { persistAdapter } from "../../src/core/adapter.js";
 import { parseConfig } from "../../src/core/config.js";
 import { Delivery } from "../../src/core/delivery.js";
 import { TurnEngine } from "../../src/core/engine.js";
+import { sentCursor } from "../../src/core/harness-settings-notice.js";
 import type { RuntimeContext } from "../../src/core/context.js";
 import type { ChannelEvent } from "../../src/channels/index.js";
 
@@ -227,6 +229,39 @@ it("never blindly resubmits an uncertain operation after recovery", async () => 
     store.close();
   }
 });
+it.each(["adapter-descriptor", "turn-execution/", sentCursor])(
+  "marks a turn uncertain and drains the queue after a write failure at %s",
+  async (cursor) => {
+    const { engine, store, submit, context, now } = setup();
+    context.persistAdapter = () =>
+      persistAdapter(context.adapter, context.config, store, "thread");
+    const save = store.setCursor.bind(store);
+    const write = vi
+      .spyOn(store, "setCursor")
+      .mockImplementation((key, value) => {
+        if (key.startsWith(cursor)) throw new Error("save failed");
+        save(key, value);
+      });
+    try {
+      await engine.accept([message(1, "first"), message(2, "second")], 3);
+      expect(store.listTurns(["uncertain"])).toHaveLength(1);
+      expect(store.listTurns(["submitting"])).toHaveLength(0);
+      expect(store.listTurns(["queued"])).toHaveLength(1);
+      expect(submit).not.toHaveBeenCalled();
+
+      write.mockRestore();
+      now.setTime(now.getTime() + context.config.submit_ack_timeout * 1000);
+      await engine.tick();
+      expect(store.listTurns(["failed"])).toHaveLength(1);
+      expect(submit).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ text: expect.stringContaining("second") }),
+      );
+    } finally {
+      await engine.close();
+      store.close();
+    }
+  },
+);
 it("records updates during disconnection and dispatches only after readiness", async () => {
   const { engine, store, submit, context } = setup();
   try {

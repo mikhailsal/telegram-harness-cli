@@ -10,6 +10,12 @@ All notable changes to `thc` are listed here. Versions follow
 - Use `/usage` in Telegram to see subscription quotas and when they reset
   for Codex app-server and Antigravity CLI.
 
+### Fixed
+
+- If the bridge cannot save the adapter details, execution record, or
+  settings before sending a request to the agent, it can now time out the
+  request and resume the queue without a reconnect or restart.
+
 ### Security
 
 - Keep the Telegram bot token configured through `token.env` out of new

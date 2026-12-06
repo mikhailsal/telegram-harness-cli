@@ -65,18 +65,6 @@
 
 ## Engine
 
-### A store error before submit leaves the turn submitting
-
-**What:** a failure to write the adapter descriptor, the execution record or the sent-settings cursor turns the Telegram turn uncertain at once, like a failed submit.
-
-**Why:** `submitTurn` in `src/core/engine-submit.ts` calls `ctx.persistAdapter()`, `recordExecution` with the sent-settings cursor and the first `statuses.refresh()` after moving the turn to `submitting` but before the `try` around `adapter.submit`. A store error there leaves the turn `submitting`, and the queue waits until the next reconnect or restart turns it uncertain.
-
-**Context:** review note of #31 (Codex structured pass). The writes moved before the first status frame so the status can name the settings sent. Move these calls inside the `try`, keeping their order before `adapter.submit`, and add tests with a store that throws on the `adapter-descriptor` cursor and on the sent-settings cursor. `persistAdapter` was found by the Codex review of #32.
-
-**Effort:** human S / CC S
-**Priority:** P2
-**Depends on:** None
-
 ### Only the last of several final answers reaches Telegram
 
 **What:** a turn whose Codex run sends two final answers delivers both, not only the second.
