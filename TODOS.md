@@ -51,20 +51,6 @@
 **Priority:** P3
 **Depends on:** None
 
-## Doctor
-
-### `thc doctor` can wait 30 s for a daemon that stops answering
-
-**What:** the `model/list` check closes its socket at once when it ends.
-
-**Why:** `src/cli/doctor-codex.ts` removes the abort listener in `finally` and then calls the graceful `transport.close()`. A daemon that answers `model/list` and then ignores the close frame keeps `thc doctor` alive up to 30 s more, past its 5 s budget.
-
-**Context:** review note of #31 (Codex structured and adversarial passes). Call `transport.terminate()` in the `finally`; the hung-daemon test in `tests/cli/doctor-codex.test.ts` can cover the answered-then-silent case.
-
-**Effort:** human S / CC S
-**Priority:** P3
-**Depends on:** None
-
 ## Completed
 
 Shipped items are in [Completed TODOs](docs/todos-completed.md).

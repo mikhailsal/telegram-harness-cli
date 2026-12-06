@@ -2,6 +2,14 @@
 
 Items moved here from [TODOS](../TODOS.md) once they shipped.
 
+## `thc doctor` can wait 30 s for a daemon that stops answering
+
+Doctor drops its diagnostic connection after `model/list` finishes. A daemon
+that answers the request and then ignores WebSocket close frames can no longer
+keep the command running for another 30 seconds.
+
+**Completed:** unreleased
+
 ## Runtime test waits end early when the system clock steps
 
 The shared runtime `waitFor` measures its timeout with `performance.now()`.

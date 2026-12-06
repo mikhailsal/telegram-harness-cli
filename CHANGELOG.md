@@ -12,6 +12,8 @@ All notable changes to `thc` are listed here. Versions follow
 
 ### Fixed
 
+- `thc doctor` closes its Codex connection immediately after checking model
+  support, even if the daemon stops responding after it returns the model list.
 - If the bridge cannot save the adapter details, execution record, or
   settings before sending a request to the agent, it can now time out the
   request and resume the queue without a reconnect or restart.
