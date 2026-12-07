@@ -89,7 +89,7 @@ it.each([
   [
     "exits during startup",
     `#!/usr/bin/env node\nprocess.stderr.write(${JSON.stringify(privateStderr)}, () => process.exit(17));\n`,
-    { exitCode: 17, stderrBytes: Buffer.byteLength(privateStderr) },
+    { exitCode: 17 },
   ],
   [
     "cannot be spawned",
@@ -104,7 +104,11 @@ it.each([
     expect(failure).toMatchObject({
       outcome: "failed",
       errorCode: "processFailed",
-      diagnostics: { stage: "initialize", ...cause },
+      diagnostics: {
+        stage: "initialize",
+        stderrBytes: expect.any(Number),
+        ...cause,
+      },
     });
     expect(JSON.stringify(failure)).not.toContain(privateStderr);
     expect(onHandoff).not.toHaveBeenCalled();

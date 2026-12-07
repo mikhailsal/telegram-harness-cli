@@ -247,7 +247,17 @@ export class ClaudeCodeAdapter implements HarnessAdapter {
       ...result.diagnostics,
     };
     const cleanup = await this.retire(worker).catch(claudeWorkerFailure);
-    if (turn) this.finish(turn, { ...(cleanup ?? result), diagnostics });
+    if (turn)
+      this.finish(turn, {
+        ...(cleanup ?? result),
+        diagnostics: cleanup
+          ? {
+              ...diagnostics,
+              stage: "cleanup",
+              precedingStage: diagnostics.stage,
+            }
+          : diagnostics,
+      });
   }
 
   private finish(turn: Turn, result: ClaudeResult): void {

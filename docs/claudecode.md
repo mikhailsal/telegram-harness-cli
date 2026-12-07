@@ -113,7 +113,8 @@ can retire a stopped worker's process group.
 For a failed turn, look for `claudecode.turn-failed` in `thc tail --lines 200`.
 Use its `turn` ID to find the corresponding `turn.execution` entry. The
 failure `stage` shows where the turn stopped, such as worker initialization,
-SDK stream, or result processing. Available details include the deadline,
-process exit code or signal, and the SDK result code or HTTP status. The log
-counts bytes written to worker stderr and excludes the stderr text, prompts,
-and credentials from the failure entry.
+SDK stream, or result processing. A follow-on cleanup failure also records the
+preceding stage. Available details include the deadline, process exit code or
+signal, and SDK result code or HTTP status. The log counts bytes observed on
+worker stderr and excludes the stderr text, prompts, and credentials from the
+failure entry.

@@ -33,8 +33,11 @@ export class ClaudeProcessCleanupError extends Error {
 }
 
 export class ClaudeTimeoutError extends Error {
-  constructor(readonly timeoutMs: number) {
+  readonly timeoutMs: number;
+
+  constructor(timeoutMs: number) {
     super("Claude Code did not respond in time");
+    this.timeoutMs = timeoutMs;
   }
 }
 

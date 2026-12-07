@@ -150,6 +150,24 @@ it("requires a session ID for the first persistence and keeps the saved ID on la
   }
 });
 
+it("preserves the system error from a failed Claude version probe", async () => {
+  const adapter = await claudeCodeHarness.open(context);
+  try {
+    const observed = adapter.observe()[Symbol.asyncIterator]();
+    await adapter.submit({ correlationId: "missing-cli", text: "fixture" });
+    expect(await observed.next()).toMatchObject({
+      value: {
+        kind: "turn-completed",
+        outcome: "failed",
+        errorCode: "processFailed",
+        diagnostics: { stage: "launch", errno: "ENOENT" },
+      },
+    });
+  } finally {
+    await adapter.close();
+  }
+});
+
 it("recommends signing in without treating turn failures as service or session loss", async () => {
   const { config } = context;
   const failure = new Error("Claude Code could not complete the turn");

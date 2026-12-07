@@ -74,6 +74,7 @@ export interface AsyncQuestion {
 
 export interface AdapterFailureDiagnostics {
   stage: "launch" | "initialize" | "handoff" | "stream" | "result" | "cleanup";
+  precedingStage?: AdapterFailureDiagnostics["stage"];
   timeoutMs?: number;
   errno?: string;
   stream?: "eof" | "error";

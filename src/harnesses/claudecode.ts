@@ -91,22 +91,27 @@ type ProbeCommand = (
   options: { cwd: string; env: NodeJS.ProcessEnv; timeout: number },
 ) => Promise<{ stdout: string; stderr: string }>;
 
-export async function claudeCodeVersion(
+async function probeClaudeCodeVersion(
   config: Config,
   cwd: string,
   env: NodeJS.ProcessEnv,
   exec: ProbeCommand = promisify(execFile),
 ): Promise<string | undefined> {
-  try {
-    const { stdout } = await exec(claudeExecutable(config), ["--version"], {
-      cwd,
-      env: claudeEnvironment(config, env),
-      timeout: 5000,
-    });
-    return /^\s*(\d+\.\d+\.\d+(?:[-+][^\s]+)?)(?=\s|$)/u.exec(stdout)?.[1];
-  } catch {
-    return undefined;
-  }
+  const { stdout } = await exec(claudeExecutable(config), ["--version"], {
+    cwd,
+    env: claudeEnvironment(config, env),
+    timeout: 5000,
+  });
+  return /^\s*(\d+\.\d+\.\d+(?:[-+][^\s]+)?)(?=\s|$)/u.exec(stdout)?.[1];
+}
+
+export function claudeCodeVersion(
+  config: Config,
+  cwd: string,
+  env: NodeJS.ProcessEnv,
+  exec?: ProbeCommand,
+): Promise<string | undefined> {
+  return probeClaudeCodeVersion(config, cwd, env, exec).catch(() => undefined);
 }
 
 export function supportsClaudeCode(version: string): boolean {
@@ -201,7 +206,7 @@ function recordProcess(store: Store, owner: ClaudeOwner): void {
 async function checkLaunch(context: HarnessContext): Promise<void> {
   const { config, directory, store } = context;
   await assertClaudeProcessExited(store);
-  const version = await claudeCodeVersion(config, directory, process.env);
+  const version = await probeClaudeCodeVersion(config, directory, process.env);
   if (!version) throw new Error("Claude Code version probe failed");
   if (!supportsClaudeCode(version))
     throw new ClaudeVersionMismatchError(
