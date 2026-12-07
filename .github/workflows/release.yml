@@ -1,6 +1,8 @@
 name: release-record
 
 on:
+  pull_request:
+  merge_group:
   push:
     tags:
       - "v*"
@@ -9,7 +11,40 @@ permissions:
   contents: read
 
 jobs:
+  preview-portable-runtime:
+    if: github.event_name != 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Check out the merge candidate
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the pinned release runtime
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - name: Build a production archive before tagging
+        run: |
+          node --input-type=module - "${RUNNER_TEMP}/thc-preview" <<'NODE'
+          import { createDistribution } from "./scripts/release-bundle.ts";
+          import {
+            releaseToolchain,
+            requireReleaseToolchain,
+            toolchain,
+          } from "./scripts/release-toolchain.ts";
+
+          requireReleaseToolchain(toolchain(), releaseToolchain());
+          await createDistribution(process.argv[2]);
+          NODE
+      - name: Verify the preview runtime offline
+        uses: ./.github/actions/verify-release-runtime
+        with:
+          archive-directory: ${{ runner.temp }}/thc-preview
+
   verify-record:
+    if: github.event_name == 'push'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -55,33 +90,6 @@ jobs:
           name: release-assets-${{ github.ref_name }}
           path: release-assets
       - name: Verify the archived SDK and external executable selection offline
-        working-directory: release-assets
-        run: |
-          sha256sum --check telegram-harness-cli.tar.gz.sha256
-          tar -xzf telegram-harness-cli.tar.gz
-          cd package
-          timeout 15s node --input-type=module <<'NODE'
-          import assert from "node:assert/strict";
-          import { getSessionInfo, query } from "@anthropic-ai/claude-agent-sdk";
-
-          assert.equal(typeof getSessionInfo, "function");
-          const executable = "/bin/true";
-          let selected = false;
-          try {
-            const session = query({
-              prompt: "Check the archive",
-              options: {
-                pathToClaudeCodeExecutable: executable,
-                spawnClaudeCodeProcess: ({ command }) => {
-                  assert.equal(command, executable);
-                  selected = true;
-                  throw new Error("The smoke check stops before spawning Claude Code");
-                },
-              },
-            });
-            await session.initializationResult();
-          } catch (error) {
-            if (!selected) throw error;
-          }
-          assert.ok(selected, "the SDK must select the supplied executable");
-          NODE
+        uses: ./.github/actions/verify-release-runtime
+        with:
+          archive-directory: release-assets

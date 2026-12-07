@@ -102,6 +102,8 @@ export interface AdapterEvent {
     | "modelNotFound"
     | "authenticationRequired"
     | "sessionNotFound"
+    | "versionMismatch"
+    | "processCleanupFailed"
     | "invalidResult"
     | "processFailed"
     | "other";

@@ -16,8 +16,8 @@ claude auth status
 The THC release includes Agent SDK 0.3.337 and uses your installed Claude
 Code executable. A local Claude plan sign-in or an existing Claude Code
 provider configuration can supply authentication.
-For a systemd user service, make its credentials and Claude configuration
-available in that user's service environment. Sign-in stays with Claude Code.
+For a systemd user service, provide any required provider environment
+variables in that user's service environment. Sign-in stays with Claude Code.
 
 ## First install
 
@@ -57,6 +57,11 @@ To upgrade an older installation, run the Claude-capable installer with
 The executable defaults to `claude`. To select a compatible executable by
 absolute path, stop the bridge, edit `claudecode.executable` in
 `.thc/config.json`, and run `thc doctor` followed by `thc start`.
+THC disables Claude Code background updates in its own subprocesses.
+Point the bridge at a dedicated, pinned executable if you update the
+interactive CLI separately. For a shared native installation,
+[disable background updates](https://code.claude.com/docs/en/setup#disable-auto-updates)
+for that installation too.
 Switching away from Claude Code clears the executable override for
 compatibility with older THC releases. Reapply it when switching back.
 
@@ -70,9 +75,11 @@ compatibility with older THC releases. Reapply it when switching back.
 
 Restricted modes use Claude Code's file-tool restrictions and exclude shell
 and MCP tools from the conversation. Claude Code applies its managed settings.
-The CLI still writes its own session data and uses the configured provider
-connection. See [Claude Code permissions](https://code.claude.com/docs/en/permissions)
-for the tool and settings model.
+Restricted workers skip Claude Code user, project, and local settings. Use
+stored Claude credentials or supply the provider configuration through the
+bridge environment when using a restricted mode.
+See [Claude Code permissions](https://code.claude.com/docs/en/permissions)
+and the [SDK settings sources](https://code.claude.com/docs/en/agent-sdk/typescript#settingsource).
 
 ## Daily use and recovery
 
@@ -92,7 +99,11 @@ explicit compaction, generic tool approvals, and the Telegram model, effort,
 fast, and quota controls are unavailable for Claude Code.
 
 Use `thc doctor --json` to check the executable, compatible version, SDK
-availability, and login status. The output also reports the configured
-permission mode. If Telegram reports an authentication failure, sign in as
-the bridge user and send a new message. Use `thc tail --lines 50` to inspect
-bridge errors.
+availability, and CLI login status. `claudeLoginScope: "cli"` means the login
+check uses the standalone CLI settings. A restricted worker can still fail
+if its provider configuration exists only in settings it skips. If Telegram
+reports a version mismatch, select the compatible executable reported by
+`thc doctor` and retry with a new message. For an authentication failure,
+check the bridge user's login or provider environment. Use
+`thc tail --lines 50` to inspect bridge errors, including reports that the
+bridge could not confirm the previous worker's exit.

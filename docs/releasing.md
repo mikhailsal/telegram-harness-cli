@@ -75,6 +75,10 @@ release brings new commands or only fixes.
    squash. From
    this merge until the tag is pushed, only fixes for this release merge, so
    the tag holds exactly what `## [X.Y.Z]` lists.
+   The [release workflow](../.github/workflows/release.yml) also builds a
+   production archive for pull requests and merge-queue candidates on Linux
+   x64. It checks the unpacked CLI and the Claude Agent SDK's external
+   executable selection before a release tag exists.
 2. **Live acceptance** on the merged commit of `main`: a clean
    `npm run test:live` on Linux x64 with the Node version in `.nvmrc` and its
    bundled npm. It needs a logged-in `codex`, a running Codex daemon and `tmux`,

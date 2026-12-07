@@ -38,6 +38,7 @@ export async function diagnoseClaudeCode(
     claudeLogin: supported
       ? await claudeCodeLogin(config, directory, deps.env, deps.exec)
       : "unavailable",
+    claudeLoginScope: "cli" as const,
     claudeSandbox: config.sandbox,
   };
 }
@@ -65,7 +66,7 @@ export async function verifyClaudeCode(
   if (checks.claudeLogin !== "ok")
     throw new CliError(
       "E_DEPENDENCY",
-      `Claude Code authentication check: ${checks.claudeLogin}`,
+      `Claude Code CLI authentication check: ${checks.claudeLogin}`,
       `As the bridge user, run ${claudeAuthCommand(config, "login")}, then ${claudeAuthCommand(config, "status")}`,
       4,
     );

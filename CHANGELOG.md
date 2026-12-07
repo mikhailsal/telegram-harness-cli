@@ -15,6 +15,11 @@ All notable changes to `thc` are listed here. Versions follow
 
 ### Fixed
 
+- Claude Code can recover when its worker exits while verified tool processes
+  are still running. Telegram reports an unsupported Claude Code version
+  when a worker cannot start.
+- Setup waits for the first successful answer to finish delivering before it
+  reports the bridge as ready.
 - `thc doctor` closes its Codex connection immediately after checking model
   support, even if the daemon stops responding after it returns the model list.
 - If the bridge cannot save the adapter details, execution record, or
@@ -25,6 +30,8 @@ All notable changes to `thc` are listed here. Versions follow
 
 ### Security
 
+- Protect the configured Telegram bot token file from local attachments,
+  including queued deliveries and credential rotation.
 - Keep the Telegram bot token configured through `token.env` out of new
   Codex and tmux processes and Codex diagnostic commands. Existing processes
   keep their original environment until they exit.

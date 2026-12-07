@@ -116,7 +116,7 @@ function verifyArchive(archive: string): void {
   if (entries.some((name) => !name.startsWith("package/")))
     throw new Error("Release archive has an invalid package root");
 }
-/** Build an install-ready portable archive after the accepted tag is verified. */
+/** Build an install-ready archive for a merge candidate or an accepted tag. */
 export async function createDistribution(
   outputDirectory: string,
   operations: DistributionOperations = {

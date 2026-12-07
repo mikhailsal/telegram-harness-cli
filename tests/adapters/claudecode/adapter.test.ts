@@ -124,6 +124,7 @@ function completed(event: AdapterEvent) {
 it("waits for the owned tool process to stop before releasing the worker", async () => {
   const ctx = await setup("danger-full-access");
   const { toolPid } = completed(await turn(ctx.adapter, "tool-process"));
+  expect(ctx.store.getCursor("claudecode-process")).toContain('"marker":');
   if (!toolPid)
     throw new Error("The Claude fixture did not launch a tool process");
   expect(await processState(toolPid)).toBeDefined();
@@ -323,7 +324,7 @@ it("refuses prompt handoff when the worker reports an unsupported version", asyn
   const ctx = await setup();
   expect(await turn(ctx.adapter, "first prompt")).toMatchObject({
     outcome: "failed",
-    errorCode: "processFailed",
+    errorCode: "versionMismatch",
   });
   expect(ctx.store.getCursor("claudecode-started")).toBeUndefined();
   await expect(assertClaudeProcessExited(ctx.store)).resolves.toBeUndefined();

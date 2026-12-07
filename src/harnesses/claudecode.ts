@@ -6,6 +6,8 @@ import { z } from "zod";
 import {
   claudeGroupExited,
   ClaudeCodeAdapter,
+  ClaudeProcessCleanupError,
+  ClaudeVersionMismatchError,
   loadClaudeSdk,
   stopClaudeGroup,
   type ClaudeOwner,
@@ -37,6 +39,7 @@ const sdkOwnerSchema = z.strictObject({
   pid: z.number().int().positive(),
   start: z.string().min(1).nullable(),
   boot: z.uuid(),
+  marker: z.uuid().optional(),
 });
 
 export function claudeEnvironment(
@@ -48,6 +51,7 @@ export function claudeEnvironment(
   delete child.CLAUDECODE;
   delete child.CLAUDE_CODE_RESUME_INTERRUPTED_TURN;
   delete child.CLAUDE_CODE_RESUME_REASON;
+  child.DISABLE_AUTOUPDATER = "1";
   return child;
 }
 
@@ -166,16 +170,19 @@ function savedClaudeOwner(store: Store) {
 
 function confirmExit(pid: number, exited: boolean): void {
   if (exited) return;
-  throw new Error(
-    `A previous Claude Code process (PID ${String(pid)}) is still running. Stop it and run thc doctor`,
-  );
+  throw new ClaudeProcessCleanupError(pid);
 }
 
 export async function assertClaudeProcessExited(store: Store): Promise<void> {
   const owner = savedClaudeOwner(store);
   if (!owner) return;
-  if (owner.group) confirmExit(owner.pid, await claudeGroupExited(owner));
-  else confirmExit(owner.pid, !(await processIsAlive(owner)));
+  const exited = owner.group
+    ? claudeGroupExited(owner)
+    : processIsAlive(owner).then((alive) => !alive);
+  const confirmed = await exited.catch((error: unknown) => {
+    throw new ClaudeProcessCleanupError(owner.pid, { cause: error });
+  });
+  confirmExit(owner.pid, confirmed);
 }
 
 async function recoverClaudeOwner(store: Store): Promise<void> {
@@ -192,8 +199,9 @@ async function checkLaunch(context: HarnessContext): Promise<void> {
   const { config, directory, store } = context;
   await assertClaudeProcessExited(store);
   const version = await claudeCodeVersion(config, directory, process.env);
-  if (version !== supportedClaudeCodeVersion)
-    throw new Error(
+  if (!version) throw new Error("Claude Code version probe failed");
+  if (!supportsClaudeCode(version))
+    throw new ClaudeVersionMismatchError(
       `Claude Code ${supportedClaudeCodeVersion} is required. Run thc doctor`,
     );
 }

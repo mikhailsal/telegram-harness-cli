@@ -88,7 +88,7 @@ it("rejects a first turn when Claude is incompatible before launching a worker",
         correlationId: "first-turn",
         turnId,
         outcome: "failed",
-        errorCode: "processFailed",
+        errorCode: "versionMismatch",
       },
     });
     await expect(
@@ -101,13 +101,33 @@ it("rejects a first turn when Claude is incompatible before launching a worker",
 });
 
 it("refuses to open a replacement while the saved legacy owner is alive", async () => {
+  const adapter = await claudeCodeHarness.open(context);
   const owner = await processIdentity(process.pid);
   if (!owner) throw new Error("Missing fixture process identity");
   context.store.setCursor("claudecode-process", JSON.stringify(owner));
 
-  await expect(claudeCodeHarness.open(context)).rejects.toThrow(
-    /A previous Claude Code process .* is still running/u,
-  );
+  try {
+    await expect(claudeCodeHarness.open(context)).rejects.toThrow(
+      /A previous Claude Code process .* is still running/u,
+    );
+    const observed = adapter.observe()[Symbol.asyncIterator]();
+    const { turnId } = await adapter.submit({
+      correlationId: "previous-worker",
+      text: "Wait for the previous worker",
+    });
+    expect(await observed.next()).toMatchObject({
+      done: false,
+      value: {
+        kind: "turn-completed",
+        correlationId: "previous-worker",
+        turnId,
+        outcome: "failed",
+        errorCode: "processCleanupFailed",
+      },
+    });
+  } finally {
+    await adapter.close();
+  }
 });
 
 it("requires a session ID for the first persistence and keeps the saved ID on later updates", async () => {

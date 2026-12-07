@@ -3,14 +3,30 @@ import { readdir, readFile } from "node:fs/promises";
 import { setTimeout as delay } from "node:timers/promises";
 
 const shutdownTimeoutMs = 1_000;
+export const claudeWorkerMarker = "THC_CLAUDE_WORKER_ID";
+
 export interface ClaudeOwner {
   pid: number;
   start: string | null;
   boot: string;
+  marker?: string | undefined;
 }
 interface ProcessIdentity {
   pid: number;
   start: string;
+}
+type ClaudeGroup =
+  | { state: "gone" | "unknown" }
+  | { state: "owned"; members: ProcessIdentity[] };
+
+export class ClaudeProcessCleanupError extends Error {
+  constructor(pid: number, options?: ErrorOptions) {
+    super(
+      `A previous Claude Code process (PID ${String(pid)}) is still running or its exit could not be verified. Stop it and run thc doctor`,
+      options,
+    );
+    this.name = "ClaudeProcessCleanupError";
+  }
 }
 
 let bootId: string | undefined;
@@ -31,12 +47,29 @@ export function within<T>(work: Promise<T>, ms: number): Promise<T> {
   });
 }
 
+function errorCode(error: unknown): unknown {
+  if (error instanceof Error && "code" in error) return error.code;
+}
+
 function missing(error: unknown): boolean {
-  return (
-    error instanceof Error &&
-    "code" in error &&
-    (error.code === "ENOENT" || error.code === "ESRCH")
-  );
+  const code = errorCode(error);
+  return code === "ENOENT" || code === "ESRCH";
+}
+
+function denied(error: unknown): boolean {
+  const code = errorCode(error);
+  return code === "EACCES" || code === "EPERM";
+}
+
+function processAccess(pid: number): "allowed" | "denied" | "gone" {
+  try {
+    process.kill(pid, 0);
+    return "allowed";
+  } catch (error) {
+    if (denied(error)) return "denied";
+    if (missing(error)) return "gone";
+    throw error;
+  }
 }
 
 function parseProcessStat(line: string) {
@@ -59,45 +92,109 @@ async function processStat(pid: number) {
   }
 }
 
+type ProcessStat = ReturnType<typeof parseProcessStat>;
+
+async function scannedStat(pid: number): Promise<ProcessStat | undefined> {
+  try {
+    return await processStat(pid);
+  } catch (error) {
+    // A restricted procfs can list unrelated processes whose stat is unreadable.
+    if (!denied(error) || processAccess(pid) === "allowed") throw error;
+  }
+}
+
+function liveInGroup(
+  stat: ProcessStat | undefined,
+  pid: number,
+): stat is ProcessStat {
+  return (
+    stat?.group === pid &&
+    stat.session === pid &&
+    stat.state !== "Z" &&
+    stat.state !== "X"
+  );
+}
+
 async function liveGroupMembers(pid: number): Promise<ProcessIdentity[]> {
   const members: ProcessIdentity[] = [];
   for (const entry of await readdir("/proc")) {
     if (!/^\d+$/u.test(entry)) continue;
     const member = Number(entry);
-    const stat = await processStat(member);
-    if (
-      stat?.group === pid &&
-      stat.session === pid &&
-      stat.state !== "Z" &&
-      stat.state !== "X"
-    )
+    const stat = await scannedStat(member);
+    if (liveInGroup(stat, pid))
       members.push({ pid: member, start: stat.start });
   }
   return members;
 }
 
-async function remainingGroupState(
-  pid: number,
-  owned = false,
-): Promise<"gone" | "owned" | "unknown"> {
-  if (!(await liveGroupMembers(pid)).length) return "gone";
-  return owned ? "owned" : "unknown";
+async function stillInGroup(
+  group: number,
+  member: ProcessIdentity,
+): Promise<boolean> {
+  const stat = await scannedStat(member.pid);
+  return liveInGroup(stat, group) && stat.start === member.start;
 }
 
-async function groupState(
+async function hasMarker(pid: number, marker: string): Promise<boolean> {
+  try {
+    const environment = await readFile(`/proc/${String(pid)}/environ`, "utf8");
+    return environment.split("\0").includes(`${claudeWorkerMarker}=${marker}`);
+  } catch (error) {
+    if (missing(error) || denied(error)) return false;
+    throw error;
+  }
+}
+
+function identifiesLeader(
   owner: ClaudeOwner,
-): Promise<"gone" | "owned" | "unknown"> {
-  if (owner.boot !== currentBoot()) return "gone";
-  if (owner.start === null) return remainingGroupState(owner.pid);
-  const stat = await processStat(owner.pid);
-  if (stat && stat.start !== owner.start) return "gone";
-  const owned = stat?.group === owner.pid && stat.session === owner.pid;
-  if (owned && stat.state !== "Z" && stat.state !== "X") return "owned";
-  return remainingGroupState(owner.pid, owned);
+  stat: ProcessStat | undefined,
+): boolean {
+  return (
+    stat?.group === owner.pid &&
+    stat.session === owner.pid &&
+    stat.start === owner.start
+  );
+}
+
+async function verifiedMembers(
+  owner: ClaudeOwner,
+  leader: ProcessStat | undefined,
+  members: ProcessIdentity[],
+): Promise<ProcessIdentity[]> {
+  if (owner.start === null) return [];
+  // Bind the members scan to the same leader before and after enumeration.
+  if (identifiesLeader(owner, leader)) {
+    const currentLeader = await processStat(owner.pid);
+    if (identifiesLeader(owner, currentLeader)) return members;
+  }
+  if (!owner.marker) return [];
+  const verified: ProcessIdentity[] = [];
+  for (const member of members) {
+    const matches = await hasMarker(member.pid, owner.marker);
+    if (matches && (await stillInGroup(owner.pid, member)))
+      verified.push(member);
+  }
+  return verified;
+}
+
+async function groupState(owner: ClaudeOwner): Promise<ClaudeGroup> {
+  if (owner.boot !== currentBoot()) return { state: "gone" };
+  const leader = await processStat(owner.pid);
+  if (owner.start !== null && leader && leader.start !== owner.start)
+    return { state: "gone" };
+  const members = await liveGroupMembers(owner.pid);
+  if (!members.length)
+    return {
+      state: processAccess(-owner.pid) === "denied" ? "unknown" : "gone",
+    };
+  const verified = await verifiedMembers(owner, leader, members);
+  return verified.length
+    ? { state: "owned", members: verified }
+    : { state: "unknown" };
 }
 
 export async function claudeGroupExited(owner: ClaudeOwner): Promise<boolean> {
-  return (await groupState(owner)) === "gone";
+  return (await groupState(owner)).state === "gone";
 }
 
 async function signalGroup(
@@ -105,13 +202,14 @@ async function signalGroup(
   members: ProcessIdentity[],
   signal: NodeJS.Signals,
 ): Promise<void> {
-  const current = await liveGroupMembers(owner.pid);
-  const known = new Map(members.map(({ pid, start }) => [pid, start]));
-  if (!current.some(({ pid, start }) => known.get(pid) === start)) return;
-  try {
-    process.kill(-owner.pid, signal);
-  } catch (error) {
-    if (!missing(error)) throw error;
+  for (const member of members) {
+    if (!(await stillInGroup(owner.pid, member))) continue;
+    try {
+      process.kill(-owner.pid, signal);
+    } catch (error) {
+      if (!missing(error)) throw error;
+    }
+    return;
   }
 }
 
@@ -125,25 +223,33 @@ async function waitForGroup(owner: ClaudeOwner): Promise<boolean> {
 }
 
 export async function stopClaudeGroup(owner: ClaudeOwner): Promise<void> {
-  const state = await groupState(owner);
-  if (state === "gone") return;
-  const members = state === "owned" ? await liveGroupMembers(owner.pid) : [];
-  if ((await groupState(owner)) === "owned")
-    await signalGroup(owner, members, "SIGTERM");
-  if (await waitForGroup(owner)) return;
-  await signalGroup(owner, members, "SIGKILL");
-  if (!(await waitForGroup(owner)))
-    throw new Error(
-      `Cannot confirm exit of Claude Code process group ${String(owner.pid)}`,
-    );
+  try {
+    const group = await groupState(owner);
+    if (group.state === "gone") return;
+    if (group.state === "owned")
+      await signalGroup(owner, group.members, "SIGTERM");
+    if (await waitForGroup(owner)) return;
+    if (group.state === "owned")
+      await signalGroup(owner, group.members, "SIGKILL");
+    if (await waitForGroup(owner)) return;
+  } catch (cause) {
+    throw new ClaudeProcessCleanupError(owner.pid, { cause });
+  }
+  throw new ClaudeProcessCleanupError(owner.pid);
 }
 
 export function recordChild(
   pid: number,
   boot: string,
   record: (owner: ClaudeOwner) => void,
+  marker?: string,
 ): ClaudeOwner {
-  const owner: ClaudeOwner = { pid, start: null, boot };
+  const owner: ClaudeOwner = {
+    pid,
+    start: null,
+    boot,
+    ...(marker && { marker }),
+  };
   try {
     const stat = parseProcessStat(
       readFileSync(`/proc/${String(pid)}/stat`, "utf8"),

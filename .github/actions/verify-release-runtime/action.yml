@@ -1,0 +1,51 @@
+name: Verify release runtime
+description: Check the installation archive and its Claude Agent SDK offline
+inputs:
+  archive-directory:
+    description: Directory containing the installation archive and checksum
+    required: true
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        RELEASE_ARCHIVE_DIRECTORY: ${{ inputs.archive-directory }}
+      run: |
+        set -euo pipefail
+        cd -- "${RELEASE_ARCHIVE_DIRECTORY:?Pass the directory containing the release archive}"
+        sha256sum --check telegram-harness-cli.tar.gz.sha256
+        tar -xzf telegram-harness-cli.tar.gz
+        cd package
+        timeout 15s node dist/cli/main.js --help
+
+        timeout 15s node --input-type=module <<'NODE'
+        import assert from "node:assert/strict";
+        import { spawn } from "node:child_process";
+        import { getSessionInfo, query } from "@anthropic-ai/claude-agent-sdk";
+
+        assert.equal(typeof getSessionInfo, "function");
+        const executable = "/bin/false";
+        let exitCode;
+        const session = query({
+          prompt: "Check the archive",
+          options: {
+            pathToClaudeCodeExecutable: executable,
+            spawnClaudeCodeProcess: ({ command }) => {
+              assert.equal(command, executable);
+              // A local failing program exercises executable selection without contacting a provider.
+              const child = spawn(command, [], { stdio: "pipe" });
+              exitCode = new Promise((resolve) => child.once("close", resolve));
+              child.stdin.on("error", (error) => {
+                if (error.code !== "EPIPE") throw error;
+              });
+              return child;
+            },
+          },
+        });
+        try {
+          await assert.rejects(session.initializationResult());
+          assert.equal(await exitCode, 1, "the SDK must run the supplied executable");
+        } finally {
+          session.close();
+        }
+        NODE

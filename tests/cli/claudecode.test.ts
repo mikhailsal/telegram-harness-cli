@@ -9,7 +9,11 @@ import { chooseHarness, requestedHarness } from "../../src/cli/init-options.js";
 import { parseArguments } from "../../src/cli/arguments.js";
 
 function dependencies(version: string, authCode = 0) {
-  const env = { PATH: "/test/bin", THC_TEST_TOKEN: "test-credential" };
+  const env = {
+    PATH: "/test/bin",
+    THC_TEST_TOKEN: "test-credential",
+    DISABLE_AUTOUPDATER: "0",
+  };
   const exec = vi.fn((program: string, args: string[]) => {
     if (program !== "/test/bin/claude" && program !== "claude")
       return Promise.reject(new Error("not installed"));
@@ -29,16 +33,21 @@ const config = parseConfig({
   claudecode: { executable: "/test/bin/claude" },
 });
 
-it("checks the configured Claude binary and sign-in without forwarding the bot credential", async () => {
+it("checks the Claude binary and CLI sign-in with updates disabled in subprocesses", async () => {
   const deps = dependencies("2.1.337 (Claude Code)");
   expect(await diagnoseClaudeCode(config, "/work", deps)).toMatchObject({
     executable: "/test/bin/claude",
     version: { version: "2.1.337", required: "2.1.337", supported: true },
     claudeSdk: "ok",
     claudeLogin: "ok",
+    claudeLoginScope: "cli",
     claudeSandbox: "workspace-write",
   });
-  const launch = { cwd: "/work", env: { PATH: "/test/bin" }, timeout: 5000 };
+  const launch = {
+    cwd: "/work",
+    env: { PATH: "/test/bin", DISABLE_AUTOUPDATER: "1" },
+    timeout: 5000,
+  };
   expect(deps.exec).toHaveBeenCalledWith(
     "/test/bin/claude",
     ["--version"],
@@ -52,6 +61,7 @@ it("checks the configured Claude binary and sign-in without forwarding the bot c
   await expect(
     verifyClaudeCode(config, "/work", deps),
   ).resolves.toBeUndefined();
+  expect(deps.env.DISABLE_AUTOUPDATER).toBe("0");
 });
 
 it("distinguishes unsupported Claude versions, sign-in failures and inaccessible auth checks", async () => {

@@ -15,6 +15,7 @@ import {
 import { EventQueue } from "../event-queue.js";
 import {
   answerClaudeQuestion,
+  claudeWorkerFailure,
   denyClaudeTool,
   isDuplicateClaudeResult,
   loadClaudeSdk,
@@ -31,6 +32,8 @@ import {
 
 export {
   claudeGroupExited,
+  ClaudeProcessCleanupError,
+  ClaudeVersionMismatchError,
   loadClaudeSdk,
   stopClaudeGroup,
   type ClaudeOwner,
@@ -144,9 +147,10 @@ export class ClaudeCodeAdapter implements HarnessAdapter {
         this.options.onHandoff(this.sessionId);
       turn.sent = true;
       worker.send(turn.id, text);
-    } catch {
-      if (worker) await this.failWorker(worker, processFailed);
-      else this.finish(turn, processFailed);
+    } catch (error) {
+      const failure = claudeWorkerFailure(error, processFailed);
+      if (worker) await this.failWorker(worker, failure);
+      else this.finish(turn, failure);
     }
   }
 
@@ -253,8 +257,8 @@ export class ClaudeCodeAdapter implements HarnessAdapter {
     const turn = this.active;
     if (turn)
       this.resolveQuestion(turn, denyClaudeTool("Claude Code stopped", true));
-    await this.retire(worker).catch(() => undefined);
-    if (turn) this.finish(turn, result);
+    const cleanup = await this.retire(worker).catch(claudeWorkerFailure);
+    if (turn) this.finish(turn, cleanup ?? result);
   }
 
   private finish(turn: Turn, result: ClaudeResult): void {

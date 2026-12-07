@@ -69,6 +69,10 @@ export const catalog = {
       "Claude Code needs authentication. Run claude auth login as the bridge user, then send a new message.",
     claudeSessionLost:
       "Claude Code could not find the saved conversation. Use /new to start a new conversation and keep the Telegram history.",
+    claudeVersionMismatch:
+      "The bridge requires a different Claude Code version. Run thc doctor to find the required version.",
+    claudeCleanupFailed:
+      "The bridge could not verify that the previous Claude Code worker stopped. Check its processes and the bridge log before retrying.",
     claudeFailed:
       "Claude Code could not complete the turn. Run thc doctor and thc tail --lines 50. Check the workspace before retrying.",
     agySessionLost:
@@ -181,6 +185,10 @@ export const catalog = {
       "Claude Code требует входа. Выполни claude auth login от имени пользователя моста, затем пришли новое сообщение.",
     claudeSessionLost:
       "Claude Code не нашёл сохранённый разговор. Используй /new, чтобы начать новый разговор и сохранить историю в Telegram.",
+    claudeVersionMismatch:
+      "Мосту нужна другая версия Claude Code. Выполни thc doctor, чтобы узнать требуемую версию.",
+    claudeCleanupFailed:
+      "Мост не смог подтвердить завершение предыдущего процесса Claude Code. Проверь процессы и журнал моста перед повтором.",
     claudeFailed:
       "Claude Code не завершил задачу. Выполни thc doctor и thc tail --lines 50. Проверь рабочие файлы перед повтором.",
     agySessionLost:

@@ -1,5 +1,5 @@
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
-import type { UUID } from "node:crypto";
+import { randomUUID, type UUID } from "node:crypto";
 import { Readable } from "node:stream";
 import type {
   Options,
@@ -11,6 +11,8 @@ import type {
 import { z } from "zod";
 import type { AdapterQuestion, ApprovalAnswer } from "../contract.js";
 import {
+  ClaudeProcessCleanupError,
+  claudeWorkerMarker,
   currentBoot,
   recordChild,
   stopClaudeGroup,
@@ -20,6 +22,7 @@ import {
 
 export {
   claudeGroupExited,
+  ClaudeProcessCleanupError,
   stopClaudeGroup,
   within,
   type ClaudeOwner,
@@ -47,9 +50,29 @@ export interface ClaudeWorker {
 type ClaudeFailure =
   | "authenticationRequired"
   | "sessionNotFound"
+  | "versionMismatch"
+  | "processCleanupFailed"
   | "invalidResult"
   | "processFailed";
 export type ClaudeResult = { text: string } | { errorCode: ClaudeFailure };
+
+export class ClaudeVersionMismatchError extends Error {}
+
+export function claudeWorkerFailure(
+  error: unknown,
+  fallback: ClaudeResult,
+): ClaudeResult;
+export function claudeWorkerFailure(error: unknown): ClaudeResult | undefined;
+export function claudeWorkerFailure(
+  error: unknown,
+  fallback?: ClaudeResult,
+): ClaudeResult | undefined {
+  if (error instanceof ClaudeVersionMismatchError)
+    return { errorCode: "versionMismatch" };
+  if (error instanceof ClaudeProcessCleanupError)
+    return { errorCode: "processCleanupFailed" };
+  return fallback;
+}
 
 export const setupTimeoutMs = 10_000;
 const shutdownTimeoutMs = 1_000;
@@ -86,9 +109,10 @@ function spawnWorker(
   launch: WorkerLaunch,
 ): ChildProcessWithoutNullStreams {
   const { command, args, cwd, env, signal } = options;
+  const marker = randomUUID();
   const child = spawn(command, args, {
     cwd,
-    env,
+    env: { ...env, [claudeWorkerMarker]: marker },
     detached: true,
     signal,
     stdio: "pipe",
@@ -100,10 +124,15 @@ function spawnWorker(
   child.once("error", launch.owner.reject);
   if (child.pid !== undefined) {
     try {
-      const owner = recordChild(child.pid, launch.boot, (identified) => {
-        if (identified.start !== null) launch.knownOwner = identified;
-        launch.record(identified);
-      });
+      const owner = recordChild(
+        child.pid,
+        launch.boot,
+        (identified) => {
+          if (identified.start !== null) launch.knownOwner = identified;
+          launch.record(identified);
+        },
+        marker,
+      );
       launch.owner.resolve(owner);
     } catch (error) {
       launch.owner.reject(error);
@@ -157,7 +186,9 @@ export function startClaudeWorker(
     setupTimeoutMs,
   ).then(([, info]) => {
     if (info.claude_code_version !== options.version)
-      throw new Error("Claude Code worker version is unsupported");
+      throw new ClaudeVersionMismatchError(
+        "Claude Code worker version is unsupported",
+      );
   });
   return {
     query,

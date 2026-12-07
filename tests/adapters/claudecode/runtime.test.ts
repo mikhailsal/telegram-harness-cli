@@ -96,6 +96,25 @@ it("delivers Claude errors and resumes the same session with the next queued Tel
   }
 });
 
+it("explains an incompatible Claude version in Telegram", async () => {
+  vi.stubEnv("THC_TEST_CLAUDE_WORKER_VERSION", "2.1.338");
+  const fake = new ClaudeTestChannel();
+  fake.updates = [{ ...event, text: "hello" }];
+  const stop = await launch(fake);
+  try {
+    await waitFor(() => fake.deliveries.length > 0);
+    expect(fake.deliveries[0]).toContain(
+      "requires a different Claude Code version",
+    );
+    expect(fake.deliveries[0]).toContain("thc doctor");
+    expect(
+      inspect((store) => store.getCursor("claudecode-started")),
+    ).toBeUndefined();
+  } finally {
+    await stop();
+  }
+});
+
 it("routes a Claude question through the existing Telegram buttons", async () => {
   const acknowledge = vi.fn(() => Promise.resolve());
   const fake = Object.assign(new ClaudeTestChannel(), {

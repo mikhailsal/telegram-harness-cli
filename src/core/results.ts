@@ -29,6 +29,10 @@ function failureText(
       claudeAuthCommand(ctx.config, "login"),
     );
   if (event.errorCode === "sessionNotFound") return strings.claudeSessionLost;
+  if (event.errorCode === "versionMismatch")
+    return strings.claudeVersionMismatch;
+  if (event.errorCode === "processCleanupFailed")
+    return strings.claudeCleanupFailed;
   return strings.claudeFailed;
 }
 export function completionText(
