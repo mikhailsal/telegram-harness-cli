@@ -221,7 +221,7 @@ export class AdapterEvents {
     ) {
       this.mirrorInput(event, turn);
     }
-    if (turn.status === "submitting" || turn.status === "uncertain") {
+    if (["submitting", "uncertain"].includes(turn.status)) {
       const accepted = this.ctx.store.transitionTurn(
         turn.id,
         turn.status,

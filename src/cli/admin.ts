@@ -10,7 +10,7 @@ import { allowedFlags, flag, positive, type Arguments } from "./arguments.js";
 import type { CliDependencies } from "./context.js";
 import { CliError } from "./errors.js";
 import { diagnoseAgy } from "./agy.js";
-import { diagnoseClaudeCode } from "./claudecode.js";
+import { diagnoseClaudeCode, recoverClaudeAfterStop } from "./claudecode.js";
 import { diagnoseCodex } from "./doctor-codex.js";
 import { serviceDirectories } from "./init-options.js";
 import { exists } from "./paths.js";
@@ -116,6 +116,7 @@ export async function stop(
   const folder = await realpath(directory).catch(() => directory);
   const owner = await readLockOwner(folder);
   if (!owner) {
+    await recoverClaudeAfterStop(folder);
     deps.stdout("Bridge is not running.\n");
     return;
   }
@@ -141,6 +142,7 @@ export async function stop(
       );
     await deps.sleep(100);
   }
+  await recoverClaudeAfterStop(folder);
   deps.stdout("Stopped.\n");
 }
 async function probe(

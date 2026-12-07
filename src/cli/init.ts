@@ -11,7 +11,7 @@ import { allowedFlags, flag } from "./arguments.js";
 import { CliError } from "./errors.js";
 import { exists } from "./paths.js";
 import { packageVersion } from "./package-version.js";
-import { install, registerFolder } from "./install.js";
+import { install, prepareInstall, registerFolder } from "./install.js";
 import {
   interactiveToken,
   persistToken,
@@ -315,23 +315,16 @@ function verifyHarnessForInit(
   return verifyCodex(directory, config, deps);
 }
 
-async function completeInit(
+async function installForInit(
   args: Arguments,
   deps: CliDependencies,
   directory: string,
+  config: Awaited<ReturnType<typeof loadConfig>>,
   prior: Awaited<ReturnType<typeof loadConfig>> | undefined,
-  credentials: InitCredentials,
-): Promise<void> {
-  const { tokenPath, secret, interactive } = credentials;
-  const existing = prior !== undefined;
-  const switching = switchedConfig(args, prior);
-  const config =
-    switching ??
-    prior ??
-    (await configForInit(args, deps, directory, tokenPath ?? "", secret));
-  await verifyHarnessForInit(directory, config, deps);
-  if (!args.flags.has("no-start")) await warnIfLingerDisabled(directory, deps);
-  const version = await install(
+): Promise<string> {
+  const switching = prior !== undefined && prior.harness !== config.harness;
+  const installer = switching ? prepareInstall : install;
+  const version = await installer(
     {
       directory,
       home: deps.home,
@@ -346,11 +339,29 @@ async function completeInit(
       requireCurrentSchema: args.flags.has("require-first-answer"),
     },
     await packageVersion(deps.packageRoot),
-    await installedTarget(args, directory, existing),
+    await installedTarget(args, directory, prior !== undefined),
   );
+  if (switching) await switchHarness(directory, prior, config, version, deps);
+  return version;
+}
+
+async function completeInit(
+  args: Arguments,
+  deps: CliDependencies,
+  directory: string,
+  prior: Awaited<ReturnType<typeof loadConfig>> | undefined,
+  credentials: InitCredentials,
+): Promise<void> {
+  const { tokenPath, secret, interactive } = credentials;
+  const existing = prior !== undefined;
+  const config =
+    switchedConfig(args, prior) ??
+    prior ??
+    (await configForInit(args, deps, directory, tokenPath ?? "", secret));
+  await verifyHarnessForInit(directory, config, deps);
+  if (!args.flags.has("no-start")) await warnIfLingerDisabled(directory, deps);
+  const version = await installForInit(args, deps, directory, config, prior);
   if (interactive) await persistToken(interactive.path, interactive.token);
-  if (switching && prior)
-    await switchHarness(directory, prior, switching, deps);
   const firstAnswer = await writeInstalledState(
     directory,
     version,

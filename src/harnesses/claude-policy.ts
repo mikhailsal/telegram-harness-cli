@@ -19,15 +19,13 @@ export function claudeEnvironment(
   cwd: string,
   env: NodeJS.ProcessEnv,
 ): NodeJS.ProcessEnv {
-  const child = withoutBotToken(config.token, env);
-  for (const name of Object.keys(child)) {
-    if (
-      name !== "CLAUDE_CONFIG_DIR" &&
-      /^(?:ANTHROPIC_|CLAUDE_|CCR_)/u.test(name)
-    )
-      delete child[name];
-  }
-  delete child.CLAUDECODE;
+  const child = Object.fromEntries(
+    Object.entries(withoutBotToken(config.token, env)).filter(
+      ([name]) =>
+        name === "CLAUDE_CONFIG_DIR" ||
+        !/^(?:ANTHROPIC_|CLAUDE_|CCR_|CLAUDECODE$)/u.test(name),
+    ),
+  );
   // Keep the CLI's subscription login, but isolate API profiles even if a
   // default Anthropic profile would otherwise take over on login expiry.
   const profiles = resolve(cwd, ".thc", "claude-api-profiles-disabled");
@@ -75,14 +73,33 @@ export function trustedClaudeExecutable(
 ): string {
   const command = claudeExecutable(config);
   if (config.sandbox !== "workspace-write") return command;
-  const path = resolveCommand(command, cwd, env);
+  return outsideWorkspace(resolveCommand(command, cwd, env), cwd);
+}
+
+export function hasTrustedClaudeOnPath(
+  cwd: string,
+  env: NodeJS.ProcessEnv,
+): boolean {
+  try {
+    outsideWorkspace(resolveCommand("claude", cwd, env), cwd);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function outsideWorkspace(path: string, cwd: string): string {
   const actual = realpathSync(path);
-  if (inside(resolve(cwd), path) || inside(realpathSync(cwd), actual))
+  if (
+    inside(resolve(cwd), path) ||
+    inside(realpathSync(cwd), actual) ||
+    statSync(actual).nlink !== 1
+  )
     throw new ConfigurationError([
       {
         path: "claudecode.executable",
         message:
-          "Workspace-write requires a Claude Code executable outside the editable project",
+          "Use a Claude Code executable outside the editable project without hard links",
       },
     ]);
   return actual;
@@ -91,7 +108,15 @@ export function trustedClaudeExecutable(
 function tokenRules(config: Config, cwd: string): string[] {
   if (!("file" in config.token)) return [];
   const path = resolve(cwd, config.token.file);
-  const targets = [...new Set([path, realpathSync(path)])];
+  const actual = realpathSync(path);
+  if (statSync(actual).nlink !== 1)
+    throw new ConfigurationError([
+      {
+        path: "token.file",
+        message: "Use a bot token file without hard links",
+      },
+    ]);
+  const targets = [...new Set([path, actual])];
   for (const target of targets) {
     if (
       /[?*\\[\]()]/u.test(target) ||

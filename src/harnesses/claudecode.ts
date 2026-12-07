@@ -1,5 +1,6 @@
 import { promisify } from "node:util";
 import { execFile } from "node:child_process";
+import { realpath } from "node:fs/promises";
 import { z } from "zod";
 import {
   ClaudeCodeAdapter,
@@ -103,7 +104,7 @@ export async function claudeCodeLogin(
   try {
     const { stdout } = await exec(
       trustedClaudeExecutable(config, cwd, env),
-      ["auth", "status", "--setting-sources", ""],
+      ["--setting-sources", "", "auth", "status"],
       {
         cwd,
         env: claudeEnvironment(config, cwd, env),
@@ -111,10 +112,20 @@ export async function claudeCodeLogin(
       },
     );
     const status = z
-      .object({ loggedIn: z.boolean(), authMethod: z.string() })
+      .object({
+        loggedIn: z.boolean(),
+        authMethod: z.string(),
+        apiProvider: z.string().optional(),
+        subscriptionType: z.string().nullish(),
+      })
       .parse(JSON.parse(stdout));
     if (!status.loggedIn) return "sign-in required";
-    return status.authMethod === "claude.ai" ? "ok" : "subscription required";
+    return status.authMethod === "claude.ai" &&
+      status.apiProvider === "firstParty" &&
+      status.subscriptionType &&
+      status.subscriptionType !== "free"
+      ? "ok"
+      : "subscription required";
   } catch (error) {
     if (error instanceof ConfigurationError) throw error;
     return error instanceof Error && "code" in error && error.code === 1
@@ -172,9 +183,23 @@ export async function assertClaudeProcessExited(store: Store): Promise<void> {
   confirmExit(owner.pid, confirmed, owner.group);
 }
 
-async function recoverClaudeOwner(store: Store): Promise<void> {
+export async function recoverClaudeOwner(
+  store: Store,
+  expectedDirectory?: string,
+): Promise<void> {
   const owner = savedClaudeOwner(store);
-  if (owner?.group) await stopClaudeWorker(owner);
+  if (!owner) return;
+  // The CLI can open a copied store without starting a bridge.
+  if (expectedDirectory !== undefined) {
+    const entity = store.getEntity(store.getCursor("entity-id") ?? "");
+    if (
+      !entity ||
+      (await realpath(entity.directory).catch(() => undefined)) !==
+        expectedDirectory
+    )
+      throw new Error("The saved Claude Code worker belongs to another folder");
+  }
+  if (owner.group) await stopClaudeWorker(owner);
   else await assertClaudeProcessExited(store);
 }
 

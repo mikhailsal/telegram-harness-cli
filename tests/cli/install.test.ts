@@ -11,6 +11,7 @@ import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import { install } from "../../src/cli/install.js";
 import { run } from "../../src/cli/main.js";
+import { processIdentity } from "../../src/core/agy-attach.js";
 import { openStore, SCHEMA_VERSION } from "../../src/store/index.js";
 
 let root: string;
@@ -182,6 +183,72 @@ it.each(["codex", "agy"])(
         what: "The selected CLI package does not support Claude Code",
       },
     });
+    expect(readFileSync(configPath, "utf8")).toBe(config);
+    expect(readFileSync(pin, "utf8")).toBe("2.0.0\n");
+  },
+);
+
+it.each([
+  { reason: "an active turn", code: 3, error: "E_CONFIG" },
+  { reason: "an unverified worker", code: 4, error: "E_DEPENDENCY" },
+])(
+  "preserves the prior version when $reason blocks a switch from Claude",
+  async ({ reason, code, error }) => {
+    const target = "1.0.0";
+    const harnesses = join(seedInstalledVersion(target), "dist", "harnesses");
+    mkdirSync(harnesses);
+    writeFileSync(join(harnesses, "claudecode.js"), "export {};");
+    writeFileSync(join(pkg, "package.json"), '{"version":"2.0.0"}');
+    const state = join(directory, ".thc");
+    const config = JSON.stringify({
+      harness: "claudecode",
+      token: { env: "THC_TEST_BOT_TOKEN" },
+      allowlist: [123],
+      sandbox: "read-only",
+    });
+    const configPath = join(state, "config.json");
+    writeFileSync(configPath, config);
+    const pin = join(state, "version");
+    writeFileSync(pin, "2.0.0\n");
+    const store = openStore(join(state, "store.db"));
+    try {
+      const createdAt = "2026-01-01T00:00:00Z";
+      store.putEntity({ id: "project", directory, botId: "123", createdAt });
+      store.setCursor("entity-id", "project");
+      if (reason === "an active turn") {
+        store.createTurn({
+          id: "turn",
+          entityId: "project",
+          source: "telegram",
+          createdAt,
+        });
+        expect(store.transitionTurn("turn", "queued", "submitting")).toBe(true);
+      } else {
+        const owner = await processIdentity(process.pid);
+        if (!owner) throw new Error("Cannot identify test worker");
+        store.setCursor("claudecode-process", JSON.stringify(owner));
+      }
+    } finally {
+      store.close();
+    }
+    let output = "";
+    const result = await run(
+      ["init", "--harness", "codex", "--to", target, "--no-start", "--json"],
+      {
+        cwd: directory,
+        home,
+        packageRoot: pkg,
+        env: { THC_TEST_BOT_TOKEN: "123:fixture-token" },
+        isTTY: false,
+        stdout: (text) => {
+          output += text;
+        },
+        stderr: () => undefined,
+        exec: () => Promise.resolve({ stdout: "ok", stderr: "" }),
+      },
+    );
+    expect(result).toBe(code);
+    expect(JSON.parse(output)).toMatchObject({ error: { code: error } });
     expect(readFileSync(configPath, "utf8")).toBe(config);
     expect(readFileSync(pin, "utf8")).toBe("2.0.0\n");
   },

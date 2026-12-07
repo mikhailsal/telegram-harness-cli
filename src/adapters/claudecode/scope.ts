@@ -80,14 +80,8 @@ async function scopeState(unit: string): Promise<"gone" | "owned" | "unknown"> {
     "--",
     unit,
   );
-  const properties = new Map<string, string>();
-  for (const line of stdout.replace(/\n$/u, "").split("\n")) {
-    const [, name, value] =
-      /^(LoadState|ActiveState|ControlGroup)=(.*)$/u.exec(line) ?? [];
-    if (name === undefined || value === undefined || properties.has(name))
-      return "unknown";
-    properties.set(name, value);
-  }
+  const properties = scopeProperties(stdout);
+  if (!properties) return "unknown";
   const load = properties.get("LoadState");
   const active = properties.get("ActiveState");
   const group = properties.get("ControlGroup");
@@ -95,6 +89,26 @@ async function scopeState(unit: string): Promise<"gone" | "owned" | "unknown"> {
     return "gone";
   if (load !== "loaded" || active === undefined || !scopeStates.has(active))
     return "unknown";
+  return loadedScopeState(unit, active, group);
+}
+
+function scopeProperties(stdout: string): Map<string, string> | undefined {
+  const properties = new Map<string, string>();
+  for (const line of stdout.replace(/\n$/u, "").split("\n")) {
+    const [, name, value] =
+      /^(LoadState|ActiveState|ControlGroup)=(.*)$/u.exec(line) ?? [];
+    if (name === undefined || value === undefined || properties.has(name))
+      return;
+    properties.set(name, value);
+  }
+  return properties;
+}
+
+function loadedScopeState(
+  unit: string,
+  active: string,
+  group: string | undefined,
+): "gone" | "owned" | "unknown" {
   // A timed-out stop can report failure while processes still occupy the scope.
   if ((active === "inactive" || active === "failed") && group === "")
     return "gone";

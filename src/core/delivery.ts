@@ -267,9 +267,22 @@ export class Delivery {
       .listOutbox(["pending", "sending", "failed"])
       .some((part) => part.turnId === row.turnId && part.chunk >= 0);
     if (unfinished) return;
-    if (turn.status === "completed" && !store.getCursor("first-delivery-at"))
-      store.setCursor("first-delivery-at", sentAt);
+    if (turn.status === "completed") this.recordFirstDelivery(turn, sentAt);
     await this.onDelivered?.(row.turnId);
+  }
+  private recordFirstDelivery(turn: Turn, sentAt: string): void {
+    const { sessionId, store } = this.context;
+    if (store.getCursor("first-delivery-at")) return;
+    const since = store.getCursor("first-answer-since");
+    if (
+      since &&
+      (turn.source !== "telegram" ||
+        turn.sessionId !== sessionId ||
+        turn.createdAt < since ||
+        sentAt < since)
+    )
+      return;
+    store.setCursor("first-delivery-at", sentAt);
   }
   private notifyFailure(row: Outbox): void {
     if (row.chunk >= 0) this.onSendFailed?.(row.turnId);

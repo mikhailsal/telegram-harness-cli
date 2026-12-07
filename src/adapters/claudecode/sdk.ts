@@ -46,6 +46,7 @@ export type ClaudePolicy = Pick<
 export interface ClaudeWorker {
   query: Query;
   ready: Promise<void>;
+  verifySubscription(): Promise<void>;
   send(id: UUID, text: string): void;
   close(): Promise<void>;
   diagnostics(): Omit<AdapterFailureDiagnostics, "stage">;
@@ -116,7 +117,8 @@ function spawnWorker(
         child.pid,
         launch.boot,
         (identified) => {
-          if (identified.start !== null) launch.knownOwner = identified;
+          if (identified.scoped || identified.start !== null)
+            launch.knownOwner = identified;
           launch.record(identified);
         },
         marker,
@@ -162,6 +164,7 @@ export function startClaudeWorker(
     options: {
       ...options.session,
       ...options.policy,
+      managedSettings: { allowedProviders: ["anthropic"] },
       cwd: options.cwd,
       // An explicit environment replaces inheritance. Keep the SDK's own
       // additions when the subprocess starts.
@@ -175,6 +178,13 @@ export function startClaudeWorker(
   return {
     query,
     ready: within(verifyWorker(query, launch, options.version), setupTimeoutMs),
+    verifySubscription: () =>
+      within(
+        query
+          .reinitialize()
+          .then(({ account }) => requireSubscription(account)),
+        setupTimeoutMs,
+      ),
     send: (id, text) => {
       sendPrompt(input, id, text);
     },
@@ -202,14 +212,21 @@ async function verifyWorker(
     );
   if (owner.scoped && owner.marker)
     await confirmClaudeScope(owner.pid, owner.marker);
-  const account = info.account;
-  if (
-    account?.apiProvider !== "firstParty" ||
-    !account.subscriptionType?.startsWith("Claude ") ||
-    account.subscriptionType === "Claude API" ||
-    account.tokenSource !== undefined ||
-    account.apiKeySource !== undefined
-  )
+  requireSubscription(info.account);
+}
+
+const subscriptionAccount = z.object({
+  apiProvider: z.literal("firstParty"),
+  subscriptionType: z
+    .string()
+    .startsWith("Claude ")
+    .refine((tier) => tier !== "Claude API"),
+  tokenSource: z.undefined(),
+  apiKeySource: z.undefined(),
+});
+
+function requireSubscription(account: unknown): void {
+  if (!subscriptionAccount.safeParse(account).success)
     throw new ClaudeSubscriptionRequiredError(
       "Claude Code requires a local subscription sign-in",
     );

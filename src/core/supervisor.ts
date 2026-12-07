@@ -346,7 +346,7 @@ export class Supervisor {
       .show("startup/startup", chat, message)
       .catch(() => undefined);
   }
-  async rotate(updateId?: number): Promise<"cleanup-failed" | void> {
+  async rotate(updateId?: number): Promise<"cleanup-failed" | undefined> {
     if (
       updateId !== undefined &&
       this.ctx.store.getCursor(`new-completed/${String(updateId)}`)

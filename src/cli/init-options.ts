@@ -1,6 +1,7 @@
 import { readFile, realpath } from "node:fs/promises";
 import { isAbsolute, join, resolve } from "node:path";
 import { loadConfig, parseConfig, type Config } from "../core/config.js";
+import { hasTrustedClaudeOnPath } from "../harnesses/claude-policy.js";
 import { harnessIds, type HarnessId } from "../harnesses/ids.js";
 import { openStore, readStoreIdentity } from "../store/index.js";
 import type { Arguments } from "./arguments.js";
@@ -127,9 +128,12 @@ export async function chooseHarness(
   deps: CliDependencies,
 ): Promise<HarnessId> {
   if (requested) return requested;
-  const programs = { codex: "codex", agy: "agy", claudecode: "claude" };
   const installed = await Promise.all(
-    harnessIds.map((id) => programVersion(programs[id], directory, deps)),
+    harnessIds.map((id) =>
+      id === "claudecode"
+        ? hasTrustedClaudeOnPath(directory, deps.env)
+        : programVersion(id, directory, deps),
+    ),
   );
   const available = harnessIds.filter((_, index) => installed[index]);
   const suggested = available[0] ?? "codex";
@@ -228,6 +232,7 @@ export function markFirstRun(
       onboarding === "new" ||
       !store.getCursor("first-delivery-at");
     if (firstRun) {
+      store.setCursor("first-answer-since", start);
       store.setCursor("first-delivery-at", "");
       store.setCursor("welcome-pending", start);
     }

@@ -1,16 +1,19 @@
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { afterEach, expect, it } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
+import * as claudeProcess from "../../src/adapters/claudecode/process.js";
 import { stop } from "../../src/cli/admin.js";
 import { defaults, type CliDependencies } from "../../src/cli/context.js";
 import { readLockOwner } from "../../src/core/lock.js";
+import { openStore } from "../../src/store/index.js";
 
 const children: ChildProcessWithoutNullStreams[] = [];
 const roots: string[] = [];
 afterEach(async () => {
+  vi.restoreAllMocks();
   for (const child of children.splice(0))
     if (child.exitCode === null && child.signalCode === null)
       child.kill("SIGKILL");
@@ -82,4 +85,92 @@ it("says so when no bridge runs", async () => {
   const { root, deps, output } = await fixture();
   await stop(root, deps);
   expect(output()).toBe("Bridge is not running.\n");
+});
+
+async function saveClaudeWorker(root: string, directory = root): Promise<void> {
+  const state = join(root, ".thc");
+  await mkdir(state, { recursive: true });
+  await writeFile(
+    join(state, "config.json"),
+    JSON.stringify({
+      harness: "claudecode",
+      token: { env: "THC_FIXTURE_TOKEN" },
+      allowlist: [1],
+      sandbox: "danger-full-access",
+    }),
+  );
+  const store = openStore(join(state, "store.db"));
+  try {
+    store.putEntity({
+      id: "project",
+      directory,
+      botId: "1",
+      createdAt: "2026-01-01T00:00:00Z",
+    });
+    store.setCursor("entity-id", "project");
+    store.setCursor(
+      "claudecode-process",
+      JSON.stringify({
+        pid: 12345,
+        start: "1",
+        boot: "f6cd3ca0-548c-40ae-abea-f2b86169dd21",
+        marker: "c746cbfd-104a-4021-b84b-ae209fafd006",
+        group: true,
+        scoped: true,
+      }),
+    );
+  } finally {
+    store.close();
+  }
+}
+
+it.each(["running", "absent"])(
+  "fails if a %s Claude bridge leaves an unverified worker",
+  async (state) => {
+    const { root, deps, output } = await fixture();
+    await saveClaudeWorker(root);
+    if (state === "running") await bridge(root, 0);
+    const cleanup = vi
+      .spyOn(claudeProcess, "stopClaudeWorker")
+      .mockImplementation(async (owner) => {
+        expect((await readLockOwner(root))?.pid).toBe(process.pid);
+        throw new claudeProcess.ClaudeProcessCleanupError(owner.pid, {
+          group: true,
+        });
+      });
+    await expect(stop(root, deps)).rejects.toMatchObject({
+      info: {
+        code: "E_DEPENDENCY",
+        what: expect.stringContaining("exit could not be verified"),
+      },
+    });
+    expect(cleanup).toHaveBeenCalledOnce();
+    expect(await readLockOwner(root)).toBeUndefined();
+    expect(output()).toBe(state === "running" ? "Stop requested.\n" : "");
+  },
+);
+
+it("can stop an orphaned Claude worker with no bridge process", async () => {
+  const { root, deps, output } = await fixture();
+  await saveClaudeWorker(root);
+  const cleanup = vi
+    .spyOn(claudeProcess, "stopClaudeWorker")
+    .mockResolvedValue(undefined);
+  await stop(root, deps);
+  expect(cleanup).toHaveBeenCalledOnce();
+  expect(output()).toBe("Bridge is not running.\n");
+});
+
+it("refuses to stop a Claude worker recorded in a copied project store", async () => {
+  const { root, deps, output } = await fixture();
+  const original = await fixture();
+  await saveClaudeWorker(root, original.root);
+  const cleanup = vi
+    .spyOn(claudeProcess, "stopClaudeWorker")
+    .mockResolvedValue(undefined);
+  await expect(stop(root, deps)).rejects.toMatchObject({
+    info: { code: "E_DEPENDENCY" },
+  });
+  expect(cleanup).not.toHaveBeenCalled();
+  expect(output()).toBe("");
 });

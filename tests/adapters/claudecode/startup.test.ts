@@ -164,6 +164,20 @@ it("reports an ended subscription sign-in before prompt handoff", async () => {
   expect(onHandoff).not.toHaveBeenCalled();
 });
 
+it("blocks the next prompt if a warm worker reports API credentials", async () => {
+  const source = fakeClaudeExecutable.replace(
+    'const version = "2.1.337";',
+    'const version = "2.1.337"; process.env.THC_TEST_CLAUDE_WORKER_AUTH = "warm-api";',
+  );
+  const { adapter } = await setup(source);
+  expect((await submit(adapter, "subscription")).outcome).toBe("completed");
+  expect(await submit(adapter, "changed-provider")).toMatchObject({
+    outcome: "failed",
+    errorCode: "authenticationRequired",
+    diagnostics: { stage: "initialize" },
+  });
+});
+
 it.each([
   { invalidResultReason: "schema", replacement: { is_error: "broken" } },
   { invalidResultReason: "beforeHandoff", replacement: {} },
@@ -260,15 +274,15 @@ it("retires only an idle worker and keeps observing until session replacement", 
   await adapter.interrupt(turnId);
   expect(await completion(adapter)).toMatchObject({ outcome: "interrupted" });
   await adapter.prepareSessionRotation();
-  expect(await submit(adapter, "after-retirement")).toMatchObject({
-    outcome: "completed",
-    text: expect.stringContaining('"resume":true'),
-  });
+  const resumed = await submit(adapter, "after-retirement");
+  expect(resumed.outcome).toBe("completed");
+  expect(resumed.text).toContain('"resume":true');
 });
 
 // Value: protects=interrupt before startup; fails_when=a cancelled first turn reaches the worker; why_new=existing stops wait until the prompt is running; seam=launch callback
 it("interrupts a queued turn before launch and refuses terminal attach", async () => {
-  const waiting: PromiseWithResolvers<void> = Promise.withResolvers();
+  const waiting: PromiseWithResolvers<string | undefined> =
+    Promise.withResolvers();
   const entered: PromiseWithResolvers<void> = Promise.withResolvers();
   const onSpawn = vi.fn();
   const { adapter, onHandoff } = await setup(fakeClaudeExecutable, {
@@ -296,13 +310,13 @@ it("interrupts a queued turn before launch and refuses terminal attach", async (
     expect(onSpawn).not.toHaveBeenCalled();
     expect(onHandoff).not.toHaveBeenCalled();
 
-    waiting.resolve();
+    waiting.resolve(undefined);
     expect(await submit(adapter, "after-interrupt")).toMatchObject({
       outcome: "completed",
     });
     expect(onSpawn).toHaveBeenCalledOnce();
     expect(onHandoff).toHaveBeenCalledOnce();
   } finally {
-    waiting.resolve();
+    waiting.resolve(undefined);
   }
 });

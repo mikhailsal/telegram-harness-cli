@@ -115,8 +115,8 @@ it("reports Claude Code diagnostics and queue mode despite a saved steer mode", 
   deps.exec = (_, args) =>
     Promise.resolve({
       stdout:
-        args[0] === "auth"
-          ? '{"loggedIn":true,"authMethod":"claude.ai"}'
+        args.at(-1) === "status"
+          ? '{"loggedIn":true,"authMethod":"claude.ai","apiProvider":"firstParty","subscriptionType":"max"}'
           : "2.1.337",
       stderr: "",
     });

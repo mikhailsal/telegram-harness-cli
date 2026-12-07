@@ -215,6 +215,16 @@ export async function install(
   packageVersion: string,
   target?: string,
 ): Promise<string> {
+  const version = await prepareInstall(paths, packageVersion, target);
+  await pinInstalledVersion(paths.directory, version);
+  return version;
+}
+
+export async function prepareInstall(
+  paths: InstallPaths,
+  packageVersion: string,
+  target?: string,
+): Promise<string> {
   const version = versionName(target ?? packageVersion);
   const root = join(paths.home, ".local", "share", "thc");
   const existing = await installedSchema(paths.directory);
@@ -248,12 +258,24 @@ export async function install(
   await withSetupLock(paths.home, "installation", () =>
     writeShim(paths.home, paths.execPath ?? process.execPath),
   );
-  await mkdir(join(paths.directory, ".thc"), { recursive: true, mode: 0o700 });
-  const temp = join(paths.directory, ".thc", `.version-${randomUUID()}`);
-  await writeFile(temp, `${version}\n`, { mode: 0o600, flag: "wx" });
-  await rename(temp, join(paths.directory, ".thc", "version"));
   return version;
 }
+
+export async function pinInstalledVersion(
+  directory: string,
+  version: string,
+): Promise<void> {
+  const state = join(directory, ".thc");
+  await mkdir(state, { recursive: true, mode: 0o700 });
+  const temp = join(state, `.version-${randomUUID()}`);
+  try {
+    await writeFile(temp, `${version}\n`, { mode: 0o600, flag: "wx" });
+    await rename(temp, join(state, "version"));
+  } finally {
+    await rm(temp, { force: true });
+  }
+}
+
 function assertCompatibleSchema(
   target: number,
   installed: number | undefined,

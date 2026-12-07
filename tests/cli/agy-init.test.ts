@@ -238,8 +238,8 @@ it("can select a pre-Claude version after switching back to Codex", async () => 
   deps.exec = (_, args) =>
     Promise.resolve({
       stdout:
-        args[0] === "auth"
-          ? '{"loggedIn":true,"authMethod":"claude.ai"}'
+        args.at(-1) === "status"
+          ? '{"loggedIn":true,"authMethod":"claude.ai","apiProvider":"firstParty","subscriptionType":"max"}'
           : "2.1.337",
       stderr: "",
     });

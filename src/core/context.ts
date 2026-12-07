@@ -26,5 +26,5 @@ export interface RuntimeContext {
   now: () => Date;
   log: (event: string, details?: Record<string, unknown>) => void;
   persistAdapter: () => void;
-  rotateSession: (updateId?: number) => Promise<"cleanup-failed" | void>;
+  rotateSession: (updateId?: number) => Promise<"cleanup-failed" | undefined>;
 }

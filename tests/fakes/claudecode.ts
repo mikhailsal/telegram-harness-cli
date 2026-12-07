@@ -28,8 +28,10 @@ if (args.includes("--version")) {
   console.log(version + " (Claude Code)");
   process.exit(0);
 }
-if (args[0] === "auth" && args[1] === "status") {
-  console.log(JSON.stringify({ loggedIn: true, authMethod: "claude.ai" }));
+if (args.join(" ") === "--setting-sources  auth status") {
+  console.log(JSON.stringify({
+    loggedIn: true, authMethod: "claude.ai", apiProvider: "firstParty", subscriptionType: "max"
+  }));
   process.exit(0);
 }
 
@@ -249,8 +251,10 @@ function ask(action) {
   });
 }
 
+let initializeCount = 0;
 function control(message) {
   const { subtype } = message.request;
+  if (subtype === "initialize") initializeCount++;
   if (subtype === "interrupt" && pending?.input.endsWith("unresponsive-interrupt")) return;
   if (subtype === "interrupt" && pending?.input.endsWith("late-interrupt")) {
     lateInterrupt = message.request_id;
@@ -264,7 +268,8 @@ function control(message) {
     models: [],
     output_style: "default",
     available_output_styles: [],
-    account: process.env.THC_TEST_CLAUDE_WORKER_AUTH === "api" ? {
+    account: process.env.THC_TEST_CLAUDE_WORKER_AUTH === "api" ||
+      (process.env.THC_TEST_CLAUDE_WORKER_AUTH === "warm-api" && initializeCount > 1) ? {
       apiProvider: "firstParty", apiKeySource: "fixture"
     } : {
       apiProvider: "firstParty", subscriptionType: "Claude Max"

@@ -1,6 +1,6 @@
 import { z } from "zod";
 import type { AdapterFailureDiagnostics } from "../contract.js";
-import { ClaudeProcessCleanupError } from "./process.js";
+import { ClaudeProcessCleanupError, processErrorDetails } from "./process.js";
 import type { Turn, TurnEvent } from "./types.js";
 
 type ClaudeFailureCode =
@@ -21,15 +21,16 @@ export class ClaudeSubscriptionRequiredError extends Error {}
 
 export function claudeWorkerFailure(
   error: unknown,
-  fallback: ClaudeFailure,
+  stage: AdapterFailureDiagnostics["stage"],
 ): ClaudeFailure {
+  const diagnostics = { stage, ...processErrorDetails(error) };
   if (error instanceof ClaudeVersionMismatchError)
-    return { errorCode: "versionMismatch" };
+    return { errorCode: "versionMismatch", diagnostics };
   if (error instanceof ClaudeSubscriptionRequiredError)
-    return { errorCode: "authenticationRequired" };
+    return { errorCode: "authenticationRequired", diagnostics };
   if (error instanceof ClaudeProcessCleanupError)
-    return { errorCode: "processCleanupFailed" };
-  return fallback;
+    return { errorCode: "processCleanupFailed", diagnostics };
+  return { errorCode: "processFailed", diagnostics };
 }
 
 export function claudeCleanupFailure(

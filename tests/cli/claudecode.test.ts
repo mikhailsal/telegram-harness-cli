@@ -1,5 +1,12 @@
-import { realpathSync } from "node:fs";
-import { join } from "node:path";
+import {
+  mkdirSync,
+  mkdtempSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { delimiter, join } from "node:path";
 import { expect, it, vi } from "vitest";
 import { parseConfig } from "../../src/core/config.js";
 import {
@@ -13,7 +20,12 @@ import { parseArguments } from "../../src/cli/arguments.js";
 const directory = process.cwd();
 const executable = realpathSync(process.execPath);
 
-function dependencies(version: string, authCode = 0, authMethod = "claude.ai") {
+function dependencies(
+  version: string,
+  authCode = 0,
+  authMethod = "claude.ai",
+  subscriptionType: string | null = "max",
+) {
   const env = {
     PATH: "/test/bin",
     THC_TEST_TOKEN: "test-credential",
@@ -25,13 +37,18 @@ function dependencies(version: string, authCode = 0, authMethod = "claude.ai") {
   const exec = vi.fn((program: string, args: string[]) => {
     if (program !== executable && program !== "claude")
       return Promise.reject(new Error("not installed"));
-    if (args[0] === "auth" && authCode !== 0)
+    if (args.at(-1) === "status" && authCode !== 0)
       return Promise.reject(
         Object.assign(new Error("provider diagnostics"), { code: authCode }),
       );
     const stdout =
-      args[0] === "auth"
-        ? JSON.stringify({ loggedIn: true, authMethod })
+      args.at(-1) === "status"
+        ? JSON.stringify({
+            loggedIn: true,
+            authMethod,
+            apiProvider: "firstParty",
+            subscriptionType,
+          })
         : version;
     return Promise.resolve({ stdout, stderr: "" });
   });
@@ -71,7 +88,7 @@ it("checks the Claude binary and CLI sign-in with updates disabled in subprocess
   expect(deps.exec).toHaveBeenCalledWith(executable, ["--version"], launch);
   expect(deps.exec).toHaveBeenCalledWith(
     executable,
-    ["auth", "status", "--setting-sources", ""],
+    ["--setting-sources", "", "auth", "status"],
     launch,
   );
   await expect(
@@ -118,9 +135,36 @@ it.each(["api_key", "third_party"])(
   },
 );
 
-it("selects Claude Code explicitly and when it is the only installed harness", async () => {
+it.each([null, "free"])("rejects a Claude login with tier %s", async (tier) => {
+  const deps = dependencies("2.1.337", 0, "claude.ai", tier);
+  await expect(verifyClaudeCode(config, directory, deps)).rejects.toThrow(
+    /subscription required/u,
+  );
+});
+
+it("discovers Claude from trusted PATH entries without executing it", async () => {
   const args = parseArguments(["init", "--harness", "claudecode"]);
   expect(requestedHarness(args)).toBe("claudecode");
-  const deps = dependencies("2.1.337 (Claude Code)");
-  expect(await chooseHarness(undefined, "/work", deps)).toBe("claudecode");
+  const root = mkdtempSync(join(tmpdir(), "thc-claude-path-"));
+  try {
+    const workspace = join(root, "workspace");
+    const bin = join(root, "bin");
+    mkdirSync(workspace);
+    mkdirSync(bin);
+    writeFileSync(join(bin, "claude"), "", { mode: 0o700 });
+    const deps = dependencies("2.1.337 (Claude Code)");
+    deps.env.PATH = [workspace, bin].join(delimiter);
+
+    expect(await chooseHarness(undefined, workspace, deps)).toBe("claudecode");
+    writeFileSync(join(workspace, "claude"), "", { mode: 0o700 });
+    expect(await chooseHarness(undefined, workspace, deps)).toBe("codex");
+    expect(deps.exec.mock.calls.map(([program]) => program)).toEqual([
+      "codex",
+      "agy",
+      "codex",
+      "agy",
+    ]);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
 });

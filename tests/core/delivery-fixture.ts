@@ -56,9 +56,10 @@ function activeTurn(
   id: string,
   source: Turn["source"],
   createdAt: string,
+  sessionId: string | null,
 ): Turn {
   store.createTurn({ id, entityId: "e", source, createdAt });
-  store.transitionTurn(id, "queued", "active");
+  store.transitionTurn(id, "queued", "active", { sessionId });
   const value = store.getTurn(id);
   if (!value) throw new Error("missing turn");
   return value;
@@ -85,6 +86,9 @@ export function setup(directory = "/tmp", protectedFile?: ProtectedFile) {
     channel,
     directory,
     protectedFile,
+    get sessionId() {
+      return store.getCursor("active-session") ?? "";
+    },
     config: parseConfig({
       token: protectedFile ? { file: protectedFile.path } : { env: "TOKEN" },
       allowlist: [1],
@@ -100,8 +104,11 @@ export function setup(directory = "/tmp", protectedFile?: ProtectedFile) {
     calls,
     failures,
     delivery,
-    turn: (id: string, source: Turn["source"] = "telegram") =>
-      activeTurn(store, id, source, clock.toISOString()),
+    turn: (
+      id: string,
+      source: Turn["source"] = "telegram",
+      sessionId: string | null = null,
+    ) => activeTurn(store, id, source, clock.toISOString(), sessionId),
     log,
     advance: (ms: number) => {
       clock = new Date(clock.getTime() + ms);

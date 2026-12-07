@@ -15,7 +15,7 @@ export interface ClaudeCodeOptions {
   policy: ClaudePolicy;
   version: string;
   sessionId?: string;
-  beforeSpawn(): Promise<string | void>;
+  beforeSpawn(): Promise<string | undefined>;
   wasHandedOff(sessionId: string): boolean;
   onSpawn(owner: ClaudeOwner): void;
   onHandoff(sessionId: string): void;

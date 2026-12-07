@@ -107,10 +107,11 @@ export class ClaudeCodeAdapter implements HarnessAdapter {
       if (this.retiring) await this.retire(this.retiring);
       if (!this.running(turn)) return;
       stage = "launch";
+      const warm = this.worker !== undefined;
       worker = this.worker ?? (await this.open(turn));
       if (!worker) return;
       stage = "initialize";
-      await worker.ready;
+      await (warm ? worker.verifySubscription() : worker.ready);
       if (!this.running(turn) || worker !== this.worker) return;
       stage = "handoff";
       if (!this.options.wasHandedOff(this.sessionId))
@@ -118,15 +119,11 @@ export class ClaudeCodeAdapter implements HarnessAdapter {
       turn.sent = true;
       worker.send(turn.id, text);
     } catch (error) {
-      const failure = {
-        ...claudeWorkerFailure(error, processFailed),
-        diagnostics: { stage, ...processErrorDetails(error) },
-      };
+      const failure = claudeWorkerFailure(error, stage);
       if (worker) await this.failWorker(worker, failure);
       else this.finish(turn, failure);
     }
   }
-
   private running(turn: Turn): boolean {
     return this.active === turn && !turn.stopping && !this.closed;
   }
@@ -158,7 +155,6 @@ export class ClaudeCodeAdapter implements HarnessAdapter {
     void this.drain(worker);
     return worker;
   }
-
   private async drain(worker: ClaudeWorker): Promise<void> {
     let stream: AdapterFailureDiagnostics["stream"] = "eof";
     try {
@@ -194,7 +190,6 @@ export class ClaudeCodeAdapter implements HarnessAdapter {
       });
     }
   }
-
   private receiveResult(
     worker: ClaudeWorker,
     turn: Turn,
@@ -224,7 +219,6 @@ export class ClaudeCodeAdapter implements HarnessAdapter {
     await worker.close();
     if (this.retiring === worker) this.retiring = undefined;
   }
-
   private async failWorker(
     worker: ClaudeWorker,
     result: ClaudeFailure,
@@ -267,6 +261,12 @@ export class ClaudeCodeAdapter implements HarnessAdapter {
 
   interrupt(id: string): Promise<void> {
     const turn = this.active;
+    if (
+      !turn &&
+      id === this.lastResult.id &&
+      this.options.policy.permissionMode === "bypassPermissions"
+    )
+      return this.prepareSessionRotation();
     if (turn?.id !== id) return Promise.resolve();
     turn.stopping ??= Promise.resolve().then(() => this.stop(turn));
     return turn.stopping;
