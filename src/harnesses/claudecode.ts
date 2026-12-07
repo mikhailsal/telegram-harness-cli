@@ -168,9 +168,9 @@ function savedClaudeOwner(store: Store) {
     : { ...parseProcessIdentity(saved), group: false as const };
 }
 
-function confirmExit(pid: number, exited: boolean): void {
+function confirmExit(pid: number, exited: boolean, group: boolean): void {
   if (exited) return;
-  throw new ClaudeProcessCleanupError(pid);
+  throw new ClaudeProcessCleanupError(pid, { group });
 }
 
 export async function assertClaudeProcessExited(store: Store): Promise<void> {
@@ -180,9 +180,12 @@ export async function assertClaudeProcessExited(store: Store): Promise<void> {
     ? claudeGroupExited(owner)
     : processIsAlive(owner).then((alive) => !alive);
   const confirmed = await exited.catch((error: unknown) => {
-    throw new ClaudeProcessCleanupError(owner.pid, { cause: error });
+    throw new ClaudeProcessCleanupError(owner.pid, {
+      cause: error,
+      group: owner.group,
+    });
   });
-  confirmExit(owner.pid, confirmed);
+  confirmExit(owner.pid, confirmed, owner.group);
 }
 
 async function recoverClaudeOwner(store: Store): Promise<void> {

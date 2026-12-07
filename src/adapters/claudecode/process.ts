@@ -20,9 +20,12 @@ type ClaudeGroup =
   | { state: "owned"; members: ProcessIdentity[] };
 
 export class ClaudeProcessCleanupError extends Error {
-  constructor(pid: number, options?: ErrorOptions) {
+  constructor(pid: number, options?: ErrorOptions & { group?: boolean }) {
+    const owner = options?.group
+      ? `process group ${String(pid)}`
+      : `process (PID ${String(pid)})`;
     super(
-      `A previous Claude Code process (PID ${String(pid)}) is still running or its exit could not be verified. Stop it and run thc doctor`,
+      `A previous Claude Code ${owner} is still running or its exit could not be verified. Check the remaining processes and run thc doctor`,
       options,
     );
     this.name = "ClaudeProcessCleanupError";
@@ -94,37 +97,46 @@ async function processStat(pid: number) {
 
 type ProcessStat = ReturnType<typeof parseProcessStat>;
 
-async function scannedStat(pid: number): Promise<ProcessStat | undefined> {
+async function scannedStat(
+  pid: number,
+): Promise<ProcessStat | "unreadable" | undefined> {
   try {
     return await processStat(pid);
   } catch (error) {
     // A restricted procfs can list unrelated processes whose stat is unreadable.
-    if (!denied(error) || processAccess(pid) === "allowed") throw error;
+    if (!denied(error)) throw error;
+    if (processAccess(pid) === "allowed") return "unreadable";
   }
 }
 
-function liveInGroup(
+function inGroup(
   stat: ProcessStat | undefined,
   pid: number,
 ): stat is ProcessStat {
-  return (
-    stat?.group === pid &&
-    stat.session === pid &&
-    stat.state !== "Z" &&
-    stat.state !== "X"
-  );
+  return stat?.group === pid && stat.session === pid;
 }
 
-async function liveGroupMembers(pid: number): Promise<ProcessIdentity[]> {
+function deadProcess(stat: ProcessStat): boolean {
+  return stat.state === "Z" || stat.state === "X";
+}
+
+async function scanGroup(pid: number) {
   const members: ProcessIdentity[] = [];
+  let sawDeadMember = false;
+  let incomplete = false;
   for (const entry of await readdir("/proc")) {
     if (!/^\d+$/u.test(entry)) continue;
     const member = Number(entry);
     const stat = await scannedStat(member);
-    if (liveInGroup(stat, pid))
-      members.push({ pid: member, start: stat.start });
+    if (stat === "unreadable") {
+      incomplete = true;
+      continue;
+    }
+    if (!inGroup(stat, pid)) continue;
+    if (deadProcess(stat)) sawDeadMember = true;
+    else members.push({ pid: member, start: stat.start });
   }
-  return members;
+  return { members, sawDeadMember, incomplete };
 }
 
 async function stillInGroup(
@@ -132,7 +144,12 @@ async function stillInGroup(
   member: ProcessIdentity,
 ): Promise<boolean> {
   const stat = await scannedStat(member.pid);
-  return liveInGroup(stat, group) && stat.start === member.start;
+  return (
+    stat !== "unreadable" &&
+    inGroup(stat, group) &&
+    !deadProcess(stat) &&
+    stat.start === member.start
+  );
 }
 
 async function hasMarker(pid: number, marker: string): Promise<boolean> {
@@ -177,16 +194,24 @@ async function verifiedMembers(
   return verified;
 }
 
+function emptyGroupState(pid: number, sawDeadMember: boolean): ClaudeGroup {
+  const access = processAccess(-pid);
+  // A signal-zero probe also succeeds for zombies. An empty scan with a
+  // successful probe and no observed zombie leaves the group's state unknown.
+  if (access === "gone" || (access === "allowed" && sawDeadMember))
+    return { state: "gone" };
+  return { state: "unknown" };
+}
+
 async function groupState(owner: ClaudeOwner): Promise<ClaudeGroup> {
-  if (owner.boot !== currentBoot()) return { state: "gone" };
+  if (owner.boot !== currentBoot() || processAccess(-owner.pid) === "gone")
+    return { state: "gone" };
   const leader = await processStat(owner.pid);
   if (owner.start !== null && leader && leader.start !== owner.start)
     return { state: "gone" };
-  const members = await liveGroupMembers(owner.pid);
+  const { members, sawDeadMember, incomplete } = await scanGroup(owner.pid);
   if (!members.length)
-    return {
-      state: processAccess(-owner.pid) === "denied" ? "unknown" : "gone",
-    };
+    return emptyGroupState(owner.pid, sawDeadMember && !incomplete);
   const verified = await verifiedMembers(owner, leader, members);
   return verified.length
     ? { state: "owned", members: verified }
@@ -233,9 +258,9 @@ export async function stopClaudeGroup(owner: ClaudeOwner): Promise<void> {
       await signalGroup(owner, group.members, "SIGKILL");
     if (await waitForGroup(owner)) return;
   } catch (cause) {
-    throw new ClaudeProcessCleanupError(owner.pid, { cause });
+    throw new ClaudeProcessCleanupError(owner.pid, { cause, group: true });
   }
-  throw new ClaudeProcessCleanupError(owner.pid);
+  throw new ClaudeProcessCleanupError(owner.pid, { group: true });
 }
 
 export function recordChild(

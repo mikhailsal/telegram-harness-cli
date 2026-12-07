@@ -66,7 +66,7 @@ export const catalog = {
     claudeUnsupported:
       "This command is unavailable for Claude Code. See /help.",
     claudeAuth:
-      "Claude Code needs authentication. Run claude auth login as the bridge user, then send a new message.",
+      "Claude Code needs authentication. Run claude auth login as the bridge user or check the credentials in the provider environment. Then send a new message.",
     claudeSessionLost:
       "Claude Code could not find the saved conversation. Use /new to start a new conversation and keep the Telegram history.",
     claudeVersionMismatch:
@@ -182,7 +182,7 @@ export const catalog = {
     claudeQueueOnly: "Claude Code ставит дополнения в очередь.",
     claudeUnsupported: "Эта команда недоступна для Claude Code. См. /help.",
     claudeAuth:
-      "Claude Code требует входа. Выполни claude auth login от имени пользователя моста, затем пришли новое сообщение.",
+      "Claude Code требует входа. Выполни claude auth login от имени пользователя моста или проверь учётные данные в переменных окружения провайдера. Затем пришли новое сообщение.",
     claudeSessionLost:
       "Claude Code не нашёл сохранённый разговор. Используй /new, чтобы начать новый разговор и сохранить историю в Telegram.",
     claudeVersionMismatch:

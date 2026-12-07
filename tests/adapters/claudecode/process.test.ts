@@ -1,7 +1,7 @@
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
-import { readFile } from "node:fs/promises";
+import { readdir, readFile } from "node:fs/promises";
 import { createInterface } from "node:readline";
 import { afterEach, expect, it, vi } from "vitest";
 import {
@@ -102,7 +102,9 @@ it("records an unverified launch and blocks reuse until the group exits", async 
     const record = vi.fn();
     expect(() => recordChild(pending.pid, boot, record)).toThrow();
     expect(record).toHaveBeenCalledWith(pending);
+    vi.mocked(readdir).mockClear();
     expect(await claudeGroupExited(pending)).toBe(true);
+    expect(readdir).not.toHaveBeenCalled();
   } finally {
     child.stdin.end();
     await exited;
@@ -118,6 +120,24 @@ it("drains verified tool processes after their group leader is reaped", async ()
 
     expect([undefined, "Z", "X"]).toContain(await processState(toolPid));
     expect(await claudeGroupExited(owner)).toBe(true);
+  });
+});
+
+it("keeps the launch guard closed when a live group is missing from a procfs scan", async () => {
+  await withOrphan(async (owner) => {
+    vi.mocked(readdir).mockResolvedValueOnce([]);
+    expect(await claudeGroupExited(owner)).toBe(false);
+  });
+});
+
+it("keeps a live group unconfirmed without throwing on an unreadable signalable process", async () => {
+  await withOrphan(async (owner) => {
+    await denyProcRead(`/proc/${String(process.pid)}/stat`);
+    try {
+      expect(await claudeGroupExited(owner)).toBe(false);
+    } finally {
+      vi.mocked(readFile).mockReset();
+    }
   });
 });
 

@@ -64,6 +64,9 @@ it("delivers Claude errors and resumes the same session with the next queued Tel
     await waitFor(() =>
       fake.deliveries.some((text) => text.includes("claude auth login")),
     );
+    expect(fake.deliveries).toContainEqual(
+      expect.stringContaining("credentials in the provider environment"),
+    );
     expect(
       inspect((store) => store.getCursor("first-delivery-at")),
     ).toBeUndefined();
