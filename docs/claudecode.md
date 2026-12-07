@@ -15,9 +15,10 @@ claude auth status
 
 The THC release includes Agent SDK 0.3.337 and uses your installed Claude
 Code executable. Sign in with a Claude subscription through the installed
-CLI as the bridge user. THC checks the worker's active login before sending a
-prompt and isolates it from API keys, API profiles, and provider overrides
-in the bridge environment. Sign-in stays with Claude Code.
+CLI as the bridge user. THC checks the worker reports a first-party Claude
+subscription at startup and rechecks before sending each turn to an existing
+worker. It isolates the worker from API keys, API profiles, and provider
+overrides in the bridge environment. Sign-in stays with Claude Code.
 
 ## First install
 
@@ -58,7 +59,11 @@ The executable defaults to `claude`. To select a compatible executable by
 absolute path, stop the bridge, edit `claudecode.executable` in
 `.thc/config.json`, and run `thc doctor` followed by `thc start`.
 In `workspace-write`, both the configured path and its executable must be
-outside the editable project.
+outside the editable project, and the executable must have no hard links.
+THC resolves the `PATH` directories for Claude subprocesses and keeps only
+existing directories outside the project. If none remain, it tries the
+system directories `/usr/bin` and `/bin`. Use trusted custom wrappers and
+dependencies.
 THC disables Claude Code background updates in its own subprocesses.
 Point the bridge at a dedicated, pinned executable if you update the
 interactive CLI separately. For a shared native installation,
@@ -76,8 +81,8 @@ compatibility with older THC releases. Reapply it when switching back.
 | `danger-full-access` | Claude's bypass-permissions mode. Tools can execute commands with the bridge user's privileges. Claude's single-choice questions appear in Telegram. Requires a working systemd user manager with cgroup v2. |
 
 Restricted modes use Claude Code's file-tool restrictions and exclude shell
-and MCP tools from the conversation. If you use a token file, its path must
-use literal characters that Claude can represent in a permission rule.
+and MCP tools from the conversation. In these modes, use a token file without
+hard links and choose a path that Claude can represent in a permission rule.
 Workers in all modes skip Claude Code user, project, and local settings so
 those settings cannot change the worker's billing source. Claude Code still
 applies its managed settings and uses the CLI's saved subscription sign-in.
@@ -94,6 +99,8 @@ and reserves a clean conversation while keeping Telegram history.
 In `danger-full-access`, `/stop` stops the entire worker scope. The next
 message resumes the saved conversation with a fresh worker. `/new` confirms
 the new conversation after the previous worker has stopped.
+If `/stop` cannot verify that the worker stopped, Telegram shows a cleanup
+failure notice with a pointer to the bridge log.
 
 After a restart, the bridge resumes the saved Claude session by ID. An
 interrupted turn is reported as such and is not replayed. Inspect affected
@@ -105,8 +112,8 @@ explicit compaction, generic tool approvals, and the Telegram model, effort,
 fast, and quota controls are unavailable for Claude Code.
 
 Use `thc doctor --json` to check the executable, compatible version, SDK
-availability, and CLI login status. `claudeLoginScope: "cli"` means the login
-check runs before the SDK starts the worker. If Telegram reports a version
+availability, and CLI login status. `claudeLoginScope: "cli"` identifies
+the login status reported by the installed CLI. If Telegram reports a version
 mismatch, select the compatible executable reported by
 `thc doctor` and retry with a new message. For an authentication failure,
 renew the bridge user's subscription sign-in. Use

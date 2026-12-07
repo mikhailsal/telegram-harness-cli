@@ -62,10 +62,11 @@ node /path/to/telegram-harness-cli/dist/cli/main.js init \
   --sandbox workspace-write
 ```
 
-By default, `init` enables and starts a systemd user service, then waits up to
-120 seconds for a complete, successful answer to a new message. On first setup,
-it checks the user service manager before prompting for the token.
-`--require-first-answer` fails on a delivery timeout. See
+By default, `init` enables and starts a systemd user service. During
+first-answer setup it waits up to 120 seconds for full delivery of a
+successful answer to a new Telegram message in the active session. First
+setup checks the user service manager before prompting for the token.
+`--require-first-answer` fails on timeout. See
 [setup errors](errors.md#e_first_answer_timeout) for the machine-readable result.
 The unit pins Node and records the setup PATH, appending `~/.local/bin` if
 needed. Configure custom variables such as `CODEX_HOME` or
@@ -90,18 +91,18 @@ authorization policy if it requires administrator approval.
 ### Foreground use and preparation only
 
 `--no-start` installs the CLI and unit without enabling or starting the service.
-Setup checks the harness. It verifies Antigravity's ACP handshake or Claude
-Code's version, SDK, and login status. To run without systemd:
+Setup verifies Antigravity's ACP handshake or Claude Code's version, SDK,
+and login status. For foreground use, run the following commands.
 
 ```sh
 thc init --no-start
 thc start
 ```
 
-`thc start` runs in the foreground and keeps that terminal occupied. Use a
-second terminal for inspection, and Ctrl+C to end the foreground process.
-To enable the prepared background service instead, run `thc init`
-from the configured project in a working systemd user session.
+`thc start` occupies the terminal. Inspect from a second terminal and press
+Ctrl+C to stop. Claude Code in `danger-full-access` still needs a systemd user
+manager with cgroup v2 for its worker scope. To enable the background service,
+run `thc init` from the project in a working systemd user session.
 
 ### Choosing tmux
 
@@ -123,18 +124,21 @@ for both adapters is documented in the [README](../README.md).
 
 ## Daily use
 
-Use `thc status`, `thc doctor`, and `thc tail` to inspect the bridge. `thc stop`
-stops only the process that owns the folder lock. When that process is the main
-process of the folder's systemd user service, it asks systemd to stop the
-service, found under the folder's real path or the path you gave `thc stop`
-(an older `thc init` may have used a symlinked path); otherwise it signals the
-process. A repeated stop does not cut the bridge's shutdown short. It waits up
-to 15 seconds for the bridge to exit, so `thc stop && thc init` is safe, and so is a `thc init` run
-while the service is still stopping. If the bridge is still running after
-that, `thc stop` fails with `E_ALREADY_RUNNING`. systemd can keep the unit
-stopping, for up to 90 seconds by default, while it waits for the unit's
-other processes; `thc init` reports that wait before it starts the service
-again. As a systemd user service the bridge
+Inspect the bridge with `thc status`, `thc doctor`, and `thc tail`. `thc stop`
+requests shutdown of the bridge that owns the folder lock. It uses systemd
+for the folder's service main process, checking the real path and the given
+path for older symlinked setups. For other bridge processes, it sends a
+signal. Repeated requests allow shutdown to finish. After 15 seconds,
+`thc stop` returns `E_ALREADY_RUNNING` if the bridge is still running.
+Use `thc stop && thc init` to restart. systemd can wait up to 90 seconds by
+default for the unit's remaining processes. `thc init` reports that wait
+before restarting the service.
+
+For Claude Code, `thc stop` checks the recorded worker after the bridge
+exits or when it is already down. It stops any remaining owned worker group
+or scope and returns `E_DEPENDENCY` when cleanup cannot be verified.
+
+As a systemd user service the bridge
 starts the Codex daemon in its own transient scope, so `thc stop` and bridge
 restarts neither stop Codex nor interrupt its running task; to interrupt the
 task itself, send `/stop` in Telegram. A daemon started by an older bridge

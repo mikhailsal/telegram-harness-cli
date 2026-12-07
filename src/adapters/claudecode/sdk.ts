@@ -45,8 +45,7 @@ export type ClaudePolicy = Pick<
 
 export interface ClaudeWorker {
   query: Query;
-  ready: Promise<void>;
-  verifySubscription(): Promise<void>;
+  ready(warm: boolean): Promise<void>;
   send(id: UUID, text: string): void;
   close(): Promise<void>;
   diagnostics(): Omit<AdapterFailureDiagnostics, "stage">;
@@ -175,16 +174,18 @@ export function startClaudeWorker(
       spawnClaudeCodeProcess: (options) => spawnWorker(options, launch),
     },
   });
+  const initialized = within(
+    verifyWorker(query, launch, options.version),
+    setupTimeoutMs,
+  );
   return {
     query,
-    ready: within(verifyWorker(query, launch, options.version), setupTimeoutMs),
-    verifySubscription: () =>
-      within(
-        query
-          .reinitialize()
-          .then(({ account }) => requireSubscription(account)),
-        setupTimeoutMs,
-      ),
+    async ready(warm) {
+      await initialized;
+      if (!warm) return;
+      const { account } = await within(query.reinitialize(), setupTimeoutMs);
+      requireSubscription(account);
+    },
     send: (id, text) => {
       sendPrompt(input, id, text);
     },
@@ -221,8 +222,8 @@ const subscriptionAccount = z.object({
     .string()
     .startsWith("Claude ")
     .refine((tier) => tier !== "Claude API"),
-  tokenSource: z.undefined(),
-  apiKeySource: z.undefined(),
+  tokenSource: z.undefined().optional(),
+  apiKeySource: z.undefined().optional(),
 });
 
 function requireSubscription(account: unknown): void {

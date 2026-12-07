@@ -178,6 +178,38 @@ it("blocks the next prompt if a warm worker reports API credentials", async () =
   });
 });
 
+it("keeps a pending worker cleanup failure when the user stops the turn", async () => {
+  const source = fakeClaudeExecutable.replace(
+    'const version = "2.1.337";',
+    'const version = "2.1.337"; process.env.THC_TEST_CLAUDE_WORKER_AUTH = "warm-api";',
+  );
+  const { adapter } = await setup(source);
+  expect((await submit(adapter, "subscription")).outcome).toBe("completed");
+  const retiring = Promise.withResolvers<number>();
+  const exit = Promise.withResolvers<never>();
+  vi.spyOn(claudeProcess, "stopClaudeWorker").mockImplementationOnce(
+    ({ pid }) => {
+      retiring.resolve(pid);
+      return exit.promise;
+    },
+  );
+  const { turnId } = await adapter.submit({
+    correlationId: "warm",
+    text: "fixture",
+  });
+  const pid = await retiring.promise;
+  const stopped = adapter.interrupt(turnId);
+  await Promise.resolve();
+  exit.reject(new claudeProcess.ClaudeProcessCleanupError(pid));
+
+  await stopped;
+  expect(await completion(adapter)).toMatchObject({
+    turnId,
+    errorCode: "processCleanupFailed",
+    diagnostics: { stage: "cleanup", precedingStage: "initialize" },
+  });
+});
+
 it.each([
   { invalidResultReason: "schema", replacement: { is_error: "broken" } },
   { invalidResultReason: "beforeHandoff", replacement: {} },

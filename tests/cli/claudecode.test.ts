@@ -3,10 +3,11 @@ import {
   mkdtempSync,
   realpathSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { delimiter, join } from "node:path";
+import { delimiter, dirname, join } from "node:path";
 import { expect, it, vi } from "vitest";
 import { parseConfig } from "../../src/core/config.js";
 import {
@@ -16,6 +17,7 @@ import {
 import { defaults } from "../../src/cli/context.js";
 import { chooseHarness, requestedHarness } from "../../src/cli/init-options.js";
 import { parseArguments } from "../../src/cli/arguments.js";
+import { claudeEnvironment } from "../../src/harnesses/claude-policy.js";
 
 const directory = process.cwd();
 const executable = realpathSync(process.execPath);
@@ -27,7 +29,7 @@ function dependencies(
   subscriptionType: string | null = "max",
 ) {
   const env = {
-    PATH: "/test/bin",
+    PATH: dirname(executable),
     THC_TEST_TOKEN: "test-credential",
     DISABLE_AUTOUPDATER: "0",
     ANTHROPIC_API_KEY: "fixture",
@@ -75,7 +77,7 @@ it("checks the Claude binary and CLI sign-in with updates disabled in subprocess
   const launch = {
     cwd: directory,
     env: {
-      PATH: "/test/bin",
+      PATH: dirname(executable),
       DISABLE_AUTOUPDATER: "1",
       ANTHROPIC_CONFIG_DIR: join(
         directory,
@@ -140,6 +142,68 @@ it.each([null, "free"])("rejects a Claude login with tier %s", async (tier) => {
   await expect(verifyClaudeCode(config, directory, deps)).rejects.toThrow(
     /subscription required/u,
   );
+});
+
+it("filters project PATH directories from the Claude version and sign-in checks", async () => {
+  const root = mkdtempSync(join(tmpdir(), "thc-claude-env-"));
+  try {
+    const project = join(root, "project");
+    const projectBin = join(project, "bin");
+    const links = join(root, "links");
+    const workspace = join(links, "workspace");
+    const alias = join(root, "bin-link");
+    const ambiguousPath = join(root, "path-alias");
+    const ambiguousTarget = join(root, `other${delimiter}tools`);
+    const tools = join(root, "tools");
+    mkdirSync(projectBin, { recursive: true });
+    mkdirSync(links);
+    mkdirSync(tools);
+    mkdirSync(ambiguousTarget);
+    symlinkSync(project, workspace);
+    symlinkSync(projectBin, alias);
+    symlinkSync(ambiguousTarget, ambiguousPath);
+
+    const deps = dependencies("2.1.337 (Claude Code)");
+    deps.env.PATH = [
+      "",
+      "bin",
+      projectBin,
+      alias,
+      ambiguousPath,
+      "../tools",
+    ].join(delimiter);
+    expect(await diagnoseClaudeCode(config, workspace, deps)).toMatchObject({
+      claudeLogin: "ok",
+    });
+    const launch = {
+      cwd: workspace,
+      env: {
+        PATH: realpathSync(tools),
+        DISABLE_AUTOUPDATER: "1",
+        ANTHROPIC_CONFIG_DIR: join(
+          workspace,
+          ".thc",
+          "claude-api-profiles-disabled",
+        ),
+      },
+      timeout: 5000,
+    };
+    expect(deps.exec).toHaveBeenCalledWith(executable, ["--version"], launch);
+    expect(deps.exec).toHaveBeenCalledWith(
+      executable,
+      ["--setting-sources", "", "auth", "status"],
+      launch,
+    );
+    const defaultPath = [
+      ...new Set(["/usr/bin", "/bin"].map((entry) => realpathSync(entry))),
+    ].join(delimiter);
+    expect(claudeEnvironment(config, workspace, {}).PATH).toBe(defaultPath);
+    expect(claudeEnvironment(config, workspace, { PATH: "" }).PATH).toBe(
+      defaultPath,
+    );
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
 });
 
 it("discovers Claude from trusted PATH entries without executing it", async () => {

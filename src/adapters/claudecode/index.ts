@@ -111,7 +111,7 @@ export class ClaudeCodeAdapter implements HarnessAdapter {
       worker = this.worker ?? (await this.open(turn));
       if (!worker) return;
       stage = "initialize";
-      await (warm ? worker.verifySubscription() : worker.ready);
+      await worker.ready(warm);
       if (!this.running(turn) || worker !== this.worker) return;
       stage = "handoff";
       if (!this.options.wasHandedOff(this.sessionId))
@@ -225,8 +225,10 @@ export class ClaudeCodeAdapter implements HarnessAdapter {
   ): Promise<void> {
     if (this.worker !== worker) return;
     const turn = this.active;
-    if (turn)
+    if (turn) {
+      turn.retiring = true;
       this.resolveQuestion(turn, denyClaudeTool("Claude Code stopped", true));
+    }
     const diagnostics = {
       stage: "stream" as const,
       ...turn?.startupDiagnostic,
@@ -239,7 +241,6 @@ export class ClaudeCodeAdapter implements HarnessAdapter {
     );
     if (turn) this.finish(turn, final);
   }
-
   private finish(turn: Turn, result: ClaudeResult): void {
     if (this.active !== turn) return;
     this.resolveQuestion(turn, denyClaudeTool("The turn ended", true));
@@ -248,7 +249,6 @@ export class ClaudeCodeAdapter implements HarnessAdapter {
     if (this.closed) return;
     this.emit(turn, "end", claudeTurnCompletion(turn, result));
   }
-
   private emit(turn: Turn, suffix: string, event: TurnEvent): void {
     this.events.push({
       ...event,
@@ -273,17 +273,18 @@ export class ClaudeCodeAdapter implements HarnessAdapter {
   }
   private async stop(turn: Turn): Promise<void> {
     const worker = this.worker;
-    if (!worker || !turn.sent) {
+    if (!worker) {
+      if (turn.retiring) return turn.done;
       this.finish(turn, processFailed);
       return;
     }
-    if (this.options.policy.permissionMode === "bypassPermissions") {
-      await this.failWorker(worker, {
+    const fullAccess =
+      this.options.policy.permissionMode === "bypassPermissions";
+    if (fullAccess || !turn.sent)
+      return this.failWorker(worker, {
         ...processFailed,
         diagnostics: { stage: "interrupt" },
       });
-      return;
-    }
     try {
       const interrupt = worker.query.interrupt();
       this.resolveQuestion(
@@ -341,7 +342,6 @@ export class ClaudeCodeAdapter implements HarnessAdapter {
       signal.removeEventListener("abort", cancel);
     });
   }
-
   private cancelQuestion(turn: Turn, id: string): void {
     if (turn.question?.id !== id) return;
     this.resolveQuestion(

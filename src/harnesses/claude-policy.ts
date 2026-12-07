@@ -14,6 +14,8 @@ import {
   type Config,
 } from "../core/config.js";
 
+const defaultSearchPath = "/usr/bin:/bin";
+
 export function claudeEnvironment(
   config: Config,
   cwd: string,
@@ -26,6 +28,8 @@ export function claudeEnvironment(
         !/^(?:ANTHROPIC_|CLAUDE_|CCR_|CLAUDECODE$)/u.test(name),
     ),
   );
+  if (config.sandbox === "workspace-write")
+    child.PATH = trustedSearchPath(cwd, child.PATH);
   // Keep the CLI's subscription login, but isolate API profiles even if a
   // default Anthropic profile would otherwise take over on login expiry.
   const profiles = resolve(cwd, ".thc", "claude-api-profiles-disabled");
@@ -43,7 +47,7 @@ export function claudeEnvironment(
 
 function resolveCommand(command: string, cwd: string, env: NodeJS.ProcessEnv) {
   if (command.includes(sep)) return resolve(cwd, command);
-  for (const directory of (env.PATH ?? "/usr/bin:/bin").split(delimiter)) {
+  for (const directory of (env.PATH ?? defaultSearchPath).split(delimiter)) {
     const candidate = resolve(cwd, directory, command);
     try {
       accessSync(candidate, constants.X_OK);
@@ -64,6 +68,39 @@ function inside(directory: string, path: string): boolean {
     !fromRoot.startsWith(`..${sep}`) &&
     !isAbsolute(fromRoot)
   );
+}
+
+function trustedSearchPath(cwd: string, path: string | undefined): string {
+  const workspace = resolve(cwd);
+  const canonicalWorkspace = realpathSync(workspace);
+  const trustedDirectories = (value: string) =>
+    value.split(delimiter).flatMap((entry) => {
+      const directory = resolve(canonicalWorkspace, entry);
+      if (inside(workspace, directory) || inside(canonicalWorkspace, directory))
+        return [];
+      try {
+        const canonical = realpathSync(directory);
+        return !canonical.includes(delimiter) &&
+          !inside(canonicalWorkspace, canonical) &&
+          statSync(canonical).isDirectory()
+          ? [canonical]
+          : [];
+      } catch {
+        return [];
+      }
+    });
+  const requested = trustedDirectories(path ?? defaultSearchPath);
+  const directories = requested.length
+    ? requested
+    : trustedDirectories(defaultSearchPath);
+  if (!directories.length)
+    throw new ConfigurationError([
+      {
+        path: "PATH",
+        message: "Workspace-write requires a PATH outside the editable project",
+      },
+    ]);
+  return [...new Set(directories)].join(delimiter);
 }
 
 export function trustedClaudeExecutable(

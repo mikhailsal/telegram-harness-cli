@@ -131,7 +131,7 @@ export async function chooseHarness(
   const installed = await Promise.all(
     harnessIds.map((id) =>
       id === "claudecode"
-        ? hasTrustedClaudeOnPath(directory, deps.env)
+        ? Promise.resolve(hasTrustedClaudeOnPath(directory, deps.env))
         : programVersion(id, directory, deps),
     ),
   );

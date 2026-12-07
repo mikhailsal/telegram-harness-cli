@@ -138,11 +138,10 @@ it.each(["running", "absent"])(
           group: true,
         });
       });
-    await expect(stop(root, deps)).rejects.toMatchObject({
-      info: {
-        code: "E_DEPENDENCY",
-        what: expect.stringContaining("exit could not be verified"),
-      },
+    const stopped = stop(root, deps);
+    await expect(stopped).rejects.toThrow("exit could not be verified");
+    await expect(stopped).rejects.toMatchObject({
+      info: { code: "E_DEPENDENCY" },
     });
     expect(cleanup).toHaveBeenCalledOnce();
     expect(await readLockOwner(root)).toBeUndefined();

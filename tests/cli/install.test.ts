@@ -188,6 +188,30 @@ it.each(["codex", "agy"])(
   },
 );
 
+async function seedBlockedClaudeSwitch(state: string, activeTurn: boolean) {
+  const store = openStore(join(state, "store.db"));
+  try {
+    const createdAt = "2026-01-01T00:00:00Z";
+    store.putEntity({ id: "project", directory, botId: "123", createdAt });
+    store.setCursor("entity-id", "project");
+    if (activeTurn) {
+      store.createTurn({
+        id: "turn",
+        entityId: "project",
+        source: "telegram",
+        createdAt,
+      });
+      expect(store.transitionTurn("turn", "queued", "submitting")).toBe(true);
+    } else {
+      const owner = await processIdentity(process.pid);
+      if (!owner) throw new Error("Cannot identify test worker");
+      store.setCursor("claudecode-process", JSON.stringify(owner));
+    }
+  } finally {
+    store.close();
+  }
+}
+
 it.each([
   { reason: "an active turn", code: 3, error: "E_CONFIG" },
   { reason: "an unverified worker", code: 4, error: "E_DEPENDENCY" },
@@ -210,27 +234,7 @@ it.each([
     writeFileSync(configPath, config);
     const pin = join(state, "version");
     writeFileSync(pin, "2.0.0\n");
-    const store = openStore(join(state, "store.db"));
-    try {
-      const createdAt = "2026-01-01T00:00:00Z";
-      store.putEntity({ id: "project", directory, botId: "123", createdAt });
-      store.setCursor("entity-id", "project");
-      if (reason === "an active turn") {
-        store.createTurn({
-          id: "turn",
-          entityId: "project",
-          source: "telegram",
-          createdAt,
-        });
-        expect(store.transitionTurn("turn", "queued", "submitting")).toBe(true);
-      } else {
-        const owner = await processIdentity(process.pid);
-        if (!owner) throw new Error("Cannot identify test worker");
-        store.setCursor("claudecode-process", JSON.stringify(owner));
-      }
-    } finally {
-      store.close();
-    }
+    await seedBlockedClaudeSwitch(state, reason === "an active turn");
     let output = "";
     const result = await run(
       ["init", "--harness", "codex", "--to", target, "--no-start", "--json"],

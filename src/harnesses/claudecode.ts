@@ -93,6 +93,23 @@ export function claudeSdkAvailable(): Promise<boolean> {
   );
 }
 
+const claudeAuthStatus = z.object({
+  loggedIn: z.boolean(),
+  authMethod: z.string(),
+  apiProvider: z.string().optional(),
+  subscriptionType: z.string().nullish(),
+});
+
+function classifyClaudeLogin(status: z.infer<typeof claudeAuthStatus>) {
+  if (!status.loggedIn) return "sign-in required";
+  return status.authMethod === "claude.ai" &&
+    status.apiProvider === "firstParty" &&
+    status.subscriptionType &&
+    status.subscriptionType !== "free"
+    ? "ok"
+    : "subscription required";
+}
+
 export async function claudeCodeLogin(
   config: Config,
   cwd: string,
@@ -111,21 +128,7 @@ export async function claudeCodeLogin(
         timeout: 5000,
       },
     );
-    const status = z
-      .object({
-        loggedIn: z.boolean(),
-        authMethod: z.string(),
-        apiProvider: z.string().optional(),
-        subscriptionType: z.string().nullish(),
-      })
-      .parse(JSON.parse(stdout));
-    if (!status.loggedIn) return "sign-in required";
-    return status.authMethod === "claude.ai" &&
-      status.apiProvider === "firstParty" &&
-      status.subscriptionType &&
-      status.subscriptionType !== "free"
-      ? "ok"
-      : "subscription required";
+    return classifyClaudeLogin(claudeAuthStatus.parse(JSON.parse(stdout)));
   } catch (error) {
     if (error instanceof ConfigurationError) throw error;
     return error instanceof Error && "code" in error && error.code === 1

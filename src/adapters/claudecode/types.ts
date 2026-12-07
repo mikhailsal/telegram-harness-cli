@@ -34,6 +34,7 @@ export interface Turn {
   settle(): void;
   sent: boolean;
   progress: boolean;
+  retiring?: boolean;
   stopping?: Promise<void>;
   question: Question | undefined;
   startupDiagnostic?: AdapterFailureDiagnostics | undefined;
