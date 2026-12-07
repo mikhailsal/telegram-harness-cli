@@ -304,6 +304,17 @@ async function initCredentials(
     secret: await tokenValue({ file: tokenPath }, directory, deps),
   };
 }
+function verifyHarnessForInit(
+  directory: string,
+  config: Awaited<ReturnType<typeof loadConfig>>,
+  deps: CliDependencies,
+): Promise<void> {
+  if (config.harness === "agy") return verifyAgy(config, directory, deps);
+  if (config.harness === "claudecode")
+    return verifyClaudeCode(config, directory, deps);
+  return verifyCodex(directory, config, deps);
+}
+
 async function completeInit(
   args: Arguments,
   deps: CliDependencies,
@@ -318,10 +329,7 @@ async function completeInit(
     switching ??
     prior ??
     (await configForInit(args, deps, directory, tokenPath ?? "", secret));
-  if (config.harness === "agy") await verifyAgy(config, directory, deps);
-  else if (config.harness === "claudecode")
-    await verifyClaudeCode(config, directory, deps);
-  else await verifyCodex(directory, config, deps);
+  await verifyHarnessForInit(directory, config, deps);
   if (!args.flags.has("no-start")) await warnIfLingerDisabled(directory, deps);
   const version = await install(
     {

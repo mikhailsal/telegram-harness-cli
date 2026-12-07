@@ -176,8 +176,7 @@ export const catalog = {
     claudeWelcome:
       "Подключён к Claude Code. Пришли задачу или файл. Сообщения ждут в очереди. /status показывает состояние моста, /stop прерывает задачу, /new начинает новый разговор.",
     claudeQueueOnly: "Claude Code ставит дополнения в очередь.",
-    claudeUnsupported:
-      "Эта команда недоступна для Claude Code. См. /help.",
+    claudeUnsupported: "Эта команда недоступна для Claude Code. См. /help.",
     claudeAuth:
       "Claude Code требует входа. Выполни claude auth login от имени пользователя моста, затем пришли новое сообщение.",
     claudeSessionLost:

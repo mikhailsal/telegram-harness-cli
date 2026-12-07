@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { randomUUID, type UUID } from "node:crypto";
 import type {
   PermissionResult,
   SDKMessage,
@@ -57,7 +57,7 @@ interface Question {
   resolve(result: PermissionResult): void;
 }
 interface Turn {
-  id: string;
+  id: UUID;
   correlationId: string;
   done: Promise<void>;
   settle(): void;
@@ -116,7 +116,7 @@ export class ClaudeCodeAdapter implements HarnessAdapter {
   submit(input: AdapterInput): Promise<{ turnId: string }> {
     if (this.closed || this.active)
       return Promise.reject(new Error("Claude Code is not idle"));
-    const done = Promise.withResolvers<void>();
+    const done: PromiseWithResolvers<void> = Promise.withResolvers();
     const turn: Turn = {
       id: randomUUID(),
       correlationId: input.correlationId,
@@ -331,7 +331,9 @@ export class ClaudeCodeAdapter implements HarnessAdapter {
       );
     const id = randomUUID();
     const answer = Promise.withResolvers<PermissionResult>();
-    const cancel = () => this.cancelQuestion(turn, id);
+    const cancel = () => {
+      this.cancelQuestion(turn, id);
+    };
     turn.question = { id, input, questions, resolve: answer.resolve };
     signal.addEventListener("abort", cancel, { once: true });
     this.emit(turn, `ask/${id}`, {
@@ -339,9 +341,9 @@ export class ClaudeCodeAdapter implements HarnessAdapter {
       requestId: id,
       questions,
     });
-    return answer.promise.finally(() =>
-      signal.removeEventListener("abort", cancel),
-    );
+    return answer.promise.finally(() => {
+      signal.removeEventListener("abort", cancel);
+    });
   }
 
   private cancelQuestion(turn: Turn, id: string): void {
@@ -362,24 +364,20 @@ export class ClaudeCodeAdapter implements HarnessAdapter {
     question?.resolve(result);
   }
 
-  async approve(decision: ApprovalDecision): Promise<void> {
-    const turn = this.active;
-    const question = turn?.question;
-    if (
-      !turn ||
-      !this.running(turn) ||
-      !question ||
-      question.id !== decision.requestId
-    )
-      throw new Error("The Claude Code question is no longer active");
-    this.resolveQuestion(
-      turn,
-      answerClaudeQuestion(
+  approve(decision: ApprovalDecision): Promise<void> {
+    return new Promise((resolve) => {
+      const turn = this.active;
+      const question = turn?.question;
+      if (!turn || !this.running(turn) || question?.id !== decision.requestId)
+        throw new Error("The Claude Code question is no longer active");
+      const result = answerClaudeQuestion(
         question.input,
         question.questions,
         decision.decision,
-      ),
-    );
+      );
+      this.resolveQuestion(turn, result);
+      resolve();
+    });
   }
 
   close(): Promise<void> {

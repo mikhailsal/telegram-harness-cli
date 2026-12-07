@@ -244,16 +244,15 @@ it.each([
       [...tools].sort(),
     );
     expect(expectFlag(args, "--disallowedTools")).toBe("mcp__*");
-    expect(JSON.parse(expectFlag(args, "--settings")) as unknown).toMatchObject(
-      {
-        permissions: {
-          deny: expect.arrayContaining([
-            "Edit(./.thc/**)",
-            `Read(/${join(directory, "bot-token")})`,
-            `Edit(/${join(directory, "bot-token")})`,
-          ]),
-        },
-      },
+    const settings = JSON.parse(expectFlag(args, "--settings")) as {
+      permissions?: { deny?: unknown };
+    };
+    expect(settings.permissions?.deny).toEqual(
+      expect.arrayContaining([
+        "Edit(./.thc/**)",
+        `Read(/${join(directory, "bot-token")})`,
+        `Edit(/${join(directory, "bot-token")})`,
+      ]),
     );
     expect(adapter.capabilities.has("approve")).toBe(
       sandbox === "workspace-write",

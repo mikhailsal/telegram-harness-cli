@@ -157,7 +157,8 @@ profile = "typescript"
 target = "node"
 root = "."
 source = ["src", "scripts"]
-tests = { unit = ["tests/fakes", "tests/live", "tests/adapters", "tests/channels", "tests/cli", "tests/core", "tests/history", "tests/store"], integration = ["tests/integration"], e2e = ["tests/crash", "tests/e2e"] }
+# The Claude scenarios also run in the unit suite for V8 coverage.
+tests = { unit = ["tests/fakes", "tests/live", "tests/adapters", "tests/channels", "tests/cli", "tests/core", "tests/history", "tests/store"], integration = ["tests/integration", "tests/adapters/claudecode"], e2e = ["tests/crash", "tests/e2e"] }
 capabilities = ["cli", "database", "migrations", "queues", "authorization"]
 scenarios = "scenarios.toml"
 

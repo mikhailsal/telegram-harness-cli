@@ -43,7 +43,9 @@ it("keeps the locked application runtime portable with the SDK", async () => {
   const lockfile: unknown = JSON.parse(
     await readFile(new URL("../../package-lock.json", import.meta.url), "utf8"),
   );
-  expect(() => requirePortableRuntimeDependencies(lockfile)).not.toThrow();
+  expect(() => {
+    requirePortableRuntimeDependencies(lockfile);
+  }).not.toThrow();
 });
 
 async function createBundleFixture(): Promise<{

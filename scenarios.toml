@@ -104,10 +104,8 @@ tests = [
   "tests/adapters/claudecode/adapter.test.ts::keeps the next turn active when an earlier interrupt receipt fails late",
   "tests/adapters/claudecode/adapter.test.ts::waits for the owned tool process to stop before releasing the worker",
   "tests/adapters/claudecode/process.test.ts::records an unverified launch and blocks reuse until the group exits",
-  "tests/core/delivery.test.ts::counts the first fully delivered successful answer after an earlier failure",
-  "tests/core/delivery.test.ts::blocks the configured credential file in fresh and recovered attachments",
-  "tests/core/claudecode-runtime.test.ts::delivers Claude errors and resumes the same session with the next queued Telegram turn",
-  "tests/core/claudecode-runtime.test.ts::rotates an idle Claude worker and gives the next Telegram turn a new session",
+  "tests/adapters/claudecode/runtime.test.ts::delivers Claude errors and resumes the same session with the next queued Telegram turn",
+  "tests/adapters/claudecode/runtime.test.ts::rotates an idle Claude worker and gives the next Telegram turn a new session",
 ]
 boundary = "The pinned SDK over real pipes to a fake Claude executable, with SQLite and local Telegram delivery fixtures."
 
@@ -119,7 +117,7 @@ level = "integration"
 stage = "commit"
 requirements = ["cli.flows"]
 tests = [
-  "tests/core/claudecode-runtime.test.ts::routes a Claude question through the existing Telegram buttons",
+  "tests/adapters/claudecode/runtime.test.ts::routes a Claude question through the existing Telegram buttons",
   "tests/adapters/claudecode/adapter.test.ts::cancels the pending question on stop and rejects a late answer",
 ]
 boundary = "The real SDK permission callback, a fake Claude tool request, and the Telegram owner routing fixture."

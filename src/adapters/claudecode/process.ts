@@ -8,7 +8,10 @@ export interface ClaudeOwner {
   start: string | null;
   boot: string;
 }
-type ProcessIdentity = { pid: number; start: string };
+interface ProcessIdentity {
+  pid: number;
+  start: string;
+}
 
 let bootId: string | undefined;
 
@@ -23,9 +26,9 @@ export function within<T>(work: Promise<T>, ms: number): Promise<T> {
   const expired = Promise.withResolvers<never>();
   const timeout = new Error("Claude Code did not respond in time");
   const timer = setTimeout(expired.reject, ms, timeout).unref();
-  return Promise.race([work, expired.promise]).finally(() =>
-    clearTimeout(timer),
-  );
+  return Promise.race([work, expired.promise]).finally(() => {
+    clearTimeout(timer);
+  });
 }
 
 function missing(error: unknown): boolean {

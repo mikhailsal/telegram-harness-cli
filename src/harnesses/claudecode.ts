@@ -210,8 +210,12 @@ function adapter(
     ...(sessionId ? { sessionId } : {}),
     beforeSpawn: () => checkLaunch(context),
     wasHandedOff: (id) => store.getCursor(startedCursor) === id,
-    onSpawn: (owner) => recordProcess(store, owner),
-    onHandoff: (id) => store.setCursor(startedCursor, id),
+    onSpawn: (owner) => {
+      recordProcess(store, owner);
+    },
+    onHandoff: (id) => {
+      store.setCursor(startedCursor, id);
+    },
   });
 }
 

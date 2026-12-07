@@ -1,4 +1,5 @@
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
+import type { UUID } from "node:crypto";
 import { Readable } from "node:stream";
 import type {
   Options,
@@ -39,7 +40,7 @@ export type ClaudePolicy = Pick<
 export interface ClaudeWorker {
   query: Query;
   ready: Promise<void>;
-  send(id: string, text: string): void;
+  send(id: UUID, text: string): void;
   close(): Promise<void>;
 }
 
@@ -68,14 +69,15 @@ interface WorkerOptions {
   policy: ClaudePolicy;
   version: string;
   session: { sessionId: string } | { resume: string };
-  onSpawn(owner: ClaudeOwner): void;
+  onSpawn: (owner: ClaudeOwner) => void;
   canUseTool: NonNullable<Options["canUseTool"]>;
 }
 
 interface WorkerLaunch {
   owner: PromiseWithResolvers<ClaudeOwner>;
   boot: string;
-  record(owner: ClaudeOwner): void;
+  record: (owner: ClaudeOwner) => void;
+  knownOwner?: ClaudeOwner;
   child?: ChildProcessWithoutNullStreams;
 }
 
@@ -98,7 +100,11 @@ function spawnWorker(
   child.once("error", launch.owner.reject);
   if (child.pid !== undefined) {
     try {
-      launch.owner.resolve(recordChild(child.pid, launch.boot, launch.record));
+      const owner = recordChild(child.pid, launch.boot, (identified) => {
+        if (identified.start !== null) launch.knownOwner = identified;
+        launch.record(identified);
+      });
+      launch.owner.resolve(owner);
     } catch (error) {
       launch.owner.reject(error);
     }
@@ -106,7 +112,7 @@ function spawnWorker(
   return child;
 }
 
-function sendPrompt(input: Readable, id: string, text: string): void {
+function sendPrompt(input: Readable, id: UUID, text: string): void {
   input.push({
     type: "user",
     uuid: id,
@@ -119,7 +125,12 @@ export function startClaudeWorker(
   sdk: Sdk,
   options: WorkerOptions,
 ): ClaudeWorker {
-  const input = new Readable({ objectMode: true, read() {} });
+  const input = new Readable({
+    objectMode: true,
+    read() {
+      // The adapter pushes each prompt when it submits the turn.
+    },
+  });
   const launch: WorkerLaunch = {
     owner: Promise.withResolvers<ClaudeOwner>(),
     boot: currentBoot(),
@@ -151,7 +162,9 @@ export function startClaudeWorker(
   return {
     query,
     ready,
-    send: (id, text) => sendPrompt(input, id, text),
+    send: (id, text) => {
+      sendPrompt(input, id, text);
+    },
     close: () =>
       (close ??= closeWorker(input, query, launch).catch((error: unknown) => {
         close = undefined;
@@ -166,7 +179,7 @@ async function closeWorker(
   launch: WorkerLaunch,
 ): Promise<void> {
   const owner = await within(launch.owner.promise, shutdownTimeoutMs).catch(
-    () => undefined,
+    () => launch.knownOwner,
   );
   try {
     if (owner) await stopClaudeGroup(owner);
@@ -183,8 +196,10 @@ async function waitForChildExit(
 ): Promise<void> {
   if (child.pid === undefined) return;
   if (child.exitCode !== null || child.signalCode !== null) return;
-  const exited = Promise.withResolvers<void>();
-  const onExit = () => exited.resolve();
+  const exited: PromiseWithResolvers<void> = Promise.withResolvers();
+  const onExit = () => {
+    exited.resolve();
+  };
   child.once("exit", onExit);
   try {
     await within(exited.promise, shutdownTimeoutMs);

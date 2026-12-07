@@ -22,14 +22,14 @@ it("records an unverified launch and blocks reuse until the group exits", async 
     expect(await claudeGroupExited({ ...pending, boot: "previous" })).toBe(
       true,
     );
-    child.stdin?.end();
+    child.stdin.end();
     await exited;
     const record = vi.fn();
     expect(() => recordChild(pending.pid, boot, record)).toThrow();
     expect(record).toHaveBeenCalledWith(pending);
     expect(await claudeGroupExited(pending)).toBe(true);
   } finally {
-    child.stdin?.end();
+    child.stdin.end();
     await exited;
   }
 });

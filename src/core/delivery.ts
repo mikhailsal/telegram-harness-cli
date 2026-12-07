@@ -249,22 +249,18 @@ export class Delivery {
   ): Promise<void> {
     const { store } = this.context;
     const sentAt = this.context.now().toISOString();
+    const author = chunk.author ?? "assistant";
     const marked = store.markSent(row.id, messageId, {
       id: randomUUID(),
       chatId: row.chatId,
       telegramMessageId: messageId,
-      author: chunk.author ?? "assistant",
+      author,
       sentAt,
       text,
       turnId: row.turnId,
       possiblyDuplicated: row.possiblyDuplicated,
     });
-    if (
-      !marked ||
-      row.chunk < 0 ||
-      (chunk.author !== undefined && chunk.author !== "assistant")
-    )
-      return;
+    if (!marked || row.chunk < 0 || author !== "assistant") return;
     const turn = store.getTurn(row.turnId);
     if (
       !turn ||

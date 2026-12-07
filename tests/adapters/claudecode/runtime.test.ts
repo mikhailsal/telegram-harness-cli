@@ -1,17 +1,20 @@
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
-import { startBridge } from "../../src/core/runtime.js";
-import { fakeClaudeExecutable } from "../fakes/claudecode.js";
+import { startBridge } from "../../../src/core/runtime.js";
+import { fakeClaudeExecutable } from "../../fakes/claudecode.js";
 import {
   channel,
   config,
   directory,
-  event,
+  event as fixtureEvent,
   FakeChannel,
   inspect,
   waitFor,
-} from "./runtime-fixture.js";
+} from "../../core/runtime-fixture.js";
+
+if (fixtureEvent.kind !== "message") throw new Error("Missing fixture message");
+const event = fixtureEvent;
 
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -103,7 +106,8 @@ it("routes a Claude question through the existing Telegram buttons", async () =>
   try {
     await waitFor(() => fake.notices.includes("What should Claude do?"));
     const request = inspect((store) => store.listRequests(["pending"])[0]);
-    expect(request?.kind).toBe("question");
+    if (request?.kind !== "question")
+      throw new Error("Missing pending Claude question");
     fake.updates = [
       {
         ...event,
@@ -111,7 +115,7 @@ it("routes a Claude question through the existing Telegram buttons", async () =>
         updateId: event.updateId + 1,
         messageId: 71,
         callbackId: "build-button",
-        data: `p:${request?.id}:q0-0`,
+        data: `p:${request.id}:q0-0`,
       },
     ];
     await waitFor(() =>
@@ -120,9 +124,9 @@ it("routes a Claude question through the existing Telegram buttons", async () =>
       ),
     );
     expect(acknowledge).toHaveBeenCalledWith("build-button");
-    expect(
-      inspect((store) => store.getRequest(request?.id ?? "")?.status),
-    ).toBe("answered");
+    expect(inspect((store) => store.getRequest(request.id)?.status)).toBe(
+      "answered",
+    );
   } finally {
     await stop();
   }
