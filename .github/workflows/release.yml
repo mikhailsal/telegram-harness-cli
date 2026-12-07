@@ -35,3 +35,53 @@ jobs:
           path: release-assets
           if-no-files-found: error
           retention-days: 14
+
+  verify-portable-runtime:
+    needs: verify-record
+    strategy:
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version-file: .nvmrc
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-assets-${{ github.ref_name }}
+          path: release-assets
+      - name: Verify the archived SDK and external executable selection offline
+        working-directory: release-assets
+        run: |
+          sha256sum --check telegram-harness-cli.tar.gz.sha256
+          tar -xzf telegram-harness-cli.tar.gz
+          cd package
+          timeout 15s node --input-type=module <<'NODE'
+          import assert from "node:assert/strict";
+          import { getSessionInfo, query } from "@anthropic-ai/claude-agent-sdk";
+
+          assert.equal(typeof getSessionInfo, "function");
+          const executable = "/bin/true";
+          let selected = false;
+          try {
+            const session = query({
+              prompt: "Check the archive",
+              options: {
+                pathToClaudeCodeExecutable: executable,
+                spawnClaudeCodeProcess: ({ command }) => {
+                  assert.equal(command, executable);
+                  selected = true;
+                  throw new Error("The smoke check stops before spawning Claude Code");
+                },
+              },
+            });
+            await session.initializationResult();
+          } catch (error) {
+            if (!selected) throw error;
+          }
+          assert.ok(selected, "the SDK must select the supplied executable");
+          NODE

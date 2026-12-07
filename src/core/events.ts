@@ -121,6 +121,11 @@ export class AdapterEvents {
     return true;
   }
   private async completedEvent(event: AdapterEvent, turn: Turn): Promise<void> {
+    if (this.ctx.config.harness === "claudecode" && event.outcome === "failed")
+      this.ctx.log("claudecode.turn-failed", {
+        turn: turn.id,
+        code: event.errorCode,
+      });
     const key = `secret-interrupt/${turn.id}`;
     if (event.turnId === this.ctx.store.getCursor(key))
       this.ctx.store.setCursor(key, "");

@@ -54,3 +54,13 @@ it("the built renderer removes hidden content without removing code literals", (
   expect(result.stdout).not.toContain("hidden-value");
   expect(result.stdout).toContain("literal");
 });
+
+it("advertises the Claude Code harness and rejects unknown selectors before setup", () => {
+  const help = command(["init", "--help"]);
+  expect(help.status).toBe(0);
+  expect(help.stdout).toContain("codex | agy | claudecode");
+  const rejected = command(["init", "--harness", "unknown"]);
+  expect(rejected.status).toBe(2);
+  expect(rejected.stderr).toContain("E_USAGE");
+  expect(rejected.stderr).toContain("thc init --help");
+});

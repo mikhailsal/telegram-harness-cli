@@ -2,17 +2,16 @@
 
 ## First start
 
-Run the [README quickstart](../README.md#getting-started) from your project.
-It downloads the installer completely before running it. The installer verifies
-the GitHub release archive's SHA-256 digest and reuses verified extractions.
-Pass `--release VERSION` after `thc-install` to select a packaged release or
-`--source` to build a fixed commit on `main` with locked dependencies.
-The installer builds `main` while the latest release is `v0.3.0`, which
-predates installation archives.
+From your project directory, follow the quickstart for
+[Codex](../README.md#getting-started), [Antigravity](agy.md), or
+[Claude Code](claudecode.md). Each downloads and then runs the installer.
+The installer checks GitHub archive digests (SHA-256) and reuses verified
+extractions. After `thc-install`, `--release VERSION` selects a packaged release and
+`--source` builds a fixed `main` commit with locked dependencies.
 
-Setup reuses compatible Node/npm and any existing Codex. It installs missing
-Node 24.22.0 and Codex 0.169.0 in persistent per-user directories. Interactive
-setup starts native Codex login when needed.
+Setup reuses compatible Node/npm or installs Node 24.22.0. Codex setup reuses
+the CLI or installs 0.169.0 in a persistent per-user directory.
+Interactive setup starts native Codex login as needed.
 
 Plain `init` prompts for a bot token without echoing it, verifies its identity
 with Telegram, and stores it outside the workspace with mode 0600. The bot's
@@ -40,10 +39,11 @@ wait and starts the service again when the stop finishes. When the folder
 keeps a version whose database schema differs from the installer's, setup
 leaves the database untouched and skips that wait, so the kept version can
 still open it.
-Use `thc update` for the latest packaged release or `thc init --to VERSION`
-to select an installed compatible version. While idle, switch with
-`--harness codex` or `--harness agy` and optionally set `--sandbox`.
-See the [Antigravity guide](agy.md) to upgrade an older installation.
+`thc update` installs the latest release. `thc init --to VERSION` selects a
+compatible installed version. While idle, switch with `--harness codex`,
+`--harness agy`, or `--harness claudecode`, optionally setting `--sandbox`.
+For older installations, see [Antigravity setup](agy.md#switch-an-existing-project)
+and [Claude Code setup](claudecode.md#switch-an-existing-bot).
 Conflicting `--user-id`, `--token-file`, or same-harness `--sandbox` values
 return `E_CONFIG`. Edit `.thc/config.json`, then run `thc stop` and `thc init`
 to reload. `--dir PATH` selects or creates a project folder. Concurrent setups
@@ -62,10 +62,10 @@ node /path/to/telegram-harness-cli/dist/cli/main.js init \
   --sandbox workspace-write
 ```
 
-By default, `init` enables and starts a systemd user service and waits up to
-120 seconds for a new message to receive its first answer. It checks the user
-service manager before requesting a token for a new setup. Use
-`--require-first-answer` to make a delivery timeout fail the command. See
+By default, `init` enables and starts a systemd user service, then waits up to
+120 seconds for a complete, successful answer to a new message. On first setup,
+it checks the user service manager before prompting for the token.
+`--require-first-answer` fails on a delivery timeout. See
 [setup errors](errors.md#e_first_answer_timeout) for the machine-readable result.
 The unit pins Node and records the setup PATH, appending `~/.local/bin` if
 needed. Configure custom variables such as `CODEX_HOME` or
@@ -90,8 +90,8 @@ authorization policy if it requires administrator approval.
 ### Foreground use and preparation only
 
 `--no-start` installs the CLI and unit without enabling or starting the service.
-It checks the selected agent, including Antigravity's ACP handshake. Sign-in
-may still be required when a conversation opens. To run without systemd:
+Setup checks the harness. It verifies Antigravity's ACP handshake or Claude
+Code's version, SDK, and login status. To run without systemd:
 
 ```sh
 thc init --no-start
@@ -141,8 +141,9 @@ task itself, send `/stop` in Telegram. A daemon started by an older bridge
 still belongs to the bridge unit. Once no task is running in any Codex client
 that shares `CODEX_HOME`, run `systemctl --user stop <unit>` (find it with
 `systemctl --user list-units 'thc-*'`), `codex app-server daemon stop`, then
-`thc init`. `thc attach` waits for the
-active turn; `thc attach --now` requests an interrupt when the turn is known.
+`thc init`. For Codex and Antigravity, `thc attach` waits for the active turn.
+`thc attach --now` requests an interrupt when the turn is known. Continue
+Claude Code conversations in Telegram.
 
 With the Codex protocol adapter or Antigravity ACP, send `/usage` in Telegram
 to see the percentage used for each subscription quota window. When the
@@ -151,8 +152,9 @@ configured time zone. Codex reads quotas from app-server using its ChatGPT
 sign-in. For Codex in tmux mode, use `/status` in the Codex terminal.
 See [Antigravity setup](agy.md) for its quota support.
 
-In Telegram, `/mode queue|steer` controls follow-ups and `/format rich|regular`
-selects the next turn's answer format. The mode chooser, confirmations and
+`/mode queue|steer` controls Telegram follow-ups for Codex and Antigravity.
+Claude Code queues them. `/format rich|regular` selects the next turn's
+answer format. The mode chooser, confirmations and
 Telegram status use the same names: Queue and Steer (send immediately), with
 localized explanations. Without an argument, either command opens
 a chooser. Direct arguments and button selections produce the same temporary

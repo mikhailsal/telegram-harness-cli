@@ -1,109 +1,10 @@
-import { afterEach, expect, it, vi } from "vitest";
-import { TelegramChannel } from "../../src/channels/index.js";
-import { Delivery } from "../../src/core/delivery.js";
-import { parseConfig } from "../../src/core/config.js";
-import type { RuntimeContext } from "../../src/core/context.js";
-import { openStore } from "../../src/store/index.js";
-import type { Turn } from "../../src/store/index.js";
+import { link, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { expect, it, vi } from "vitest";
+import { renderOutgoing } from "../../src/channels/index.js";
+import { setup } from "./delivery-fixture.js";
 
-const stores: ReturnType<typeof openStore>[] = [];
-afterEach(() => {
-  for (const store of stores.splice(0)) store.close();
-});
-function transport() {
-  const calls: { method: string; body: Record<string, unknown> }[] = [];
-  const failures: { code: number; after?: number; description?: string }[] = [];
-  const fetcher: typeof fetch = (input, init) => {
-    const url =
-      typeof input === "string"
-        ? input
-        : input instanceof URL
-          ? input.href
-          : input.url;
-    const method = url.split("/").at(-1) ?? "";
-    const body =
-      typeof init?.body === "string"
-        ? (JSON.parse(init.body) as Record<string, unknown>)
-        : {};
-    calls.push({ method, body });
-    const failure = failures.shift();
-    if (failure?.code)
-      return Promise.resolve(
-        Response.json({
-          ok: false,
-          error_code: failure.code,
-          description: failure.description ?? "failure",
-          parameters: { retry_after: failure.after },
-        }),
-      );
-    return Promise.resolve(
-      Response.json({
-        ok: true,
-        result: {
-          message_id: calls.length,
-          date: 1,
-          chat: { id: 1, type: "private" },
-        },
-      }),
-    );
-  };
-  return { calls, failures, fetcher };
-}
-function activeTurn(
-  store: ReturnType<typeof openStore>,
-  id: string,
-  source: Turn["source"],
-  createdAt: string,
-): Turn {
-  store.createTurn({ id, entityId: "e", source, createdAt });
-  store.transitionTurn(id, "queued", "active");
-  const value = store.getTurn(id);
-  if (!value) throw new Error("missing turn");
-  return value;
-}
-function setup() {
-  const store = openStore(":memory:");
-  stores.push(store);
-  const { calls, failures, fetcher } = transport();
-  let clock = new Date("2026-10-31T12:00:00.000Z");
-  store.putEntity({
-    id: "e",
-    directory: "/tmp",
-    botId: "bot",
-    createdAt: clock.toISOString(),
-  });
-  const log = vi.fn();
-  const channel = new TelegramChannel({
-    token: "123:abc",
-    allowedUserIds: [1],
-    fetch: fetcher,
-  });
-  const ctx = {
-    store,
-    channel,
-    config: parseConfig({
-      token: { env: "TOKEN" },
-      allowlist: [1],
-      sandbox: "read-only",
-      language: "en",
-    }),
-    now: () => clock,
-    log,
-  } as unknown as RuntimeContext;
-  const delivery = new Delivery(ctx);
-  return {
-    store,
-    calls,
-    failures,
-    delivery,
-    turn: (id: string, source: Turn["source"] = "telegram") =>
-      activeTurn(store, id, source, clock.toISOString()),
-    log,
-    advance: (ms: number) => {
-      clock = new Date(clock.getTime() + ms);
-    },
-  };
-}
 it("atomically finalizes inbox and delivers ordered chunks with one reply and one sound", async () => {
   const t = setup(),
     turn = t.turn("turn");
@@ -305,6 +206,70 @@ it("fails malformed persisted payload safely and continues with other turns", as
   expect(JSON.stringify(t.log.mock.calls)).not.toContain("secret");
 });
 
+function recoverAttachment(t: ReturnType<typeof setup>, directory: string) {
+  const recovered = t.turn("recovered-media");
+  const attachment = renderOutgoing(
+    "[Alias](alias.txt)",
+    [],
+    directory,
+  ).chunks.find((chunk) => chunk.kind === "document");
+  if (!attachment) throw new Error("Missing persisted attachment fixture");
+  t.store.enqueueOutbox({
+    id: "recovered-media/0",
+    turnId: recovered.id,
+    chunk: 0,
+    chatId: "1",
+    text: attachment.text,
+    payload: JSON.stringify(attachment),
+    createdAt: recovered.createdAt,
+  });
+  expect(t.store.beginSend("recovered-media/0", recovered.createdAt)).toBe(
+    true,
+  );
+  expect(t.store.recoverSending()).toBe(1);
+}
+
+it("blocks the configured credential file in fresh and recovered attachments", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "thc-protected-media-"));
+  try {
+    const credential = join(directory, "private.txt");
+    await writeFile(credential, "fixture credential", { mode: 0o600 });
+    await symlink("private.txt", join(directory, "configured-token"));
+    await link(credential, join(directory, "alias.txt"));
+    await writeFile(join(directory, "report.txt"), "ordinary report");
+
+    const t = setup(directory, { file: "configured-token" });
+    t.delivery.finish(
+      t.turn("fresh-media"),
+      "completed",
+      "[Private](private.txt) [Alias](alias.txt) [Report](report.txt)",
+    );
+    const fresh = t.store.listOutbox(["pending"]);
+    expect(fresh).toHaveLength(2);
+    expect(
+      fresh.map((row) => JSON.parse(row.payload ?? "null") as unknown),
+    ).toEqual([
+      expect.objectContaining({ kind: "message" }),
+      expect.objectContaining({ kind: "document", fileName: "report.txt" }),
+    ]);
+
+    recoverAttachment(t, directory);
+    await t.delivery.flush();
+
+    expect(t.calls.map((call) => call.method)).toEqual([
+      "sendRichMessage",
+      "sendDocument",
+    ]);
+    expect(t.store.getOutbox("recovered-media/0")).toMatchObject({
+      status: "failed",
+      error: "other",
+    });
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+// Value: protects=readiness only after full delivery; fails_when=a partial reply marks the bridge ready; why_new=the completion hook alone does not check readiness; seam=none
 it("keeps delivered chunks and completes only after a later chunk succeeds", async () => {
   const t = setup(),
     turn = t.turn("partial");
@@ -322,6 +287,7 @@ it("keeps delivered chunks and completes only after a later chunk succeeds", asy
     "2026-10-31T12:00:01.000Z",
   );
   expect(onDelivered).not.toHaveBeenCalled();
+  expect(t.store.getCursor("first-delivery-at")).toBeUndefined();
   t.advance(1000);
   await t.delivery.flush();
   expect(t.store.getOutbox("partial/1")?.nextAttemptAt).toBe(
@@ -330,6 +296,24 @@ it("keeps delivered chunks and completes only after a later chunk succeeds", asy
   t.advance(2000);
   await t.delivery.flush();
   expect(onDelivered).toHaveBeenCalledOnce();
+  expect(t.store.getCursor("first-delivery-at")).toBeTruthy();
   expect(t.store.messagesForTurn(turn.id)).toHaveLength(2);
   expect(t.calls).toHaveLength(4);
+});
+
+it("counts the first fully delivered successful answer after an earlier failure", async () => {
+  const t = setup();
+  const failed = t.turn("failed-first");
+  const delivered = vi.fn().mockResolvedValue(undefined);
+  t.delivery.onDelivered = delivered;
+  t.delivery.finish(failed, "failed", "provider authentication failed");
+  await t.delivery.flush();
+  expect(t.store.getCursor("first-delivery-at")).toBeUndefined();
+  expect(delivered).toHaveBeenCalledWith(failed.id);
+
+  const success = t.turn("successful-next");
+  t.delivery.finish(success, "completed", "answer");
+  await t.delivery.flush();
+  expect(t.store.getCursor("first-delivery-at")).toBeTruthy();
+  expect(delivered).toHaveBeenCalledWith(success.id);
 });

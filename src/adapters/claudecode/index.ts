@@ -1,0 +1,398 @@
+import { randomUUID } from "node:crypto";
+import type {
+  PermissionResult,
+  SDKMessage,
+} from "@anthropic-ai/claude-agent-sdk";
+import {
+  UnsupportedCapabilityError,
+  type AdapterCapability,
+  type AdapterEvent,
+  type AdapterInput,
+  type AdapterQuestion,
+  type ApprovalDecision,
+  type HarnessAdapter,
+} from "../contract.js";
+import { EventQueue } from "../event-queue.js";
+import {
+  answerClaudeQuestion,
+  denyClaudeTool,
+  isDuplicateClaudeResult,
+  loadClaudeSdk,
+  parseClaudeQuestions,
+  parseClaudeResult,
+  setupTimeoutMs,
+  startClaudeWorker,
+  within,
+  type ClaudeOwner,
+  type ClaudePolicy,
+  type ClaudeResult,
+  type ClaudeWorker,
+} from "./sdk.js";
+
+export {
+  claudeGroupExited,
+  loadClaudeSdk,
+  stopClaudeGroup,
+  type ClaudeOwner,
+  type ClaudePolicy,
+} from "./sdk.js";
+
+export interface ClaudeCodeOptions {
+  executable: string;
+  cwd: string;
+  env: NodeJS.ProcessEnv;
+  policy: ClaudePolicy;
+  version: string;
+  sessionId?: string;
+  beforeSpawn(): Promise<void>;
+  wasHandedOff(sessionId: string): boolean;
+  onSpawn(owner: ClaudeOwner): void;
+  onHandoff(sessionId: string): void;
+}
+
+interface Question {
+  id: string;
+  input: Record<string, unknown>;
+  questions: AdapterQuestion[];
+  resolve(result: PermissionResult): void;
+}
+interface Turn {
+  id: string;
+  correlationId: string;
+  done: Promise<void>;
+  settle(): void;
+  sent: boolean;
+  progress: boolean;
+  stopping?: Promise<void>;
+  question: Question | undefined;
+}
+type TurnEvent = Omit<
+  AdapterEvent,
+  "sessionId" | "turnId" | "correlationId" | "cursor"
+>;
+
+const processFailed = { errorCode: "processFailed" } as const;
+const invalidResult = { errorCode: "invalidResult" } as const;
+const interruptTimeoutMs = 2_000;
+
+export class ClaudeCodeAdapter implements HarnessAdapter {
+  readonly capabilities: ReadonlySet<AdapterCapability>;
+  private readonly events = new EventQueue<AdapterEvent>();
+  private readonly sessionId: string;
+  private readonly options: ClaudeCodeOptions;
+  private worker: ClaudeWorker | undefined;
+  private retiring: ClaudeWorker | undefined;
+  private closed: Promise<void> | undefined;
+  private active: Turn | undefined;
+  private lastResult = { id: "", sequence: -1 };
+
+  constructor(options: ClaudeCodeOptions) {
+    this.options = options;
+    this.sessionId = options.sessionId ?? randomUUID();
+    const capabilities = new Set<AdapterCapability>([
+      "submit",
+      "observe",
+      "interrupt",
+      "reconcile",
+      "newSession",
+    ]);
+    if (options.policy.permissionMode !== "dontAsk")
+      capabilities.add("approve");
+    this.capabilities = capabilities;
+  }
+
+  newSession() {
+    return Promise.resolve({ id: this.sessionId });
+  }
+  reconcile(): Promise<AdapterEvent[]> {
+    return Promise.resolve([]);
+  }
+  pendingState(): Promise<"none" | "some"> {
+    return Promise.resolve(this.active ? "some" : "none");
+  }
+  observe(): AsyncIterable<AdapterEvent> {
+    return this.events;
+  }
+  submit(input: AdapterInput): Promise<{ turnId: string }> {
+    if (this.closed || this.active)
+      return Promise.reject(new Error("Claude Code is not idle"));
+    const done = Promise.withResolvers<void>();
+    const turn: Turn = {
+      id: randomUUID(),
+      correlationId: input.correlationId,
+      done: done.promise,
+      settle: done.resolve,
+      sent: false,
+      progress: false,
+      question: undefined,
+    };
+    this.active = turn;
+    void this.dispatch(turn, input.text);
+    return Promise.resolve({ turnId: turn.id });
+  }
+
+  private async dispatch(turn: Turn, text: string): Promise<void> {
+    let worker: ClaudeWorker | undefined;
+    try {
+      if (this.retiring) await this.retire(this.retiring);
+      if (!this.running(turn)) return;
+      worker = this.worker ?? (await this.open(turn));
+      if (!worker) return;
+      await worker.ready;
+      if (!this.running(turn) || worker !== this.worker) return;
+      if (!this.options.wasHandedOff(this.sessionId))
+        this.options.onHandoff(this.sessionId);
+      turn.sent = true;
+      worker.send(turn.id, text);
+    } catch {
+      if (worker) await this.failWorker(worker, processFailed);
+      else this.finish(turn, processFailed);
+    }
+  }
+
+  private running(turn: Turn): boolean {
+    return this.active === turn && !turn.stopping && !this.closed;
+  }
+
+  private async open(turn: Turn): Promise<ClaudeWorker | undefined> {
+    const sdk = await loadClaudeSdk();
+    await this.options.beforeSpawn();
+    const saved = await within(
+      sdk.getSessionInfo(this.sessionId, { dir: this.options.cwd }),
+      setupTimeoutMs,
+    );
+    if (!this.running(turn)) return;
+    if (!saved && this.options.wasHandedOff(this.sessionId)) {
+      this.finish(turn, { errorCode: "sessionNotFound" });
+      return;
+    }
+    const worker: ClaudeWorker = startClaudeWorker(sdk, {
+      ...this.options,
+      session: saved
+        ? { resume: this.sessionId }
+        : { sessionId: this.sessionId },
+      canUseTool: (tool, input, { signal }) =>
+        this.ask(worker, tool, input, signal),
+    });
+    this.worker = worker;
+    this.lastResult = { id: "", sequence: -1 };
+    void this.drain(worker);
+    return worker;
+  }
+
+  private async drain(worker: ClaudeWorker): Promise<void> {
+    try {
+      for await (const message of worker.query) {
+        if (this.worker !== worker) return;
+        await this.receive(worker, message);
+      }
+    } catch {
+      // Failure messages can include provider credentials and paths.
+    }
+    await this.failWorker(worker, processFailed);
+  }
+
+  private receive(
+    worker: ClaudeWorker,
+    message: SDKMessage,
+  ): void | Promise<void> {
+    const turn = this.active;
+    if (!turn) return;
+    if (message.type === "result")
+      return this.receiveResult(worker, turn, message);
+    if (turn.sent && !turn.progress && message.session_id === this.sessionId) {
+      turn.progress = true;
+      this.emit(turn, "progress", {
+        kind: "progress",
+        progress: { kind: "thinking" },
+      });
+    }
+  }
+
+  private receiveResult(
+    worker: ClaudeWorker,
+    turn: Turn,
+    message: SDKMessage,
+  ): void | Promise<void> {
+    const frame = parseClaudeResult(message);
+    if (!frame) return this.failWorker(worker, invalidResult);
+    // A crashed CLI can synthesize a zeroed result. The stream exit owns it.
+    const stale = isDuplicateClaudeResult(
+      frame,
+      this.sessionId,
+      turn.id,
+      this.lastResult,
+    );
+    if (frame.orphaned || stale) return;
+    if (frame.startupFailure && !turn.sent)
+      return this.failWorker(worker, frame.result);
+    const matches =
+      frame.sessionId === this.sessionId && frame.ids.includes(turn.id);
+    if (!turn.sent || !matches) return this.failWorker(worker, invalidResult);
+    this.lastResult = {
+      id: turn.id,
+      sequence: frame.sequence ?? this.lastResult.sequence,
+    };
+    this.finish(turn, frame.result);
+  }
+
+  private async retire(worker: ClaudeWorker): Promise<void> {
+    if (this.worker === worker) {
+      this.worker = undefined;
+      this.retiring = worker;
+    }
+    await worker.close();
+    if (this.retiring === worker) this.retiring = undefined;
+  }
+
+  private async failWorker(
+    worker: ClaudeWorker,
+    result: ClaudeResult,
+  ): Promise<void> {
+    if (this.worker !== worker) return;
+    const turn = this.active;
+    if (turn)
+      this.resolveQuestion(turn, denyClaudeTool("Claude Code stopped", true));
+    await this.retire(worker).catch(() => undefined);
+    if (turn) this.finish(turn, result);
+  }
+
+  private finish(turn: Turn, result: ClaudeResult): void {
+    if (this.active !== turn) return;
+    this.resolveQuestion(turn, denyClaudeTool("The turn ended", true));
+    this.active = undefined;
+    turn.settle();
+    if (this.closed) return;
+    const outcome = "errorCode" in result ? "failed" : "completed";
+    const completion: TurnEvent = turn.stopping
+      ? { kind: "turn-completed", outcome: "interrupted" }
+      : { kind: "turn-completed", outcome, ...result };
+    this.emit(turn, "end", completion);
+  }
+
+  private emit(turn: Turn, suffix: string, event: TurnEvent): void {
+    this.events.push({
+      ...event,
+      sessionId: this.sessionId,
+      cursor: `${turn.id}/${suffix}`,
+      turnId: turn.id,
+      correlationId: turn.correlationId,
+    });
+  }
+
+  interrupt(id: string): Promise<void> {
+    const turn = this.active;
+    if (turn?.id !== id) return Promise.resolve();
+    turn.stopping ??= Promise.resolve().then(() => this.stop(turn));
+    return turn.stopping;
+  }
+  private async stop(turn: Turn): Promise<void> {
+    const worker = this.worker;
+    if (!worker || !turn.sent) {
+      this.finish(turn, processFailed);
+      return;
+    }
+    try {
+      const interrupt = worker.query.interrupt();
+      this.resolveQuestion(
+        turn,
+        denyClaudeTool("The user stopped the turn", true),
+      );
+      await within(Promise.all([interrupt, turn.done]), interruptTimeoutMs);
+    } catch {
+      if (this.active === turn) await this.failWorker(worker, processFailed);
+    }
+  }
+
+  private ask(
+    worker: ClaudeWorker,
+    tool: string,
+    input: Record<string, unknown>,
+    signal: AbortSignal,
+  ): Promise<PermissionResult> {
+    const turn = this.active;
+    if (
+      worker !== this.worker ||
+      !turn?.sent ||
+      !this.running(turn) ||
+      signal.aborted
+    )
+      return Promise.resolve(
+        denyClaudeTool("The turn is no longer active", true),
+      );
+    if (tool !== "AskUserQuestion" || !this.capabilities.has("approve"))
+      return Promise.resolve(
+        denyClaudeTool("This tool request is unsupported"),
+      );
+    const questions = parseClaudeQuestions(input);
+    if (!questions || turn.question)
+      return Promise.resolve(
+        denyClaudeTool("Ask a single-choice question with distinct text"),
+      );
+    const id = randomUUID();
+    const answer = Promise.withResolvers<PermissionResult>();
+    const cancel = () => this.cancelQuestion(turn, id);
+    turn.question = { id, input, questions, resolve: answer.resolve };
+    signal.addEventListener("abort", cancel, { once: true });
+    this.emit(turn, `ask/${id}`, {
+      kind: "question-requested",
+      requestId: id,
+      questions,
+    });
+    return answer.promise.finally(() =>
+      signal.removeEventListener("abort", cancel),
+    );
+  }
+
+  private cancelQuestion(turn: Turn, id: string): void {
+    if (turn.question?.id !== id) return;
+    this.resolveQuestion(
+      turn,
+      denyClaudeTool("Claude Code cancelled the question", true),
+    );
+    this.emit(turn, `cancel/${id}`, {
+      kind: "approval-resolved",
+      requestId: id,
+    });
+  }
+
+  private resolveQuestion(turn: Turn, result: PermissionResult): void {
+    const question = turn.question;
+    turn.question = undefined;
+    question?.resolve(result);
+  }
+
+  async approve(decision: ApprovalDecision): Promise<void> {
+    const turn = this.active;
+    const question = turn?.question;
+    if (
+      !turn ||
+      !this.running(turn) ||
+      !question ||
+      question.id !== decision.requestId
+    )
+      throw new Error("The Claude Code question is no longer active");
+    this.resolveQuestion(
+      turn,
+      answerClaudeQuestion(
+        question.input,
+        question.questions,
+        decision.decision,
+      ),
+    );
+  }
+
+  close(): Promise<void> {
+    return (this.closed ??= Promise.resolve().then(async () => {
+      this.events.close();
+      const turn = this.active;
+      if (turn) this.finish(turn, processFailed);
+      const worker = this.worker ?? this.retiring;
+      if (worker) await this.retire(worker);
+    }));
+  }
+
+  attach(): Promise<never> {
+    return Promise.reject(new UnsupportedCapabilityError("attach"));
+  }
+}

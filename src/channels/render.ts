@@ -191,6 +191,7 @@ export function renderOutgoing(
   hiddenTags: readonly string[] = ["internal-note"],
   workspace?: string,
   format: TelegramMessageFormat = "rich",
+  protectedFile?: string,
 ): RenderResult {
   const tree = fromMarkdown(source, {
     extensions: [gfm()],
@@ -204,7 +205,9 @@ export function renderOutgoing(
     return { node, leaves };
   });
   const filtered = hiddenSpans(source, html, hiddenTags);
-  const edits = workspace ? localEdits(links, workspace, filtered.spans) : [];
+  const edits = workspace
+    ? localEdits(links, workspace, filtered.spans, protectedFile)
+    : [];
   const chunks =
     format === "regular"
       ? regularChunks(
@@ -276,6 +279,7 @@ function localEdits(
   nodes: MediaNode[],
   workspace: string,
   hidden: readonly Span[],
+  protectedFile?: string,
 ): MediaEdit[] {
   const edits: MediaEdit[] = [];
   for (const node of nodes) {
@@ -288,7 +292,7 @@ function localEdits(
       hidden.some((span) => span.start < end && span.end > start)
     )
       continue;
-    const edit = mediaEdit(node, workspace);
+    const edit = mediaEdit(node, workspace, protectedFile);
     if (edit) edits.push(edit);
   }
   return edits;

@@ -32,7 +32,7 @@ check_prerequisites() {
 show_help() {
   printf '%s\n' 'Usage: bash install.sh [--source | --release VERSION] [thc init options]' \
     'Install the latest GitHub release. Use --source to build main, or --release to select a tag.' \
-    'Use --harness agy for Antigravity and --no-start to prepare without systemd.'
+    'Select --harness codex, agy, or claudecode. Use --no-start to prepare without systemd.'
 }
 
 select_options() {
@@ -68,8 +68,8 @@ select_options() {
     esac
   done
   case $selected_harness in
-    codex|agy) ;;
-    *) fail "Unsupported harness: $selected_harness (expected codex or agy)." ;;
+    codex|agy|claudecode) ;;
+    *) fail "Unsupported harness: $selected_harness (expected codex, agy, or claudecode)." ;;
   esac
   if [[ $source_only == true && -n $selected_release ]]; then
     fail '--source and --release cannot be combined.'
@@ -147,9 +147,9 @@ for (const name of ['package.json', 'package-lock.json']) {
   fs.writeFileSync(file, JSON.stringify(data, null, 2) + '\n');
 }
 NODE
-    # The build needs TypeScript, a development dependency. Without the flag a
-    # production-style environment (NODE_ENV=production, npm omit=dev) skips it.
-    (cd "$work_dir/source" && npm ci --include=dev && npm run build) >&2
+    # The build needs TypeScript even if NODE_ENV=production. Claude Code
+    # comes from the user's PATH, so the build can omit optional binaries.
+    (cd "$work_dir/source" && npm ci --include=dev --omit=optional --ignore-scripts && npm run build) >&2
     [[ -f $work_dir/source/dist/cli/main.js ]] || fail 'Build did not produce the CLI.'
     [[ ! -e $destination ]] || fail "Incomplete cache exists: $destination"
     mv "$work_dir/source" "$destination"

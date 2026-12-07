@@ -97,6 +97,32 @@ it("reports stopped status, doctor checks and does not expose the token", async 
   expect(await run(["stop"], deps)).toBe(0);
   expect(output).toContain("not running");
 });
+
+it("reports Claude Code diagnostics and queue mode despite a saved steer mode", async () => {
+  writeFileSync(
+    join(directory, ".thc", "config.json"),
+    JSON.stringify({
+      token: { file: join(directory, "token") },
+      allowlist: [123],
+      sandbox: "read-only",
+      harness: "claudecode",
+      mode: "steer",
+    }),
+  );
+  const store = openStore(join(directory, ".thc", "store.db"));
+  store.setCursor("followup-mode", "steer");
+  store.close();
+  deps.exec = () => Promise.resolve({ stdout: "2.1.337", stderr: "" });
+
+  expect(await run(["doctor", "--json"], deps)).toBe(0);
+  expect(result()).toMatchObject({
+    executable: "claude",
+    claudeLogin: "ok",
+    searchProbe: "unsupported",
+    status: { harness: "claudecode", adapter: "sdk", mode: "queue" },
+  });
+});
+
 it("tails a bounded log and renders only user-visible messages", async () => {
   writeFileSync(
     join(directory, ".thc", "bridge.log"),

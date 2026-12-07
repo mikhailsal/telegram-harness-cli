@@ -2,6 +2,7 @@ import { catalog } from "../channels/index.js";
 import type { AdapterEvent } from "../adapters/contract.js";
 import type { Turn } from "../store/index.js";
 import type { RuntimeContext } from "./context.js";
+import { claudeAuthCommand } from "./config.js";
 import { continuedTurnId } from "./continuation.js";
 
 type Completion = "completed" | "failed" | "interrupted";
@@ -16,6 +17,19 @@ function interruptedText(
   if (ctx.config.harness === "agy") return strings.agyInterrupted;
   if (cursor.startsWith("lost/")) return strings.interruptedRestart;
   return strings.interrupted;
+}
+function failureText(
+  ctx: RuntimeContext,
+  strings: (typeof catalog)[keyof typeof catalog],
+  event: AdapterEvent,
+): string {
+  if (ctx.config.harness !== "claudecode") return strings.failed;
+  if (event.errorCode === "authenticationRequired")
+    return strings.claudeAuth.replace("claude auth login", () =>
+      claudeAuthCommand(ctx.config, "login"),
+    );
+  if (event.errorCode === "sessionNotFound") return strings.claudeSessionLost;
+  return strings.claudeFailed;
 }
 export function completionText(
   ctx: RuntimeContext,
@@ -32,7 +46,7 @@ export function completionText(
       ? text || strings.empty
       : status === "interrupted"
         ? interruptedText(ctx, strings, event.cursor)
-        : strings.failed;
+        : failureText(ctx, strings, event);
   return turn.source === "terminal" && !continuedTurnId(ctx.store, turn)
     ? `${ctx.config.non_tg_marker} ${final}`
     : final;

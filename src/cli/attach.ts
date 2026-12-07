@@ -160,6 +160,13 @@ export async function attach(
   config: Config,
 ): Promise<void> {
   allowedFlags(args, ["now"]);
+  if (config.harness === "claudecode")
+    throw new CliError(
+      "E_DEPENDENCY",
+      "Claude Code sessions do not support thc attach",
+      "Continue the conversation in Telegram or run thc status",
+      4,
+    );
   if (config.harness === "agy") {
     await attachAgy(args, deps, directory, config);
     return;

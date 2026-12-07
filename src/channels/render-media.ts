@@ -6,6 +6,8 @@ import {
   openSync,
   readSync,
   realpathSync,
+  statSync,
+  type BigIntStats,
 } from "node:fs";
 import { basename, extname, isAbsolute, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -65,9 +67,23 @@ function localPath(url: string, root: string): string | undefined {
     return;
   }
 }
+function isProtected(
+  root: string,
+  protectedFile: string | undefined,
+  actual: string,
+  info: BigIntStats,
+): boolean {
+  if (protectedFile === undefined) return false;
+  const path = resolve(root, protectedFile);
+  if (path === actual) return true;
+  // Compare against the open file so alternate names for the credential match.
+  const credential = statSync(path, { bigint: true, throwIfNoEntry: false });
+  return credential?.dev === info.dev && credential.ino === info.ino;
+}
 function readChecked(
   root: string,
   path: string,
+  protectedFile?: string,
 ): { path: string; bytes: Buffer } {
   const base = realpathSync(root);
   const fd = openSync(
@@ -76,21 +92,26 @@ function readChecked(
   );
   try {
     const actual = realpathSync(`/proc/self/fd/${String(fd)}`);
-    const info = fstatSync(fd);
-    if (!permitted(base, actual) || !info.isFile() || info.size > MAX_FILE)
+    const info = fstatSync(fd, { bigint: true });
+    if (
+      !permitted(base, actual) ||
+      !info.isFile() ||
+      info.size > BigInt(MAX_FILE) ||
+      isProtected(root, protectedFile, actual, info)
+    )
       throw new LocalMediaError("local-file-unavailable");
-    const bytes = Buffer.alloc(info.size);
+    const bytes = Buffer.alloc(Number(info.size));
     let offset = 0;
     while (offset < bytes.length) {
       const count = readSync(fd, bytes, offset, bytes.length - offset, offset);
       if (!count) throw new LocalMediaError("local-file-changed");
       offset += count;
     }
-    const final = fstatSync(fd);
+    const final = fstatSync(fd, { bigint: true });
     if (
       final.size !== info.size ||
-      final.mtimeMs !== info.mtimeMs ||
-      final.ctimeMs !== info.ctimeMs
+      final.mtimeNs !== info.mtimeNs ||
+      final.ctimeNs !== info.ctimeNs
     )
       throw new LocalMediaError("local-file-changed");
     return { path: actual, bytes };
@@ -101,9 +122,13 @@ function readChecked(
 function digest(bytes: Uint8Array): string {
   return createHash("sha256").update(bytes).digest("hex");
 }
-export function mediaBytes(root: string, item: LocalMedia): Buffer {
+export function mediaBytes(
+  root: string,
+  item: LocalMedia,
+  protectedFile?: string,
+): Buffer {
   try {
-    const result = readChecked(root, item.filePath);
+    const result = readChecked(root, item.filePath, protectedFile);
     if (result.path !== item.filePath || digest(result.bytes) !== item.digest)
       throw new LocalMediaError("local-file-changed");
     return result.bytes;
@@ -122,6 +147,7 @@ function nodeText(node: MediaNode): string {
 export function mediaEdit(
   node: MediaNode,
   root: string,
+  protectedFile?: string,
 ): MediaEdit | undefined {
   const start = node.position?.start.offset,
     end = node.position?.end.offset;
@@ -135,7 +161,7 @@ export function mediaEdit(
   const path = localPath(node.url, root);
   if (!path) return;
   try {
-    const file = readChecked(root, path);
+    const file = readChecked(root, path, protectedFile);
     const fileName = Array.from(basename(file.path), (char) => {
       const code = char.codePointAt(0) ?? 0;
       return code < 32 || code === 127 ? "_" : char;

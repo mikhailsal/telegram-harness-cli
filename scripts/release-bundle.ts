@@ -1,7 +1,16 @@
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import {
+  cp,
+  mkdir,
+  mkdtemp,
+  open,
+  readdir,
+  readFile,
+  rm,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, join, resolve } from "node:path";
 import { prepareBuild } from "./release.ts";
@@ -32,7 +41,7 @@ function runBuildCommand(program: string, args: string[], cwd: string): void {
 function isObject(value: unknown): value is object {
   return typeof value === "object" && value !== null;
 }
-/** Production packages must not vary by OS or CPU if one archive is published. */
+/** Packages installed in the production archive must be portable. */
 export function requirePortableRuntimeDependencies(lockfile: unknown): void {
   if (!isObject(lockfile) || !("packages" in lockfile))
     throw new Error("Invalid package lockfile");
@@ -40,10 +49,37 @@ export function requirePortableRuntimeDependencies(lockfile: unknown): void {
   if (!isObject(packages)) throw new Error("Invalid package lockfile");
   for (const [path, entry] of Object.entries(packages)) {
     if (!path.startsWith("node_modules/") || !isObject(entry)) continue;
-    const value = entry as { dev?: unknown; os?: unknown; cpu?: unknown };
-    if (value.dev === true) continue;
-    if (Array.isArray(value.os) || Array.isArray(value.cpu))
+    const value = entry as Record<string, unknown>;
+    if (value.dev === true || value.optional === true) continue;
+    if ([value.os, value.cpu, value.libc].some(Array.isArray))
       throw new Error(`Runtime dependency is platform-specific: ${path}`);
+  }
+}
+
+async function hasElfHeader(path: string, header: Buffer): Promise<boolean> {
+  const file = await open(path, "r");
+  try {
+    const { bytesRead } = await file.read(header, 0, header.length, 0);
+    return bytesRead === header.length && header.readUInt32BE() === 0x7f454c46;
+  } finally {
+    await file.close();
+  }
+}
+
+async function requirePortableRuntimeTree(root: string): Promise<void> {
+  const entries = await readdir(join(root, "node_modules"), {
+    recursive: true,
+    withFileTypes: true,
+  });
+  const header = Buffer.alloc(4);
+  for (const entry of entries) {
+    const path = join(entry.parentPath, entry.name);
+    if (
+      /^claude-agent-sdk-(?:darwin|linux|win32)-/u.test(entry.name) ||
+      entry.name.endsWith(".node") ||
+      (entry.isFile() && (await hasElfHeader(path, header)))
+    )
+      throw new Error(`Release contains a native runtime dependency: ${path}`);
   }
 }
 async function copyDistributionFiles(
@@ -86,7 +122,11 @@ export async function createDistribution(
   operations: DistributionOperations = {
     build: prepareBuild,
     installProduction: (root) => {
-      runBuildCommand("npm", ["ci", "--omit=dev"], root);
+      runBuildCommand(
+        "npm",
+        ["ci", "--omit=dev", "--omit=optional", "--ignore-scripts"],
+        root,
+      );
     },
     readLockfile: async () =>
       JSON.parse(await readFile("package-lock.json", "utf8")) as unknown,
@@ -102,6 +142,7 @@ export async function createDistribution(
       force: true,
     });
     operations.installProduction(build.root);
+    await requirePortableRuntimeTree(build.root);
     const packageRoot = join(staging, "package");
     await mkdir(packageRoot);
     await copyDistributionFiles(build.root, packageRoot);

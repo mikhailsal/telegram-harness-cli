@@ -9,6 +9,7 @@ import { openAdapter, recoverHarnessSwitch } from "../core/adapter.js";
 import { acquireDirectoryLock } from "../core/lock.js";
 import { atomicJson } from "../core/state.js";
 import { assertAgyProcessExited } from "../harnesses/agy.js";
+import { assertClaudeProcessExited } from "../harnesses/claudecode.js";
 import { parseDescriptor } from "../harnesses/codex-adapters.js";
 import { harnessDefinition } from "../harnesses/registry.js";
 import { openStore, type Store } from "../store/index.js";
@@ -43,6 +44,7 @@ async function releasePrevious(
   deps: CliDependencies,
 ): Promise<void> {
   if (config.harness === "agy") return assertAgyProcessExited(store);
+  if (config.harness === "claudecode") return assertClaudeProcessExited(store);
   const id = store.getCursor("active-session");
   if (!id || store.getSession(id)?.harness !== "codex-tmux") return;
   const descriptor = parseDescriptor(

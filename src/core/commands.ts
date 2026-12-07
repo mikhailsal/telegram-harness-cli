@@ -85,12 +85,18 @@ export class Commands {
   }
   private welcome(event: Command): string {
     const strings = catalog[event.language];
+    if (this.ctx.config.harness === "claudecode") return strings.claudeWelcome;
     return this.ctx.config.harness === "agy"
       ? strings.agyWelcome
       : strings.welcome;
   }
   private async settingsCommand(event: Command): Promise<boolean> {
-    if (event.command === "format") await showFormat(this.ctx, event);
+    if (
+      this.ctx.config.harness === "claudecode" &&
+      ["model", "effort", "fast"].includes(event.command)
+    )
+      await this.reply(event, catalog[event.language].claudeUnsupported);
+    else if (event.command === "format") await showFormat(this.ctx, event);
     else if (event.command === "fast" && this.ctx.config.harness === "agy")
       await this.reply(event, catalog[event.language].agyFastUnsupported);
     else if (["model", "effort", "fast"].includes(event.command))
@@ -120,7 +126,9 @@ export class Commands {
         event,
         this.ctx.config.harness === "agy"
           ? strings.agyCompactUnsupported
-          : strings.compactRejected,
+          : this.ctx.config.harness === "claudecode"
+            ? strings.claudeUnsupported
+            : strings.compactRejected,
       );
       return;
     }
@@ -179,13 +187,18 @@ export class Commands {
       mode === "steer" ? strings.chooseSteer : strings.chooseQueue;
     const session = this.ctx.store.getSession(this.ctx.sessionId);
     const update = await this.availableUpdate();
-    const agy = this.ctx.config.harness === "agy";
+    const { harness, codex } = this.ctx.config;
+    const label = {
+      agy: "Antigravity ACP",
+      codex: codex.adapter,
+      claudecode: "Claude Code",
+    }[harness];
     await this.reply(
       event,
       [
         `${strings.statusFolder}: ${this.ctx.directory}`,
-        `${strings.statusHarness}: ${agy ? "Antigravity ACP" : this.ctx.config.codex.adapter}`,
-        ...(agy ? [strings.agyNetwork] : []),
+        `${strings.statusHarness}: ${label}`,
+        ...(harness === "agy" ? [strings.agyNetwork] : []),
         `${strings.statusMode}: ${modeLabel}`,
         ...(configurable
           ? settingsStatusLines(this.ctx, event.language, running)
@@ -226,6 +239,10 @@ export class Commands {
   private async mode(event: Command): Promise<void> {
     const mode = event.arguments.trim().toLowerCase();
     const strings = catalog[event.language];
+    if (this.ctx.config.harness === "claudecode") {
+      await this.reply(event, strings.claudeQueueOnly);
+      return;
+    }
     if (mode !== "queue" && mode !== "steer") {
       await this.modeChooser(event);
       return;

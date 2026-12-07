@@ -58,6 +58,10 @@ export class Delivery {
   constructor(context: RuntimeContext) {
     this.context = context;
   }
+  private get credentialFile(): string | undefined {
+    const { token } = this.context.config;
+    return "file" in token ? token.file : undefined;
+  }
   finish(
     turn: Turn,
     status: TerminalStatus,
@@ -72,6 +76,7 @@ export class Delivery {
       config.markup.tags.map((tag) => tag.name),
       this.context.directory,
       format,
+      this.credentialFile,
     );
     if (rendered.unclosedTag) {
       store.setCursor(
@@ -198,6 +203,7 @@ export class Delivery {
     try {
       delivered = await channel.deliverChunk(row.chatId, renderedChunk, {
         ...deliveryOptions(this.context, row, chunk),
+        protectedFile: this.credentialFile,
         ...(keyboard ? { keyboard } : {}),
       });
       if (delivered.messageIds[0] === undefined) {
@@ -265,14 +271,13 @@ export class Delivery {
       !["completed", "failed", "interrupted", "cancelled"].includes(turn.status)
     )
       return;
-    if (!store.getCursor("first-delivery-at"))
+    const unfinished = store
+      .listOutbox(["pending", "sending", "failed"])
+      .some((part) => part.turnId === row.turnId && part.chunk >= 0);
+    if (unfinished) return;
+    if (turn.status === "completed" && !store.getCursor("first-delivery-at"))
       store.setCursor("first-delivery-at", sentAt);
-    if (
-      !store
-        .listOutbox(["pending", "sending", "failed"])
-        .some((part) => part.turnId === row.turnId && part.chunk >= 0)
-    )
-      await this.onDelivered?.(row.turnId);
+    await this.onDelivered?.(row.turnId);
   }
   private notifyFailure(row: Outbox): void {
     if (row.chunk >= 0) this.onSendFailed?.(row.turnId);

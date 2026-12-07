@@ -2,7 +2,16 @@
 
 - Run the required repository quality gate and dependency audit.
 - Test both Codex adapters against the supported Codex version with a private test bot.
+- Test Claude Code first reply, follow-up after restart, `/stop`, `/new`, and an idle
+  switch in both directions with the same private test bot. Test using the bridge's
+  user service and an existing Claude plan sign-in. Confirm two turns keep their
+  context, and confirm an authentication failure does not count as a first reply.
+- Check the Claude restricted modes and answer a single-choice Claude question in
+  both `workspace-write` and `danger-full-access`. Stop a turn with a question
+  pending and verify the card is removed and the next turn runs.
 - Verify init, a full Telegram turn, approvals, restart recovery, attachments, and history search.
-- Verify `thc doctor`, attach, version selection, and rollback refusal across schema versions.
+- Verify `thc doctor`, version selection, and rollback refusal across schema
+  versions. Test attach with Codex and Antigravity and confirm that Claude Code
+  reports attach as unavailable.
 - Check all `agent-ready-v1` errors and confirm that tokens are absent from logs and traces.
 - Record the acceptance-week and manual agent-behavior checks required by the design.

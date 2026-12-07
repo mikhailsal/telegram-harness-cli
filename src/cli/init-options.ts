@@ -1,7 +1,7 @@
 import { readFile, realpath } from "node:fs/promises";
 import { isAbsolute, join, resolve } from "node:path";
 import { loadConfig, parseConfig, type Config } from "../core/config.js";
-import type { HarnessId } from "../harnesses/ids.js";
+import { harnessIds, type HarnessId } from "../harnesses/ids.js";
 import { openStore, readStoreIdentity } from "../store/index.js";
 import type { Arguments } from "./arguments.js";
 import { flag } from "./arguments.js";
@@ -105,16 +105,20 @@ function sameTokenFile(
   return "file" in token && resolve(directory, token.file) === resolve(path);
 }
 
-export function requestedHarness(args: Arguments): HarnessId | undefined {
-  const harness = flag(args, "harness");
-  if (harness === undefined || harness === "codex" || harness === "agy")
-    return harness;
+function harnessByName(name: string): HarnessId {
+  const harness = harnessIds.find((id) => id === name);
+  if (harness) return harness;
   throw new CliError(
     "E_USAGE",
-    "Expected --harness codex or agy",
+    `Expected --harness ${harnessIds.join(" | ")}`,
     "thc init --help",
     2,
   );
+}
+
+export function requestedHarness(args: Arguments): HarnessId | undefined {
+  const harness = flag(args, "harness");
+  return harness === undefined ? undefined : harnessByName(harness);
 }
 
 export async function chooseHarness(
@@ -123,25 +127,19 @@ export async function chooseHarness(
   deps: CliDependencies,
 ): Promise<HarnessId> {
   if (requested) return requested;
-  const [codex, agy] = await Promise.all(
-    (["codex", "agy"] as const).map((name) =>
-      programVersion(name, directory, deps),
-    ),
+  const programs = { codex: "codex", agy: "agy", claudecode: "claude" };
+  const installed = await Promise.all(
+    harnessIds.map((id) => programVersion(programs[id], directory, deps)),
   );
-  if (!agy) return "codex";
-  if (!codex) return "agy";
-  if (!deps.isTTY) return "codex";
+  const available = harnessIds.filter((_, index) => installed[index]);
+  const suggested = available[0] ?? "codex";
+  if (available.length < 2 || !deps.isTTY) return suggested;
   const answer = (
-    await prompt("Coding agent (codex or agy) [codex]: ")
-  ).toLowerCase();
-  if (answer === "agy") return "agy";
-  if (!answer || answer === "codex") return "codex";
-  throw new CliError(
-    "E_USAGE",
-    "Expected codex or agy",
-    "thc init --harness codex|agy",
-    2,
-  );
+    await prompt(`Coding agent (${available.join(" | ")}) [${suggested}]: `)
+  )
+    .trim()
+    .toLowerCase();
+  return answer ? harnessByName(answer) : suggested;
 }
 
 export function switchedConfig(
@@ -150,11 +148,14 @@ export function switchedConfig(
 ): Config | undefined {
   const harness = requestedHarness(args);
   if (!prior || !harness || prior.harness === harness) return;
-  return parseConfig({
+  const config = parseConfig({
     ...prior,
     harness,
     sandbox: flag(args, "sandbox") ?? prior.sandbox,
   });
+  // Older compatible releases reject the Claude-specific config key.
+  if (prior.harness === "claudecode") delete config.claudecode;
+  return config;
 }
 /**
  * A configured folder keeps its saved settings. An explicit setting that

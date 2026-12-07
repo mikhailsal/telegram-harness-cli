@@ -60,6 +60,17 @@ export const catalog = {
     agyNetwork: "Network: open (agy)",
     agyWelcome:
       "Connected to Antigravity. Send a task or file. Use /mode for follow-ups and /model or /effort to change agent settings.",
+    claudeWelcome:
+      "Connected to Claude Code. Send a task or file. Messages wait in the queue. Use /status to check the bridge, /stop to interrupt, and /new to start a new conversation.",
+    claudeQueueOnly: "Claude Code uses the queue for follow-ups.",
+    claudeUnsupported:
+      "This command is unavailable for Claude Code. See /help.",
+    claudeAuth:
+      "Claude Code needs authentication. Run claude auth login as the bridge user, then send a new message.",
+    claudeSessionLost:
+      "Claude Code could not find the saved conversation. Use /new to start a new conversation and keep the Telegram history.",
+    claudeFailed:
+      "Claude Code could not complete the turn. Run thc doctor and thc tail --lines 50. Check the workspace before retrying.",
     agySessionLost:
       "Antigravity no longer has the saved conversation. A new one is ready.",
     compactUncertain:
@@ -162,6 +173,17 @@ export const catalog = {
     agyNetwork: "Сеть: открыта (agy)",
     agyWelcome:
       "Подключён к Antigravity. Пришли задачу или файл. Режим дополнений меняет /mode, настройки агента — /model и /effort.",
+    claudeWelcome:
+      "Подключён к Claude Code. Пришли задачу или файл. Сообщения ждут в очереди. /status показывает состояние моста, /stop прерывает задачу, /new начинает новый разговор.",
+    claudeQueueOnly: "Claude Code ставит дополнения в очередь.",
+    claudeUnsupported:
+      "Эта команда недоступна для Claude Code. См. /help.",
+    claudeAuth:
+      "Claude Code требует входа. Выполни claude auth login от имени пользователя моста, затем пришли новое сообщение.",
+    claudeSessionLost:
+      "Claude Code не нашёл сохранённый разговор. Используй /new, чтобы начать новый разговор и сохранить историю в Telegram.",
+    claudeFailed:
+      "Claude Code не завершил задачу. Выполни thc doctor и thc tail --lines 50. Проверь рабочие файлы перед повтором.",
     agySessionLost:
       "Сохранённый разговор Antigravity больше недоступен. Открыт новый разговор.",
     compactUncertain:

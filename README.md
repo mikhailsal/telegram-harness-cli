@@ -1,8 +1,9 @@
 # telegram-harness-cli
 
 `thc` connects a Telegram private chat to a long-lived console coding agent.
-The bridge supports Codex and [Antigravity over ACP](docs/agy.md). It owns
-the queue, delivered history, and recovery state.
+The bridge supports Codex, [Antigravity over ACP](docs/agy.md), and
+[Claude Code](docs/claudecode.md). It owns the queue, delivered history, and
+recovery state.
 
 ## Getting started
 
@@ -24,15 +25,16 @@ thc_install=$(curl -fsSL https://raw.githubusercontent.com/mikhailsal/telegram-h
 
 Once installed, run `thc init` to set up another project or resume an existing
 one. Run `thc update` to install the latest packaged release for the current
-project. For Antigravity, use the [Antigravity quickstart](docs/agy.md#first-install).
+project. For another harness, follow the [Antigravity quickstart](docs/agy.md#first-install)
+or [Claude Code quickstart](docs/claudecode.md#first-install).
 
 The installer checks the release archive, installs missing Node and Codex
 dependencies in your user directories, and starts the setup wizard. Existing
 Codex installations are reused. If Codex needs authentication, the wizard
 starts its normal sign-in flow.
 
-While `v0.3.0` is the latest release, the installer builds from source.
-`thc update` starts working once the first packaged release is published.
+The installer selects the latest packaged release by default. Pass
+`--source` after `thc-install` to build the current `main` commit.
 
 1. Create a dedicated bot with [@BotFather](https://t.me/BotFather). Paste its
    token into the hidden prompt. The wizard verifies the bot and stores its

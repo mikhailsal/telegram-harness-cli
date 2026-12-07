@@ -7,6 +7,9 @@ All notable changes to `thc` are listed here. Versions follow
 
 ### Added
 
+- Run Claude Code in Telegram with `thc init --harness claudecode`. The
+  Agent SDK keeps conversations alive between turns and relays questions in
+  supported permission modes. See [Claude Code setup](docs/claudecode.md).
 - Use `/usage` in Telegram to see subscription quotas and when they reset
   for Codex app-server and Antigravity CLI.
 

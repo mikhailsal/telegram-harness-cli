@@ -9,6 +9,7 @@ export const tokenSchema = z.union([
   z.strictObject({ env: z.string().regex(/^[A-Za-z_][A-Za-z0-9_]*$/) }),
 ]);
 const seconds = z.number().positive();
+const defaultClaudeExecutable = "claude";
 const timezone = z.string().refine((value) => {
   try {
     new Intl.DateTimeFormat("en", { timeZone: value });
@@ -62,6 +63,11 @@ export const configSchema = z.strictObject({
       executable: z.string().min(1).default("agy"),
     })
     .default({ adapter: "acp", executable: "agy" }),
+  claudecode: z
+    .strictObject({
+      executable: z.string().min(1).default(defaultClaudeExecutable),
+    })
+    .optional(),
 });
 
 export type Config = z.infer<typeof configSchema>;
@@ -160,6 +166,18 @@ export function codexHome(config: Config): string {
   return resolve(
     config.codex.home ?? process.env.CODEX_HOME ?? join(homedir(), ".codex"),
   );
+}
+
+export function claudeExecutable(config: Config): string {
+  return config.claudecode?.executable ?? defaultClaudeExecutable;
+}
+
+export function claudeAuthCommand(config: Config, action: "login" | "status") {
+  const executable = claudeExecutable(config);
+  const command = /^[\w./-]+$/u.test(executable)
+    ? executable
+    : `'${executable.replaceAll("'", "'\\''")}'`;
+  return `${command} auth ${action}`;
 }
 
 // THC_TELEGRAM_API_ROOT points every Bot API call at another server, such as the

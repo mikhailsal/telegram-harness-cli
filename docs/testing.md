@@ -64,7 +64,8 @@ adapter against recorded ACP fixtures. The default Codex acceptance command
 
 Before tagging, the owner goes through this manual checklist with a separate
 test bot in a Telegram client, or decides to release without it this time (see
-[Releasing and versioning](releasing.md)):
+[Releasing and versioning](releasing.md)). Use the
+[release checklist](release-checklist.md) for the Claude Code checks.
 
 - Verify rich text, long answers, code blocks and a large code attachment.
 - Verify the draft appears, its stop button works, and it restarts after a card.

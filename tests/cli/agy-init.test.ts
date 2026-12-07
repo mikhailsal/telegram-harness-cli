@@ -108,6 +108,7 @@ it("sets up an Antigravity-only project and probes ACP without Codex", async () 
     readFileSync(join(directory, ".thc", "config.json"), "utf8"),
   );
   expect(config).toMatchObject({ harness: "agy", agy: { adapter: "acp" } });
+  expect(config).not.toHaveProperty("claudecode");
   output = "";
   expect(await run(["doctor", "--json"], deps)).toBe(0);
   expect(JSON.parse(output)).toMatchObject({
@@ -216,6 +217,42 @@ it("switches an idle project and retains the prior session and queued turn", asy
   } finally {
     reopened.close();
   }
+});
+
+it("can select a pre-Claude version after switching back to Codex", async () => {
+  seedSwitchState();
+  const configPath = join(directory, ".thc", "config.json");
+  writeFileSync(
+    configPath,
+    JSON.stringify({
+      token: { file: join(directory, "token") },
+      allowlist: [123],
+      sandbox: "read-only",
+      claudecode: { executable: "/test/bin/claude" },
+    }),
+  );
+  writeFileSync(
+    join(directory, "package", "dist", "harnesses", "claudecode.js"),
+    "export {};",
+  );
+  deps.exec = () => Promise.resolve({ stdout: "2.1.337", stderr: "" });
+  const select = (...options: string[]) =>
+    run(["init", "--no-start", ...options], deps);
+
+  expect(await select("--harness", "claudecode", "--update")).toBe(0);
+  expect(JSON.parse(readFileSync(configPath, "utf8"))).toMatchObject({
+    harness: "claudecode",
+    claudecode: { executable: "/test/bin/claude" },
+  });
+
+  expect(await select("--harness", "codex")).toBe(0);
+  expect(await select("--to", "1.2.2")).toBe(0);
+  const config = JSON.parse(readFileSync(configPath, "utf8")) as unknown;
+  expect(config).toMatchObject({ harness: "codex" });
+  expect(config).not.toHaveProperty("claudecode");
+  expect(readFileSync(join(directory, ".thc", "version"), "utf8")).toBe(
+    "1.2.2\n",
+  );
 });
 
 it.each([

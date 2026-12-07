@@ -76,4 +76,5 @@ export interface SendOptions {
   silent?: boolean;
   format?: TelegramMessageFormat;
   keyboard?: InlineButton[][];
+  protectedFile?: string | undefined;
 }

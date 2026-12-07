@@ -3,7 +3,7 @@ import { catalog } from "../../src/channels/index.js";
 import type { RuntimeContext } from "../../src/core/context.js";
 import { registerMenus } from "../../src/core/runtime-menu.js";
 
-function menuFixture() {
+function menuFixture(harness: "codex" | "claudecode" = "codex") {
   const calls: {
     commands: { command: string; description: string }[];
     language?: string;
@@ -12,6 +12,7 @@ function menuFixture() {
   }[] = [];
   const controller = new AbortController();
   const ctx = {
+    config: { harness },
     signal: controller.signal,
     log: () => undefined,
     channel: {
@@ -72,12 +73,29 @@ it("registers a default English menu as well as English and Russian overrides", 
   expect(calls.every((call) => call.signal.aborted)).toBe(true);
 });
 
+// Value: protects=Claude sees its supported commands in every Telegram menu; fails_when=an unsupported command appears; why_new=existing menu fixtures cover Codex; seam=none
+it("registers only the supported commands for Claude Code", async () => {
+  const { calls, ctx } = menuFixture("claudecode");
+  await registerMenus(ctx);
+  expect(calls).toHaveLength(6);
+  for (const call of calls) {
+    expect(call.commands.map(({ command }) => command)).toEqual([
+      "stop",
+      "status",
+      "new",
+      "format",
+      "help",
+    ]);
+  }
+});
+
 it("replaces a legacy private-chat menu that overrides the global menu", async () => {
   const menus = new Map<string, string[]>([
     ["all_private_chats/", ["start", "help", "status"]],
   ]);
   const controller = new AbortController();
   const ctx = {
+    config: { harness: "codex" },
     signal: controller.signal,
     log: () => undefined,
     channel: {

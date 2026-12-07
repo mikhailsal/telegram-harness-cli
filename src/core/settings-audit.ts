@@ -150,7 +150,12 @@ export function effectiveSettings(
 } {
   const mode = ctx.store.getCursor("followup-mode");
   return {
-    mode: mode === "queue" || mode === "steer" ? mode : ctx.config.mode,
+    mode:
+      ctx.config.harness === "claudecode"
+        ? "queue"
+        : mode === "queue" || mode === "steer"
+          ? mode
+          : ctx.config.mode,
     format: chatMessageFormat(ctx, chatId),
   };
 }

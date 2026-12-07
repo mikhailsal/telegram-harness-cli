@@ -2,6 +2,7 @@ import { mkdir, readFile, realpath, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { writeAgentInstructions } from "./skill.js";
 import { verifyAgy } from "./agy.js";
+import { verifyClaudeCode } from "./claudecode.js";
 import { respondWithPrivateIds } from "./identity.js";
 import { configSchema, loadConfig, resolveToken } from "../core/config.js";
 import type { CliDependencies } from "./context.js";
@@ -318,6 +319,8 @@ async function completeInit(
     prior ??
     (await configForInit(args, deps, directory, tokenPath ?? "", secret));
   if (config.harness === "agy") await verifyAgy(config, directory, deps);
+  else if (config.harness === "claudecode")
+    await verifyClaudeCode(config, directory, deps);
   else await verifyCodex(directory, config, deps);
   if (!args.flags.has("no-start")) await warnIfLingerDisabled(directory, deps);
   const version = await install(
@@ -326,7 +329,7 @@ async function completeInit(
       home: deps.home,
       packageRoot: deps.packageRoot,
       exec: deps.exec,
-      requireAntigravity: [config.harness, prior?.harness].includes("agy"),
+      requiredHarnesses: [config.harness, ...(prior ? [prior.harness] : [])],
       requireCurrentSchema: args.flags.has("require-first-answer"),
     },
     await packageVersion(deps.packageRoot),

@@ -98,7 +98,13 @@ export interface AdapterEvent {
   /** turn-started: the earlier turn this one continues. */
   rootTurnId?: string;
   /** The reason an agent rejected a turn or became unavailable. */
-  errorCode?: "modelNotFound" | "authenticationRequired" | "other";
+  errorCode?:
+    | "modelNotFound"
+    | "authenticationRequired"
+    | "sessionNotFound"
+    | "invalidResult"
+    | "processFailed"
+    | "other";
   /** question-requested: the questions, in order. */
   questions?: AdapterQuestion[];
   /** approval-requested: the command or reason shown on the card. */

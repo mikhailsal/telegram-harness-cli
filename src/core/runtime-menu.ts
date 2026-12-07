@@ -19,12 +19,18 @@ export async function registerMenus(ctx: RuntimeContext): Promise<void> {
           "fast",
           "help",
         ] as const;
+        const supported =
+          ctx.config.harness === "claudecode"
+            ? commands.filter((command) =>
+                ["stop", "status", "new", "format", "help"].includes(command),
+              )
+            : commands;
         const signal = AbortSignal.any([
           ctx.signal,
           AbortSignal.timeout(30000),
         ]);
         await ctx.channel.bot.api.setMyCommands(
-          commands.map((command) => ({ command, description: text[command] })),
+          supported.map((command) => ({ command, description: text[command] })),
           {
             ...(scope ? { scope } : {}),
             ...(language ? { language_code: language } : {}),

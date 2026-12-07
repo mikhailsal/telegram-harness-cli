@@ -40,7 +40,12 @@ it("leaves the selected version untouched when locked dependency installation fa
   writeFileSync(join(directory, ".thc", "version"), "1.0.0\n");
   const exec = (file: string, args: string[], options?: { cwd?: string }) => {
     expect(file).toBe("npm");
-    expect(args).toEqual(["ci", "--omit=dev"]);
+    expect(args).toEqual([
+      "ci",
+      "--omit=dev",
+      "--omit=optional",
+      "--ignore-scripts",
+    ]);
     expect(
       readFileSync(join(options?.cwd ?? "", "package-lock.json"), "utf8"),
     ).toBe("{}");
