@@ -130,14 +130,17 @@ it("keeps the launch guard closed when a live group is missing from a procfs sca
   });
 });
 
-it("keeps a live group unconfirmed without throwing on an unreadable signalable process", async () => {
-  await withOrphan(async (owner) => {
-    await denyProcRead(`/proc/${String(process.pid)}/stat`);
-    try {
-      expect(await claudeGroupExited(owner)).toBe(false);
-    } finally {
-      vi.mocked(readFile).mockReset();
-    }
+it("keeps the launch guard closed when procfs shows a zombie but the group exists", async () => {
+  await withOrphan(async (owner, toolPid) => {
+    const member = String(toolPid);
+    const stat = await readFile(`/proc/${member}/stat`, "utf8");
+    vi.mocked(readdir).mockResolvedValueOnce([member]);
+    vi.mocked(readFile)
+      .mockRejectedValueOnce(
+        Object.assign(new Error("reaped leader"), { code: "ENOENT" }),
+      )
+      .mockResolvedValueOnce(stat.replace(/\) [A-Z] /u, ") Z "));
+    expect(await claudeGroupExited(owner)).toBe(false);
   });
 });
 
@@ -161,13 +164,7 @@ it.each(["legacy", "wrong-marker", "unverified"] as const)(
 it("ignores inaccessible unrelated proc entries while draining an owned group", async () => {
   await withOrphan(async (owner, toolPid) => {
     await denyProcRead(`/proc/${String(process.pid)}/stat`);
-    const nativeKill = process.kill.bind(process);
-    vi.spyOn(process, "kill").mockImplementation((pid, signal) => {
-      if (pid === process.pid && signal === 0)
-        throw Object.assign(new Error("procfs fixture"), { code: "EPERM" });
-      return nativeKill(pid, signal);
-    });
-
+    expect(await claudeGroupExited(owner)).toBe(false);
     await stopClaudeGroup(owner);
 
     expect([undefined, "Z", "X"]).toContain(await processState(toolPid));

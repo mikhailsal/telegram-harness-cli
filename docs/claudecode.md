@@ -107,3 +107,5 @@ reports a version mismatch, select the compatible executable reported by
 check the bridge user's login or provider environment. Use
 `thc tail --lines 50` to inspect bridge errors, including reports that the
 bridge could not confirm the previous worker's exit.
+In a container, use an init process that reaps orphaned processes so Linux
+can retire a stopped worker's process group.

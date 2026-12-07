@@ -64,13 +64,13 @@ function denied(error: unknown): boolean {
   return code === "EACCES" || code === "EPERM";
 }
 
-function processAccess(pid: number): "allowed" | "denied" | "gone" {
+function groupExists(pid: number): boolean {
   try {
-    process.kill(pid, 0);
-    return "allowed";
+    process.kill(-pid, 0);
+    return true;
   } catch (error) {
-    if (denied(error)) return "denied";
-    if (missing(error)) return "gone";
+    if (denied(error)) return true;
+    if (missing(error)) return false;
     throw error;
   }
 }
@@ -97,15 +97,14 @@ async function processStat(pid: number) {
 
 type ProcessStat = ReturnType<typeof parseProcessStat>;
 
-async function scannedStat(
+async function visibleProcessStat(
   pid: number,
-): Promise<ProcessStat | "unreadable" | undefined> {
+): Promise<ProcessStat | undefined> {
   try {
     return await processStat(pid);
   } catch (error) {
     // A restricted procfs can list unrelated processes whose stat is unreadable.
     if (!denied(error)) throw error;
-    if (processAccess(pid) === "allowed") return "unreadable";
   }
 }
 
@@ -120,35 +119,25 @@ function deadProcess(stat: ProcessStat): boolean {
   return stat.state === "Z" || stat.state === "X";
 }
 
-async function scanGroup(pid: number) {
+async function scanGroup(pid: number): Promise<ProcessIdentity[]> {
   const members: ProcessIdentity[] = [];
-  let sawDeadMember = false;
-  let incomplete = false;
   for (const entry of await readdir("/proc")) {
     if (!/^\d+$/u.test(entry)) continue;
     const member = Number(entry);
-    const stat = await scannedStat(member);
-    if (stat === "unreadable") {
-      incomplete = true;
-      continue;
-    }
-    if (!inGroup(stat, pid)) continue;
-    if (deadProcess(stat)) sawDeadMember = true;
-    else members.push({ pid: member, start: stat.start });
+    const stat = await visibleProcessStat(member);
+    if (inGroup(stat, pid) && !deadProcess(stat))
+      members.push({ pid: member, start: stat.start });
   }
-  return { members, sawDeadMember, incomplete };
+  return members;
 }
 
 async function stillInGroup(
   group: number,
   member: ProcessIdentity,
 ): Promise<boolean> {
-  const stat = await scannedStat(member.pid);
+  const stat = await visibleProcessStat(member.pid);
   return (
-    stat !== "unreadable" &&
-    inGroup(stat, group) &&
-    !deadProcess(stat) &&
-    stat.start === member.start
+    inGroup(stat, group) && !deadProcess(stat) && stat.start === member.start
   );
 }
 
@@ -194,24 +183,16 @@ async function verifiedMembers(
   return verified;
 }
 
-function emptyGroupState(pid: number, sawDeadMember: boolean): ClaudeGroup {
-  const access = processAccess(-pid);
-  // A signal-zero probe also succeeds for zombies. An empty scan with a
-  // successful probe and no observed zombie leaves the group's state unknown.
-  if (access === "gone" || (access === "allowed" && sawDeadMember))
-    return { state: "gone" };
-  return { state: "unknown" };
-}
-
 async function groupState(owner: ClaudeOwner): Promise<ClaudeGroup> {
-  if (owner.boot !== currentBoot() || processAccess(-owner.pid) === "gone")
+  if (owner.boot !== currentBoot() || !groupExists(owner.pid))
     return { state: "gone" };
   const leader = await processStat(owner.pid);
   if (owner.start !== null && leader && leader.start !== owner.start)
     return { state: "gone" };
-  const { members, sawDeadMember, incomplete } = await scanGroup(owner.pid);
+  const members = await scanGroup(owner.pid);
+  // An incomplete procfs scan can miss live members alongside visible zombies.
   if (!members.length)
-    return emptyGroupState(owner.pid, sawDeadMember && !incomplete);
+    return { state: groupExists(owner.pid) ? "unknown" : "gone" };
   const verified = await verifiedMembers(owner, leader, members);
   return verified.length
     ? { state: "owned", members: verified }
