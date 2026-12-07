@@ -106,10 +106,10 @@ it.each([
       errorCode: "processFailed",
       diagnostics: {
         stage: "initialize",
-        stderrBytes: expect.any(Number),
         ...cause,
       },
     });
+    expect(typeof failure.diagnostics?.stderrBytes).toBe("number");
     expect(JSON.stringify(failure)).not.toContain(privateStderr);
     expect(onHandoff).not.toHaveBeenCalled();
 

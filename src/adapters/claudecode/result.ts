@@ -86,6 +86,16 @@ const resultSchema = z.object({
   num_turns: z.number().optional(),
   result_index: z.number().int().nonnegative().optional(),
 });
+
+function knownStartupFailure(result: ClaudeResult): ClaudeFailure | undefined {
+  if ("text" in result) return;
+  if (
+    result.errorCode === "sessionNotFound" ||
+    result.errorCode === "authenticationRequired"
+  )
+    return result;
+}
+
 export function parseClaudeResult(message: unknown) {
   const parsed = resultSchema.safeParse(message);
   if (!parsed.success) return;
@@ -94,12 +104,7 @@ export function parseClaudeResult(message: unknown) {
     frame.user_message_uuids ??
     (frame.user_message_uuid ? [frame.user_message_uuid] : []);
   const result = resultValue(frame);
-  const startupFailure =
-    "errorCode" in result &&
-    (result.errorCode === "sessionNotFound" ||
-      result.errorCode === "authenticationRequired")
-      ? result
-      : undefined;
+  const startupFailure = knownStartupFailure(result);
   const orphaned =
     !ids.length && !startupFailure && frame.is_error && frame.num_turns === 0;
   return {
