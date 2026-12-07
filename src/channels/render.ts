@@ -2,7 +2,7 @@ import { fromMarkdown } from "mdast-util-from-markdown";
 import { gfmFromMarkdown } from "mdast-util-gfm";
 import { gfm } from "micromark-extension-gfm";
 import { mediaEdit } from "./render-media.js";
-import type { MediaEdit, MediaNode } from "./render-media.js";
+import type { MediaEdit, MediaNode, ProtectedFile } from "./render-media.js";
 import { regularChunks } from "./render-regular.js";
 import type { TelegramMessageFormat } from "./types.js";
 
@@ -191,7 +191,7 @@ export function renderOutgoing(
   hiddenTags: readonly string[] = ["internal-note"],
   workspace?: string,
   format: TelegramMessageFormat = "rich",
-  protectedFile?: string,
+  protectedFile?: ProtectedFile,
 ): RenderResult {
   const tree = fromMarkdown(source, {
     extensions: [gfm()],
@@ -279,7 +279,7 @@ function localEdits(
   nodes: MediaNode[],
   workspace: string,
   hidden: readonly Span[],
-  protectedFile?: string,
+  protectedFile?: ProtectedFile,
 ): MediaEdit[] {
   const edits: MediaEdit[] = [];
   for (const node of nodes) {

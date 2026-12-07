@@ -1,4 +1,11 @@
-import { link, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
+import {
+  link,
+  mkdtemp,
+  rename,
+  rm,
+  symlink,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it, vi } from "vitest";
@@ -264,6 +271,45 @@ it("blocks the configured credential file in fresh and recovered attachments", a
       status: "failed",
       error: "other",
     });
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+it("blocks attachments while the credential path is missing and protects the original and replacement files", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "thc-rotated-token-"));
+  try {
+    const credential = join(directory, "configured-token");
+    await writeFile(credential, "original fixture credential", { mode: 0o600 });
+    await writeFile(join(directory, "report.txt"), "ordinary report");
+    const t = setup(directory, { file: "configured-token" });
+    const report = "[Report](report.txt)";
+    t.delivery.finish(t.turn("queued-media"), "completed", report);
+
+    await rename(credential, join(directory, "retained.txt"));
+    t.delivery.finish(t.turn("missing-token"), "completed", report);
+    await t.delivery.flush();
+    expect(t.store.getOutbox("queued-media/1")?.status).toBe("failed");
+    expect(t.store.getOutbox("missing-token/1")).toBeUndefined();
+    expect(t.calls.every((call) => call.method === "sendRichMessage")).toBe(
+      true,
+    );
+
+    await writeFile(credential, "replacement fixture credential", {
+      mode: 0o600,
+    });
+    await link(credential, join(directory, "replacement.txt"));
+    t.delivery.finish(
+      t.turn("rotated-token"),
+      "completed",
+      `[Retained](retained.txt) [Replacement](replacement.txt) ${report}`,
+    );
+    expect(t.store.getOutbox("rotated-token/1")?.payload).toContain(
+      "report.txt",
+    );
+    expect(t.store.getOutbox("rotated-token/2")).toBeUndefined();
+    await t.delivery.flush();
+    expect(t.store.getOutbox("rotated-token/1")?.status).toBe("sent");
   } finally {
     await rm(directory, { recursive: true, force: true });
   }

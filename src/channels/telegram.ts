@@ -2,7 +2,11 @@ import { Bot, GrammyError, InputFile } from "grammy";
 import { catalog } from "./catalog.js";
 import { parseUpdate } from "./ingress.js";
 import { renderOutgoing } from "./render.js";
-import { LocalMediaError, mediaBytes } from "./render-media.js";
+import {
+  LocalMediaError,
+  mediaBytes,
+  type ProtectedFile,
+} from "./render-media.js";
 import { DraftLedger } from "./draft-ledger.js";
 import { logTelegramActivity } from "./activity.js";
 import { sendRegular } from "./regular-delivery.js";
@@ -270,7 +274,7 @@ export class TelegramChannel {
     chatId: string,
     chunk: RenderChunk,
     extra: SendExtra,
-    protectedFile?: string,
+    protectedFile?: ProtectedFile,
   ): Promise<{ id: number; text: string }> {
     if (!chunk.workspace || !chunk.filePath || !chunk.fileName || !chunk.digest)
       throw new LocalMediaError("invalid-local-file");

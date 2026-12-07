@@ -164,16 +164,18 @@ function savedClaudeOwner(store: Store) {
     : { ...parseProcessIdentity(saved), group: false as const };
 }
 
+function confirmExit(pid: number, exited: boolean): void {
+  if (exited) return;
+  throw new Error(
+    `A previous Claude Code process (PID ${String(pid)}) is still running. Stop it and run thc doctor`,
+  );
+}
+
 export async function assertClaudeProcessExited(store: Store): Promise<void> {
   const owner = savedClaudeOwner(store);
   if (!owner) return;
-  const exited = owner.group
-    ? await claudeGroupExited(owner)
-    : !(await processIsAlive(owner));
-  if (!exited)
-    throw new Error(
-      `A previous Claude Code process (PID ${String(owner.pid)}) is still running. Stop it and run thc doctor`,
-    );
+  if (owner.group) confirmExit(owner.pid, await claudeGroupExited(owner));
+  else confirmExit(owner.pid, !(await processIsAlive(owner)));
 }
 
 async function recoverClaudeOwner(store: Store): Promise<void> {

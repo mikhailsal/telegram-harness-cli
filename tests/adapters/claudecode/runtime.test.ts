@@ -1,4 +1,4 @@
-import { writeFile } from "node:fs/promises";
+import { rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
 import { startBridge } from "../../../src/core/runtime.js";
@@ -173,5 +173,70 @@ it("rotates an idle Claude worker and gives the next Telegram turn a new session
     );
   } finally {
     await stop();
+  }
+});
+
+it("keeps Claude in queue mode and explains unsupported model controls", async () => {
+  const fake = new ClaudeTestChannel();
+  fake.updates = [
+    { ...event, kind: "command", command: "mode", arguments: "steer" },
+    {
+      ...event,
+      kind: "command",
+      command: "model",
+      arguments: "",
+      updateId: event.updateId + 1,
+      messageId: event.messageId + 1,
+    },
+  ];
+  const stop = await launch(fake);
+  try {
+    await waitFor(() =>
+      fake.notices.includes(
+        "This command is unavailable for Claude Code. See /help.",
+      ),
+    );
+    expect(fake.notices).toContain(
+      "Claude Code uses the queue for follow-ups.",
+    );
+    expect(
+      inspect((store) => store.getCursor("followup-mode")),
+    ).toBeUndefined();
+  } finally {
+    await stop();
+  }
+});
+
+it("tells the Telegram user to start a new conversation when the saved transcript is missing", async () => {
+  const fake = new ClaudeTestChannel();
+  fake.updates = [{ ...event, text: "save this session" }];
+  const stopFirst = await launch(fake);
+  try {
+    await waitFor(() => fake.deliveries.length === 1);
+  } finally {
+    await stopFirst();
+  }
+  await rename(
+    join(directory, "claude-config"),
+    join(directory, "saved-config"),
+  );
+  fake.updates = [
+    {
+      ...event,
+      updateId: event.updateId + 1,
+      messageId: event.messageId + 1,
+      text: "resume",
+    },
+  ];
+  const stopNext = await launch(fake);
+  try {
+    await waitFor(() =>
+      fake.deliveries.some((text) =>
+        text.includes("could not find the saved conversation"),
+      ),
+    );
+    expect(fake.deliveries[1]).toContain("/new");
+  } finally {
+    await stopNext();
   }
 });

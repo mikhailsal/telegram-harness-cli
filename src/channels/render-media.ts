@@ -7,7 +7,6 @@ import {
   readSync,
   realpathSync,
   statSync,
-  type BigIntStats,
 } from "node:fs";
 import { basename, extname, isAbsolute, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -19,6 +18,14 @@ export interface LocalMedia {
   filePath: string;
   fileName: string;
   digest: string;
+}
+interface FileIdentity {
+  dev: bigint;
+  ino: bigint;
+}
+export interface ProtectedFile {
+  path: string;
+  original: FileIdentity | undefined;
 }
 export interface MediaNode {
   type: string;
@@ -67,23 +74,37 @@ function localPath(url: string, root: string): string | undefined {
     return;
   }
 }
+function fileIdentity(path: string): FileIdentity | undefined {
+  const file = statSync(path, { bigint: true, throwIfNoEntry: false });
+  return file?.isFile() ? { dev: file.dev, ino: file.ino } : undefined;
+}
+export function protectLocalFile(root: string, file: string): ProtectedFile {
+  const path = resolve(root, file);
+  try {
+    return { path, original: fileIdentity(path) };
+  } catch {
+    return { path, original: undefined };
+  }
+}
+function sameFile(first: FileIdentity, second: FileIdentity): boolean {
+  return first.dev === second.dev && first.ino === second.ino;
+}
 function isProtected(
-  root: string,
-  protectedFile: string | undefined,
+  protectedFile: ProtectedFile | undefined,
   actual: string,
-  info: BigIntStats,
+  info: FileIdentity,
 ): boolean {
-  if (protectedFile === undefined) return false;
-  const path = resolve(root, protectedFile);
-  if (path === actual) return true;
-  // Compare against the open file so alternate names for the credential match.
-  const credential = statSync(path, { bigint: true, throwIfNoEntry: false });
-  return credential?.dev === info.dev && credential.ino === info.ino;
+  if (!protectedFile) return false;
+  const { path, original } = protectedFile;
+  if (!original || path === actual || sameFile(original, info)) return true;
+  // The running bridge keeps its original token, even if the path is replaced.
+  const current = fileIdentity(path);
+  return !current || sameFile(current, info);
 }
 function readChecked(
   root: string,
   path: string,
-  protectedFile?: string,
+  protectedFile?: ProtectedFile,
 ): { path: string; bytes: Buffer } {
   const base = realpathSync(root);
   const fd = openSync(
@@ -97,7 +118,7 @@ function readChecked(
       !permitted(base, actual) ||
       !info.isFile() ||
       info.size > BigInt(MAX_FILE) ||
-      isProtected(root, protectedFile, actual, info)
+      isProtected(protectedFile, actual, info)
     )
       throw new LocalMediaError("local-file-unavailable");
     const bytes = Buffer.alloc(Number(info.size));
@@ -125,7 +146,7 @@ function digest(bytes: Uint8Array): string {
 export function mediaBytes(
   root: string,
   item: LocalMedia,
-  protectedFile?: string,
+  protectedFile?: ProtectedFile,
 ): Buffer {
   try {
     const result = readChecked(root, item.filePath, protectedFile);
@@ -147,7 +168,7 @@ function nodeText(node: MediaNode): string {
 export function mediaEdit(
   node: MediaNode,
   root: string,
-  protectedFile?: string,
+  protectedFile?: ProtectedFile,
 ): MediaEdit | undefined {
   const start = node.position?.start.offset,
     end = node.position?.end.offset;
