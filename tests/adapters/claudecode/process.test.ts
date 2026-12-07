@@ -134,7 +134,9 @@ it("keeps the launch guard closed when procfs shows a zombie but the group exist
   await withOrphan(async (owner, toolPid) => {
     const member = String(toolPid);
     const stat = await readFile(`/proc/${member}/stat`, "utf8");
-    vi.mocked(readdir).mockResolvedValueOnce([member]);
+    vi.mocked<(path: string) => Promise<string[]>>(
+      readdir,
+    ).mockResolvedValueOnce([member]);
     vi.mocked(readFile)
       .mockRejectedValueOnce(
         Object.assign(new Error("reaped leader"), { code: "ENOENT" }),
