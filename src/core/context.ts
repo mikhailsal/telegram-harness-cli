@@ -1,6 +1,7 @@
 import type { HarnessAdapter } from "../adapters/contract.js";
 import type {
   AttachmentManager,
+  ProtectedFile,
   TelegramChannel,
   TransientManager,
 } from "../channels/index.js";
@@ -11,6 +12,7 @@ import type { DownNotice } from "./down-notice.js";
 export interface RuntimeContext {
   directory: string;
   config: Config;
+  protectedFile: ProtectedFile | undefined;
   store: Store;
   adapter: HarnessAdapter;
   adapterReady: boolean;

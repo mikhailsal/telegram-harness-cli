@@ -10,6 +10,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it, vi } from "vitest";
 import { renderOutgoing } from "../../src/channels/index.js";
+import { resolveCredentials } from "../../src/core/config.js";
 import { setup } from "./delivery-fixture.js";
 
 it("atomically finalizes inbox and delivers ordered chunks with one reply and one sound", async () => {
@@ -240,12 +241,16 @@ it("blocks the configured credential file in fresh and recovered attachments", a
   const directory = await mkdtemp(join(tmpdir(), "thc-protected-media-"));
   try {
     const credential = join(directory, "private.txt");
-    await writeFile(credential, "fixture credential", { mode: 0o600 });
+    await writeFile(credential, "123:fixture", { mode: 0o600 });
     await symlink("private.txt", join(directory, "configured-token"));
     await link(credential, join(directory, "alias.txt"));
     await writeFile(join(directory, "report.txt"), "ordinary report");
 
-    const t = setup(directory, { file: "configured-token" });
+    const { protectedFile } = await resolveCredentials(
+      { file: "configured-token" },
+      directory,
+    );
+    const t = setup(directory, protectedFile);
     t.delivery.finish(
       t.turn("fresh-media"),
       "completed",
@@ -280,9 +285,13 @@ it("blocks attachments while the credential path is missing and protects the ori
   const directory = await mkdtemp(join(tmpdir(), "thc-rotated-token-"));
   try {
     const credential = join(directory, "configured-token");
-    await writeFile(credential, "original fixture credential", { mode: 0o600 });
+    await writeFile(credential, "123:original", { mode: 0o600 });
     await writeFile(join(directory, "report.txt"), "ordinary report");
-    const t = setup(directory, { file: "configured-token" });
+    const { protectedFile } = await resolveCredentials(
+      { file: "configured-token" },
+      directory,
+    );
+    const t = setup(directory, protectedFile);
     const report = "[Report](report.txt)";
     t.delivery.finish(t.turn("queued-media"), "completed", report);
 

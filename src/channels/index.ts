@@ -5,7 +5,7 @@ export type { SettingsText } from "./settings-catalog.js";
 export { entitiesToMarkdown } from "./ingress.js";
 export { renderOutgoing } from "./render.js";
 export type { RenderChunk, RenderResult } from "./render.js";
-export { protectLocalFile, type ProtectedFile } from "./render-media.js";
+export type { ProtectedFile } from "./render-media.js";
 export { TelegramChannel, classifyTelegramError } from "./telegram.js";
 export type { TelegramErrorKind } from "./telegram.js";
 export { AttachmentManager, safeFileName } from "./files.js";

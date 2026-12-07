@@ -1,7 +1,10 @@
 import { afterEach, vi } from "vitest";
-import { TelegramChannel } from "../../src/channels/index.js";
+import {
+  TelegramChannel,
+  type ProtectedFile,
+} from "../../src/channels/index.js";
 import { Delivery } from "../../src/core/delivery.js";
-import { parseConfig, type Config } from "../../src/core/config.js";
+import { parseConfig } from "../../src/core/config.js";
 import type { RuntimeContext } from "../../src/core/context.js";
 import { openStore, type Turn } from "../../src/store/index.js";
 
@@ -60,10 +63,7 @@ function activeTurn(
   if (!value) throw new Error("missing turn");
   return value;
 }
-export function setup(
-  directory = "/tmp",
-  token: Config["token"] = { env: "TOKEN" },
-) {
+export function setup(directory = "/tmp", protectedFile?: ProtectedFile) {
   const store = openStore(":memory:");
   stores.push(store);
   const { calls, failures, fetcher } = transport();
@@ -84,8 +84,9 @@ export function setup(
     store,
     channel,
     directory,
+    protectedFile,
     config: parseConfig({
-      token,
+      token: protectedFile ? { file: protectedFile.path } : { env: "TOKEN" },
       allowlist: [1],
       sandbox: "read-only",
       language: "en",

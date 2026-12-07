@@ -1,7 +1,16 @@
-import { chmod, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import {
+  chmod,
+  mkdir,
+  mkdtemp,
+  open,
+  rename,
+  rm,
+  stat,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import {
   ConfigurationError,
   codexHome,
@@ -9,8 +18,12 @@ import {
   noticeCredentials,
   parseConfig,
   redact,
+  resolveCredentials,
   resolveToken,
 } from "../../src/core/config.ts";
+
+vi.mock("node:fs/promises", { spy: true });
+
 const valid = {
   token: { env: "BOT_TOKEN" },
   allowlist: [123],
@@ -74,6 +87,35 @@ it("reads config and enforces private token files and environment validation", a
     await expect(
       resolveToken({ env: "TOKEN" }, root, { TOKEN: "not-a-token" }),
     ).rejects.toThrow("missing or invalid");
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+it("pairs the token and file identity when the configured path is replaced during resolution", async () => {
+  const root = await mkdtemp(join(tmpdir(), "thc-token-identity-"));
+  try {
+    const path = join(root, "token");
+    await writeFile(path, "123:original", { mode: 0o600 });
+    const original = await stat(path, { bigint: true });
+    const { open: openFile } =
+      await vi.importActual<typeof import("node:fs/promises")>(
+        "node:fs/promises",
+      );
+    vi.mocked(open).mockImplementationOnce(async (...args) => {
+      const file = await openFile(...args);
+      await rename(path, join(root, "original"));
+      await writeFile(path, "123:replacement", { mode: 0o600 });
+      return file;
+    });
+    await expect(resolveCredentials({ file: "token" }, root)).resolves.toEqual({
+      token: "123:original",
+      protectedFile: {
+        path,
+        original: { dev: original.dev, ino: original.ino },
+      },
+    });
+    expect(await resolveToken({ file: "token" }, root)).toBe("123:replacement");
   } finally {
     await rm(root, { recursive: true, force: true });
   }

@@ -25,7 +25,7 @@ interface FileIdentity {
 }
 export interface ProtectedFile {
   path: string;
-  original: FileIdentity | undefined;
+  original: FileIdentity;
 }
 export interface MediaNode {
   type: string;
@@ -78,14 +78,6 @@ function fileIdentity(path: string): FileIdentity | undefined {
   const file = statSync(path, { bigint: true, throwIfNoEntry: false });
   return file?.isFile() ? { dev: file.dev, ino: file.ino } : undefined;
 }
-export function protectLocalFile(root: string, file: string): ProtectedFile {
-  const path = resolve(root, file);
-  try {
-    return { path, original: fileIdentity(path) };
-  } catch {
-    return { path, original: undefined };
-  }
-}
 function sameFile(first: FileIdentity, second: FileIdentity): boolean {
   return first.dev === second.dev && first.ino === second.ino;
 }
@@ -96,7 +88,7 @@ function isProtected(
 ): boolean {
   if (!protectedFile) return false;
   const { path, original } = protectedFile;
-  if (!original || path === actual || sameFile(original, info)) return true;
+  if (path === actual || sameFile(original, info)) return true;
   // The running bridge keeps its original token, even if the path is replaced.
   const current = fileIdentity(path);
   return !current || sameFile(current, info);

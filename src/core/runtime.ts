@@ -13,8 +13,9 @@ import { openAdapter, createFreshAdapter, persistAdapter } from "./adapter.js";
 import {
   loadConfig,
   parseConfig,
-  resolveToken,
+  resolveCredentials,
   telegramApiOptions,
+  type BotCredentials,
   type Config,
 } from "./config.js";
 import type { RuntimeContext } from "./context.js";
@@ -134,11 +135,12 @@ function bridgeLog(
 function makeContext(
   directory: string,
   config: Config,
-  token: string,
+  credentials: BotCredentials,
   store: Store,
   signal: AbortSignal,
   options: RuntimeOptions,
 ): RuntimeContext {
+  const { token, protectedFile } = credentials;
   const now = options.now ?? (() => new Date());
   const logger = runtimeLog(directory);
   const log = bridgeLog(logger, options.log);
@@ -159,6 +161,7 @@ function makeContext(
   const ctx: RuntimeContext = {
     directory,
     config,
+    protectedFile,
     store,
     signal,
     channel,
@@ -301,7 +304,7 @@ async function restoreLanguage(ctx: RuntimeContext): Promise<void> {
 async function runWithStore(
   root: string,
   config: Config,
-  token: string,
+  credentials: BotCredentials,
   controller: AbortController,
   options: RuntimeOptions,
 ): Promise<void> {
@@ -311,7 +314,7 @@ async function runWithStore(
     const ctx = makeContext(
       root,
       config,
-      token,
+      credentials,
       store,
       controller.signal,
       options,
@@ -343,12 +346,12 @@ export async function startBridge(
       if (stopped(controller.signal)) return;
       // A harness switch updates the configuration under this same lock.
       const checked = await configured(root, config);
-      const token = await resolveToken(checked.token, root);
+      const credentials = await resolveCredentials(checked.token, root);
       if (!options.adapterFactory)
         await harnessDefinition(checked).preflight?.(root, checked);
       await backupBeforeMigration(root);
       if (stopped(controller.signal)) return;
-      await runWithStore(root, checked, token, controller, options);
+      await runWithStore(root, checked, credentials, controller, options);
       if (lost) throw lost;
     } finally {
       await lease.release();

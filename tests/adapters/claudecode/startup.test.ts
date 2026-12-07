@@ -129,8 +129,7 @@ it("cleans up the verified worker when ownership persistence fails", async () =>
   });
   expect(onHandoff).not.toHaveBeenCalled();
   const owner = onSpawn.mock.calls[0]?.[0];
-  if (!owner || owner.start === null)
-    throw new Error("Missing verified worker");
+  if (!owner?.start) throw new Error("Missing verified worker");
   expect(stopGroup).toHaveBeenCalledWith(owner);
   expect([undefined, "Z", "X"]).toContain(await processState(owner.pid));
 });

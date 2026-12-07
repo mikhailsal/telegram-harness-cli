@@ -3,10 +3,9 @@ import { z } from "zod";
 import {
   catalog,
   classifyTelegramError,
-  protectLocalFile,
   renderOutgoing,
 } from "../channels/index.js";
-import type { ProtectedFile, RenderChunk } from "../channels/index.js";
+import type { RenderChunk } from "../channels/index.js";
 import type { Outbox, OutboxInput, Turn } from "../store/index.js";
 import type { RuntimeContext } from "./context.js";
 import { routingTurnId } from "./continuation.js";
@@ -52,18 +51,12 @@ function fallbackText(context: RuntimeContext, status: TerminalStatus): string {
 
 export class Delivery {
   private readonly context: RuntimeContext;
-  private readonly credentialFile: ProtectedFile | undefined;
   private sending = false;
   onSending: ((turnId: string) => Promise<boolean> | Promise<void>) | undefined;
   onSendFailed: ((turnId: string) => void) | undefined;
   onDelivered: ((turnId: string) => Promise<void>) | undefined;
   constructor(context: RuntimeContext) {
     this.context = context;
-    const { token } = context.config;
-    this.credentialFile =
-      "file" in token
-        ? protectLocalFile(context.directory, token.file)
-        : undefined;
   }
   finish(
     turn: Turn,
@@ -79,7 +72,7 @@ export class Delivery {
       config.markup.tags.map((tag) => tag.name),
       this.context.directory,
       format,
-      this.credentialFile,
+      this.context.protectedFile,
     );
     if (rendered.unclosedTag) {
       store.setCursor(
@@ -206,7 +199,7 @@ export class Delivery {
     try {
       delivered = await channel.deliverChunk(row.chatId, renderedChunk, {
         ...deliveryOptions(this.context, row, chunk),
-        protectedFile: this.credentialFile,
+        protectedFile: this.context.protectedFile,
         ...(keyboard ? { keyboard } : {}),
       });
       if (delivered.messageIds[0] === undefined) {
