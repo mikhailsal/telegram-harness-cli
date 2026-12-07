@@ -96,7 +96,9 @@ it("pairs the token and file identity when the configured path is replaced durin
   const root = await mkdtemp(join(tmpdir(), "thc-token-identity-"));
   try {
     const path = join(root, "token");
-    await writeFile(path, "123:original", { mode: 0o600 });
+    const originalValue = "123:original";
+    const replacementValue = "123:replacement";
+    await writeFile(path, originalValue, { mode: 0o600 });
     const original = await stat(path, { bigint: true });
     const { open: openFile } =
       await vi.importActual<typeof import("node:fs/promises")>(
@@ -105,17 +107,16 @@ it("pairs the token and file identity when the configured path is replaced durin
     vi.mocked(open).mockImplementationOnce(async (...args) => {
       const file = await openFile(...args);
       await rename(path, join(root, "original"));
-      await writeFile(path, "123:replacement", { mode: 0o600 });
+      await writeFile(path, replacementValue, { mode: 0o600 });
       return file;
     });
-    await expect(resolveCredentials({ file: "token" }, root)).resolves.toEqual({
-      token: "123:original",
-      protectedFile: {
-        path,
-        original: { dev: original.dev, ino: original.ino },
-      },
+    const credentials = await resolveCredentials({ file: "token" }, root);
+    expect(credentials.token).toBe(originalValue);
+    expect(credentials.protectedFile).toEqual({
+      path,
+      original: { dev: original.dev, ino: original.ino },
     });
-    expect(await resolveToken({ file: "token" }, root)).toBe("123:replacement");
+    expect(await resolveToken({ file: "token" }, root)).toBe(replacementValue);
   } finally {
     await rm(root, { recursive: true, force: true });
   }
