@@ -144,34 +144,37 @@ it.each([null, "free"])("rejects a Claude login with tier %s", async (tier) => {
   );
 });
 
+function workspaceWithPathAliases(root: string) {
+  const project = join(root, "project");
+  const projectBin = join(project, "bin");
+  const links = join(root, "links");
+  const workspace = join(links, "workspace");
+  const alias = join(root, "bin-link");
+  const ambiguousPath = join(root, "path-alias");
+  const ambiguousTarget = join(root, `other${delimiter}tools`);
+  const tools = join(root, "tools");
+  mkdirSync(projectBin, { recursive: true });
+  mkdirSync(links);
+  mkdirSync(tools);
+  mkdirSync(ambiguousTarget);
+  symlinkSync(project, workspace);
+  symlinkSync(projectBin, alias);
+  symlinkSync(ambiguousTarget, ambiguousPath);
+  return {
+    workspace,
+    tools,
+    path: ["", "bin", projectBin, alias, ambiguousPath, "../tools"].join(
+      delimiter,
+    ),
+  };
+}
+
 it("filters project PATH directories from the Claude version and sign-in checks", async () => {
   const root = mkdtempSync(join(tmpdir(), "thc-claude-env-"));
   try {
-    const project = join(root, "project");
-    const projectBin = join(project, "bin");
-    const links = join(root, "links");
-    const workspace = join(links, "workspace");
-    const alias = join(root, "bin-link");
-    const ambiguousPath = join(root, "path-alias");
-    const ambiguousTarget = join(root, `other${delimiter}tools`);
-    const tools = join(root, "tools");
-    mkdirSync(projectBin, { recursive: true });
-    mkdirSync(links);
-    mkdirSync(tools);
-    mkdirSync(ambiguousTarget);
-    symlinkSync(project, workspace);
-    symlinkSync(projectBin, alias);
-    symlinkSync(ambiguousTarget, ambiguousPath);
-
+    const { workspace, tools, path } = workspaceWithPathAliases(root);
     const deps = dependencies("2.1.337 (Claude Code)");
-    deps.env.PATH = [
-      "",
-      "bin",
-      projectBin,
-      alias,
-      ambiguousPath,
-      "../tools",
-    ].join(delimiter);
+    deps.env.PATH = path;
     expect(await diagnoseClaudeCode(config, workspace, deps)).toMatchObject({
       claudeLogin: "ok",
     });
