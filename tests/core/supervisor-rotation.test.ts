@@ -99,3 +99,21 @@ it("logs a failed cleanup of the previous session and still switches", async () 
   expect(closed.has(prior)).toBe(true);
   expect(store.getSession(ctx.sessionId)?.harness).toBe("codex-protocol");
 });
+
+it("keeps the previous session active until its worker can be retired", async () => {
+  const prior = adapter(() => Promise.resolve({ id: "old" }));
+  const prepare = vi
+    .fn<() => Promise<void>>()
+    .mockRejectedValueOnce(new Error("cleanup failed"))
+    .mockResolvedValue(undefined);
+  prior.prepareSessionRotation = prepare;
+  const next = adapter(() => Promise.resolve({ id: "thread-two" }));
+  const { ctx, supervisor: running } = supervisor(prior, next);
+  await expect(running.rotate(7)).resolves.toBe("cleanup-failed");
+  expect(ctx.adapter).toBe(prior);
+  expect(ctx.store.getCursor("new-completed/7")).toBeUndefined();
+  await expect(running.rotate(7)).resolves.toBeUndefined();
+  expect(ctx.adapter).toBe(next);
+  expect(ctx.store.getCursor("new-completed/7")).toBeTruthy();
+  expect(prepare).toHaveBeenCalledTimes(2);
+});

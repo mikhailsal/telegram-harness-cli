@@ -112,7 +112,14 @@ it("reports Claude Code diagnostics and queue mode despite a saved steer mode", 
   const store = openStore(join(directory, ".thc", "store.db"));
   store.setCursor("followup-mode", "steer");
   store.close();
-  deps.exec = () => Promise.resolve({ stdout: "2.1.337", stderr: "" });
+  deps.exec = (_, args) =>
+    Promise.resolve({
+      stdout:
+        args[0] === "auth"
+          ? '{"loggedIn":true,"authMethod":"claude.ai"}'
+          : "2.1.337",
+      stderr: "",
+    });
 
   expect(await run(["doctor", "--json"], deps)).toBe(0);
   expect(result()).toMatchObject({

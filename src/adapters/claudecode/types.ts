@@ -5,7 +5,8 @@ import type {
   AdapterFailureDiagnostics,
   AdapterQuestion,
 } from "../contract.js";
-import type { ClaudeOwner, ClaudePolicy } from "./sdk.js";
+import type { ClaudeOwner } from "./process.js";
+import type { ClaudePolicy } from "./sdk.js";
 
 export interface ClaudeCodeOptions {
   executable: string;
@@ -14,7 +15,7 @@ export interface ClaudeCodeOptions {
   policy: ClaudePolicy;
   version: string;
   sessionId?: string;
-  beforeSpawn(): Promise<void>;
+  beforeSpawn(): Promise<string | void>;
   wasHandedOff(sessionId: string): boolean;
   onSpawn(owner: ClaudeOwner): void;
   onHandoff(sessionId: string): void;

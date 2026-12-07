@@ -8,16 +8,15 @@ All notable changes to `thc` are listed here. Versions follow
 ### Added
 
 - Run Claude Code in Telegram with `thc init --harness claudecode`. The
-  Agent SDK keeps conversations alive between turns and relays questions in
-  supported permission modes. See [Claude Code setup](docs/claudecode.md).
+  Agent SDK reuses conversations between turns, uses the CLI's subscription
+  sign-in, and relays questions in supported permission modes. Full-access
+  workers and their commands run in a dedicated systemd user scope.
+  See [Claude Code setup](docs/claudecode.md).
 - Use `/usage` in Telegram to see subscription quotas and when they reset
   for Codex app-server and Antigravity CLI.
 
 ### Fixed
 
-- Claude Code can recover when its worker exits while verified tool processes
-  are still running. Telegram reports an unsupported Claude Code version
-  when a worker cannot start.
 - Setup waits for the first successful answer to finish delivering before it
   reports the bridge as ready.
 - `thc doctor` closes its Codex connection immediately after checking model

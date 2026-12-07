@@ -10,7 +10,8 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import { install } from "../../src/cli/install.js";
-import { SCHEMA_VERSION } from "../../src/store/index.js";
+import { run } from "../../src/cli/main.js";
+import { openStore, SCHEMA_VERSION } from "../../src/store/index.js";
 
 let root: string;
 let home: string;
@@ -24,13 +25,17 @@ beforeEach(() => {
   for (const path of [
     join(directory, ".thc"),
     join(pkg, "dist", "cli"),
-    join(pkg, "skills"),
+    join(pkg, "skills", "telegram-history"),
     join(pkg, "node_modules"),
   ])
     mkdirSync(path, { recursive: true });
   writeFileSync(join(pkg, "package.json"), "{}");
   writeFileSync(join(pkg, "package-lock.json"), "{}");
   writeFileSync(join(pkg, "dist", "cli", "main.js"), "export {};");
+  writeFileSync(
+    join(pkg, "skills", "telegram-history", "SKILL.md"),
+    "# History\n",
+  );
 });
 afterEach(() => {
   rmSync(root, { recursive: true, force: true });
@@ -104,16 +109,21 @@ it("refuses cross-schema rollback before altering the folder version", async () 
     "2.0.0\n",
   );
 });
-it("selects an already installed compatible rollback version", async () => {
-  const old = join(home, ".local", "share", "thc", "1.0.0");
-  mkdirSync(old, { recursive: true });
+
+function seedInstalledVersion(version: string): string {
+  const installed = join(home, ".local", "share", "thc", version);
+  mkdirSync(join(installed, "dist", "cli"), { recursive: true });
   writeFileSync(
-    join(old, "version.json"),
-    JSON.stringify({ version: "1.0.0", schema: SCHEMA_VERSION }),
+    join(installed, "version.json"),
+    JSON.stringify({ version, schema: SCHEMA_VERSION }),
   );
-  mkdirSync(join(old, "dist", "cli"), { recursive: true });
-  writeFileSync(join(old, "dist", "cli", "main.js"), "export {};");
-  writeFileSync(join(old, "package.json"), "{}");
+  writeFileSync(join(installed, "dist", "cli", "main.js"), "export {};");
+  writeFileSync(join(installed, "package.json"), JSON.stringify({ version }));
+  return installed;
+}
+
+it("selects an already installed compatible rollback version", async () => {
+  seedInstalledVersion("1.0.0");
   expect(
     await install({ home, directory, packageRoot: pkg }, "2.0.0", "1.0.0"),
   ).toBe("1.0.0");
@@ -121,6 +131,61 @@ it("selects an already installed compatible rollback version", async () => {
     "1.0.0",
   );
 });
+
+it.each(["codex", "agy"])(
+  "preserves the %s config and pin if rollback cannot read the Claude override",
+  async (harness) => {
+    const target = "1.0.0";
+    const installed = seedInstalledVersion(target);
+    const harnesses = join(installed, "dist", "harnesses");
+    mkdirSync(harnesses);
+    writeFileSync(join(harnesses, "agy.js"), "export {};");
+    const settings = join(home, ".gemini", "antigravity-cli");
+    mkdirSync(settings, { recursive: true });
+    writeFileSync(
+      join(settings, "settings.json"),
+      '{"toolPermission":"strict"}',
+    );
+
+    writeFileSync(join(pkg, "package.json"), '{"version":"2.0.0"}');
+    const configPath = join(directory, ".thc", "config.json");
+    const config = JSON.stringify({
+      harness,
+      token: { env: "THC_TEST_BOT_TOKEN" },
+      allowlist: [123],
+      sandbox: "read-only",
+      claudecode: { executable: "/test/bin/claude" },
+    });
+    writeFileSync(configPath, config);
+    const pin = join(directory, ".thc", "version");
+    writeFileSync(pin, "2.0.0\n");
+    openStore(join(directory, ".thc", "store.db")).close();
+
+    let output = "";
+    const code = await run(["init", "--to", target, "--no-start", "--json"], {
+      cwd: directory,
+      home,
+      packageRoot: pkg,
+      env: { THC_TEST_BOT_TOKEN: "123:fixture-token" },
+      isTTY: false,
+      stdout: (text) => {
+        output += text;
+      },
+      stderr: () => undefined,
+      exec: () => Promise.resolve({ stdout: "ok", stderr: "" }),
+      probeAgy: () => Promise.resolve(),
+    });
+    expect(code).toBe(4);
+    expect(JSON.parse(output)).toMatchObject({
+      error: {
+        code: "E_DEPENDENCY",
+        what: "The selected CLI package does not support Claude Code",
+      },
+    });
+    expect(readFileSync(configPath, "utf8")).toBe(config);
+    expect(readFileSync(pin, "utf8")).toBe("2.0.0\n");
+  },
+);
 
 it("backs up the current database before selecting a compatible release", async () => {
   const db = new DatabaseSync(join(directory, ".thc", "store.db"));

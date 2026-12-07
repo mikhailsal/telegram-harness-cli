@@ -110,8 +110,14 @@ export class Commands {
       saveCompletion(this.ctx, "deferred-new-command", event);
       this.ctx.store.setCursor("deferred-new", "1");
     } else {
-      await this.ctx.rotateSession(event.updateId);
-      await this.reply(event, catalog[event.language].newStarted);
+      const outcome = await this.ctx.rotateSession(event.updateId);
+      const strings = catalog[event.language];
+      await this.reply(
+        event,
+        outcome === "cleanup-failed"
+          ? strings.claudeCleanupFailed
+          : strings.newStarted,
+      );
     }
   }
   private async compact(event: Command): Promise<void> {

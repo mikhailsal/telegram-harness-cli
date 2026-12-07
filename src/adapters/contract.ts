@@ -73,7 +73,14 @@ export interface AsyncQuestion {
 }
 
 export interface AdapterFailureDiagnostics {
-  stage: "launch" | "initialize" | "handoff" | "stream" | "result" | "cleanup";
+  stage:
+    | "launch"
+    | "initialize"
+    | "handoff"
+    | "stream"
+    | "result"
+    | "interrupt"
+    | "cleanup";
   precedingStage?: AdapterFailureDiagnostics["stage"];
   timeoutMs?: number;
   errno?: string;
@@ -84,6 +91,12 @@ export interface AdapterFailureDiagnostics {
   sdkSubtype?: string | undefined;
   startupReason?: string | undefined;
   apiStatus?: number | undefined;
+  invalidResultReason?:
+    | "schema"
+    | "beforeHandoff"
+    | "sessionMismatch"
+    | "inputMismatch"
+    | "emptyOutput";
 }
 
 export interface AdapterEvent {
@@ -152,6 +165,8 @@ export interface HarnessAdapter {
   approve(decision: ApprovalDecision): Promise<void>;
   reconcile(cursor?: string): Promise<AdapterEvent[]>;
   attach(): Promise<AdapterAttachment>;
+  /** Release idle resources before replacing the session. */
+  prepareSessionRotation?(): Promise<void>;
   close(): Promise<void>;
   /** A pending steer is confirmed by an input event or refused by a steer-rejected event. */
   steer?(

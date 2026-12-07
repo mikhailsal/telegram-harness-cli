@@ -35,8 +35,46 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
+  vi.unstubAllEnvs();
   context.store.close();
   await rm(context.directory, { recursive: true, force: true });
+});
+
+it("does not hand off a prompt when the worker selects API authentication", async () => {
+  vi.stubEnv("THC_TEST_CLAUDE_WORKER_AUTH", "api");
+  await writeFile(executable, fakeClaudeExecutable, { mode: 0o700 });
+  const adapter = await claudeCodeHarness.open(context);
+  try {
+    const observed = adapter.observe()[Symbol.asyncIterator]();
+    await adapter.submit({ correlationId: "first-turn", text: "fixture" });
+    expect(await observed.next()).toMatchObject({
+      value: {
+        kind: "turn-completed",
+        outcome: "failed",
+        errorCode: "authenticationRequired",
+      },
+    });
+    expect(context.store.getCursor("claudecode-started")).toBeUndefined();
+  } finally {
+    await adapter.close();
+  }
+});
+
+it("rejects an executable in the editable workspace before checking its version", async () => {
+  const config = parseConfig({ ...context.config, sandbox: "workspace-write" });
+  await installUnsupportedClaude();
+  await expect(
+    claudeCodeHarness.preflight?.(context.directory, config),
+  ).rejects.toThrow(/outside the editable project/u);
+});
+
+it("refuses an unrepresentable literal token path before launching a restricted worker", async () => {
+  const file = join(context.directory, "input[1].txt");
+  await writeFile(file, "fixture", { mode: 0o600 });
+  const config = parseConfig({ ...context.config, token: { file } });
+  await expect(
+    claudeCodeHarness.preflight?.(context.directory, config),
+  ).rejects.toThrow(/permission pattern characters/u);
 });
 
 async function installUnsupportedClaude(): Promise<void> {

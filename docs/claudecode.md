@@ -14,10 +14,10 @@ claude auth status
 ```
 
 The THC release includes Agent SDK 0.3.337 and uses your installed Claude
-Code executable. A local Claude plan sign-in or an existing Claude Code
-provider configuration can supply authentication.
-For a systemd user service, provide any required provider environment
-variables in that user's service environment. Sign-in stays with Claude Code.
+Code executable. Sign in with a Claude subscription through the installed
+CLI as the bridge user. THC checks the worker's active login before sending a
+prompt and isolates it from API keys, API profiles, and provider overrides
+in the bridge environment. Sign-in stays with Claude Code.
 
 ## First install
 
@@ -57,6 +57,8 @@ To upgrade an older installation, run the Claude-capable installer with
 The executable defaults to `claude`. To select a compatible executable by
 absolute path, stop the bridge, edit `claudecode.executable` in
 `.thc/config.json`, and run `thc doctor` followed by `thc start`.
+In `workspace-write`, both the configured path and its executable must be
+outside the editable project.
 THC disables Claude Code background updates in its own subprocesses.
 Point the bridge at a dedicated, pinned executable if you update the
 interactive CLI separately. For a shared native installation,
@@ -67,17 +69,18 @@ compatibility with older THC releases. Reapply it when switching back.
 
 ## Permission modes
 
-| THC mode | Claude Code behavior |
-| --- | --- |
-| `read-only` | Restricted mode with Read, Glob, and Grep. |
-| `workspace-write` | Restricted mode accepts project edits and presents Claude's single-choice questions in Telegram. Bridge state under `.thc/` is protected from edits. |
-| `danger-full-access` | Claude's bypass-permissions mode with the normal project and user customizations. Tools can execute commands with the bridge user's privileges. Claude's single-choice questions appear in Telegram. |
+| THC mode             | Claude Code behavior                                                                                                                                                                                         |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `read-only`          | Restricted mode with Read, Glob, and Grep.                                                                                                                                                                   |
+| `workspace-write`    | Restricted mode accepts project edits and presents Claude's single-choice questions in Telegram. Bridge state under `.thc/` is protected from edits.                                                         |
+| `danger-full-access` | Claude's bypass-permissions mode. Tools can execute commands with the bridge user's privileges. Claude's single-choice questions appear in Telegram. Requires a working systemd user manager with cgroup v2. |
 
 Restricted modes use Claude Code's file-tool restrictions and exclude shell
-and MCP tools from the conversation. Claude Code applies its managed settings.
-Restricted workers skip Claude Code user, project, and local settings. Use
-stored Claude credentials or supply the provider configuration through the
-bridge environment when using a restricted mode.
+and MCP tools from the conversation. If you use a token file, its path must
+use literal characters that Claude can represent in a permission rule.
+Workers in all modes skip Claude Code user, project, and local settings so
+those settings cannot change the worker's billing source. Claude Code still
+applies its managed settings and uses the CLI's saved subscription sign-in.
 See [Claude Code permissions](https://code.claude.com/docs/en/permissions)
 and the [SDK settings sources](https://code.claude.com/docs/en/agent-sdk/typescript#settingsource).
 
@@ -88,6 +91,9 @@ Code process. Later turns in that conversation reuse the process. `/status`
 shows the harness and current activity. `/stop` interrupts the current turn,
 including a turn waiting for your answer. `/new` closes the current process
 and reserves a clean conversation while keeping Telegram history.
+In `danger-full-access`, `/stop` stops the entire worker scope. The next
+message resumes the saved conversation with a fresh worker. `/new` confirms
+the new conversation after the previous worker has stopped.
 
 After a restart, the bridge resumes the saved Claude session by ID. An
 interrupted turn is reported as such and is not replayed. Inspect affected
@@ -100,11 +106,10 @@ fast, and quota controls are unavailable for Claude Code.
 
 Use `thc doctor --json` to check the executable, compatible version, SDK
 availability, and CLI login status. `claudeLoginScope: "cli"` means the login
-check uses the standalone CLI settings. A restricted worker can still fail
-if its provider configuration exists only in settings it skips. If Telegram
-reports a version mismatch, select the compatible executable reported by
+check runs before the SDK starts the worker. If Telegram reports a version
+mismatch, select the compatible executable reported by
 `thc doctor` and retry with a new message. For an authentication failure,
-check the bridge user's login or provider environment. Use
+renew the bridge user's subscription sign-in. Use
 `thc tail --lines 50` to inspect bridge errors, including reports that the
 bridge could not confirm the previous worker's exit.
 In a container, use an init process that reaps orphaned processes so Linux
@@ -115,6 +120,7 @@ Use its `turn` ID to find the corresponding `turn.execution` entry. The
 failure `stage` shows where the turn stopped, such as worker initialization,
 SDK stream, or result processing. A follow-on cleanup failure also records the
 preceding stage. Available details include the deadline, process exit code or
-signal, and SDK result code or HTTP status. The log counts bytes observed on
+signal, and SDK result code or HTTP status. `invalidResultReason` identifies which
+validation rejected a result. The log counts bytes observed on
 worker stderr and excludes the stderr text, prompts, and credentials from the
 failure entry.

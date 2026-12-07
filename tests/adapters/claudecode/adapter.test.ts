@@ -1,4 +1,4 @@
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
@@ -15,6 +15,16 @@ import {
 import { openStore } from "../../../src/store/index.js";
 import { fakeClaudeExecutable, processState } from "../../fakes/claudecode.js";
 
+vi.mock(import("../../../src/adapters/claudecode/scope.js"), () => ({
+  scopedClaudeCommand: (_: string, command: string, args: string[]) => ({
+    command,
+    args,
+  }),
+  confirmClaudeScope: () => Promise.resolve(),
+  claudeScopeExited: () => Promise.resolve(true),
+  stopClaudeScope: () => Promise.resolve(),
+}));
+
 const cleanups: (() => Promise<void>)[] = [];
 afterEach(async () => {
   for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
@@ -30,8 +40,10 @@ async function setup(
   sandbox: Config["sandbox"] = "read-only",
   tokenFile = false,
 ) {
-  const directory = await mkdtemp(join(tmpdir(), "thc-claude-"));
-  cleanups.push(() => rm(directory, { recursive: true, force: true }));
+  const root = await mkdtemp(join(tmpdir(), "thc-claude-"));
+  cleanups.push(() => rm(root, { recursive: true, force: true }));
+  const directory = join(root, "project");
+  await mkdir(directory);
   vi.stubEnv("CLAUDE_CONFIG_DIR", join(directory, "claude-config"));
   vi.stubEnv("CLAUDE_CODE_PROJECT_DIR_NAME", undefined);
   const store = openStore(join(directory, "store.db"));
@@ -39,7 +51,7 @@ async function setup(
     store.close();
     return Promise.resolve();
   });
-  const executable = join(directory, "fake-claude");
+  const executable = join(root, "fake-claude");
   await writeFile(executable, fakeClaudeExecutable, { mode: 0o700 });
   const token = tokenFile
     ? { file: join(directory, "bot-token") }
@@ -270,19 +282,6 @@ it("keeps explicit full access separate from the restricted tool policy", async 
   expect(args).not.toContain("--restricted");
   expect(args).not.toContain("--strict-mcp-config");
 });
-
-it.each(["foreign-result", "wrong-input", "empty-result"])(
-  "rejects an invalid SDK terminal result: %s",
-  async (example) => {
-    const { adapter } = await setup();
-    const event = await turn(adapter, example);
-    expect(event).toMatchObject({
-      outcome: "failed",
-      errorCode: "invalidResult",
-    });
-    expect(event.text).toBeUndefined();
-  },
-);
 
 it("ignores a repeated terminal frame while another turn is active", async () => {
   const { adapter } = await setup();

@@ -15,6 +15,9 @@ import {
 import { EventQueue } from "../event-queue.js";
 import { processErrorDetails } from "./process.js";
 import {
+  claudeCleanupFailure,
+  claudeResultWorkerFailure,
+  claudeTurnCompletion,
   claudeWorkerFailure,
   ignoreClaudeResult,
   parseClaudeResult,
@@ -33,22 +36,11 @@ import {
 } from "./sdk.js";
 import type { ClaudeCodeOptions, Turn, TurnEvent } from "./types.js";
 
-export { ClaudeVersionMismatchError } from "./result.js";
-export {
-  claudeGroupExited,
-  ClaudeProcessCleanupError,
-  loadClaudeSdk,
-  stopClaudeGroup,
-  type ClaudeOwner,
-  type ClaudePolicy,
-} from "./sdk.js";
+export { ClaudeProcessCleanupError, type ClaudeOwner } from "./process.js";
+export { loadClaudeSdk } from "./sdk.js";
 export type { ClaudeCodeOptions } from "./types.js";
 
 const processFailed = { errorCode: "processFailed" } as const;
-const invalidResult = {
-  errorCode: "invalidResult",
-  diagnostics: { stage: "result" },
-} as const;
 const interruptTimeoutMs = 2_000;
 
 export class ClaudeCodeAdapter implements HarnessAdapter {
@@ -58,7 +50,8 @@ export class ClaudeCodeAdapter implements HarnessAdapter {
   private readonly options: ClaudeCodeOptions;
   private worker: ClaudeWorker | undefined;
   private retiring: ClaudeWorker | undefined;
-  private closed: Promise<void> | undefined;
+  private closed = false;
+  private closing: Promise<void> | undefined;
   private active: Turn | undefined;
   private lastResult = { id: "", sequence: -1 };
 
@@ -140,7 +133,8 @@ export class ClaudeCodeAdapter implements HarnessAdapter {
 
   private async open(turn: Turn): Promise<ClaudeWorker | undefined> {
     const sdk = await loadClaudeSdk();
-    await this.options.beforeSpawn();
+    const executable =
+      (await this.options.beforeSpawn()) ?? this.options.executable;
     const saved = await within(
       sdk.getSessionInfo(this.sessionId, { dir: this.options.cwd }),
       setupTimeoutMs,
@@ -152,6 +146,7 @@ export class ClaudeCodeAdapter implements HarnessAdapter {
     }
     const worker: ClaudeWorker = startClaudeWorker(sdk, {
       ...this.options,
+      executable,
       session: saved
         ? { resume: this.sessionId }
         : { sessionId: this.sessionId },
@@ -206,16 +201,14 @@ export class ClaudeCodeAdapter implements HarnessAdapter {
     message: SDKMessage,
   ): void | Promise<void> {
     const frame = parseClaudeResult(message);
-    if (!frame) return this.failWorker(worker, invalidResult);
+    if (!frame.valid) return this.failWorker(worker, frame.failure);
     // A crashed CLI can synthesize a zeroed result. The stream exit owns it.
     if (!turn.sent && frame.orphaned)
       turn.startupDiagnostic = frame.diagnostics;
     if (ignoreClaudeResult(frame, this.sessionId, turn.id, this.lastResult))
       return;
-    if (!turn.sent)
-      return this.failWorker(worker, frame.startupFailure ?? invalidResult);
-    if (frame.sessionId !== this.sessionId || !frame.ids.includes(turn.id))
-      return this.failWorker(worker, invalidResult);
+    const failure = claudeResultWorkerFailure(frame, this.sessionId, turn);
+    if (failure) return this.failWorker(worker, failure);
     this.lastResult = {
       id: turn.id,
       sequence: frame.sequence ?? this.lastResult.sequence,
@@ -246,18 +239,11 @@ export class ClaudeCodeAdapter implements HarnessAdapter {
       ...worker.diagnostics(),
       ...result.diagnostics,
     };
-    const cleanup = await this.retire(worker).catch(claudeWorkerFailure);
-    if (turn)
-      this.finish(turn, {
-        ...(cleanup ?? result),
-        diagnostics: cleanup
-          ? {
-              ...diagnostics,
-              stage: "cleanup",
-              precedingStage: diagnostics.stage,
-            }
-          : diagnostics,
-      });
+    const final = await this.retire(worker).then(
+      () => ({ ...result, diagnostics }),
+      () => claudeCleanupFailure(diagnostics),
+    );
+    if (turn) this.finish(turn, final);
   }
 
   private finish(turn: Turn, result: ClaudeResult): void {
@@ -266,11 +252,7 @@ export class ClaudeCodeAdapter implements HarnessAdapter {
     this.active = undefined;
     turn.settle();
     if (this.closed) return;
-    const outcome = "errorCode" in result ? "failed" : "completed";
-    const completion: TurnEvent = turn.stopping
-      ? { kind: "turn-completed", outcome: "interrupted" }
-      : { kind: "turn-completed", outcome, ...result };
-    this.emit(turn, "end", completion);
+    this.emit(turn, "end", claudeTurnCompletion(turn, result));
   }
 
   private emit(turn: Turn, suffix: string, event: TurnEvent): void {
@@ -295,6 +277,13 @@ export class ClaudeCodeAdapter implements HarnessAdapter {
       this.finish(turn, processFailed);
       return;
     }
+    if (this.options.policy.permissionMode === "bypassPermissions") {
+      await this.failWorker(worker, {
+        ...processFailed,
+        diagnostics: { stage: "interrupt" },
+      });
+      return;
+    }
     try {
       const interrupt = worker.query.interrupt();
       this.resolveQuestion(
@@ -302,8 +291,12 @@ export class ClaudeCodeAdapter implements HarnessAdapter {
         denyClaudeTool("The user stopped the turn", true),
       );
       await within(Promise.all([interrupt, turn.done]), interruptTimeoutMs);
-    } catch {
-      if (this.active === turn) await this.failWorker(worker, processFailed);
+    } catch (error) {
+      if (this.active === turn)
+        await this.failWorker(worker, {
+          ...processFailed,
+          diagnostics: { stage: "interrupt", ...processErrorDetails(error) },
+        });
     }
   }
 
@@ -384,13 +377,21 @@ export class ClaudeCodeAdapter implements HarnessAdapter {
   }
 
   close(): Promise<void> {
-    return (this.closed ??= Promise.resolve().then(async () => {
-      this.events.close();
-      const turn = this.active;
-      if (turn) this.finish(turn, processFailed);
-      const worker = this.worker ?? this.retiring;
-      if (worker) await this.retire(worker);
-    }));
+    this.closed = true;
+    this.events.close();
+    if (this.active) this.finish(this.active, processFailed);
+    return (this.closing ??= this.prepareSessionRotation().catch(
+      (error: unknown) => {
+        this.closing = undefined;
+        throw error;
+      },
+    ));
+  }
+
+  async prepareSessionRotation(): Promise<void> {
+    if (this.active) throw new Error("Claude Code is not idle");
+    const worker = this.worker ?? this.retiring;
+    if (worker) await this.retire(worker);
   }
 
   attach(): Promise<never> {

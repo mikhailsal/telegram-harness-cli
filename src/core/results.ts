@@ -6,6 +6,23 @@ import { claudeAuthCommand } from "./config.js";
 import { continuedTurnId } from "./continuation.js";
 
 type Completion = "completed" | "failed" | "interrupted";
+export function logClaudeTurnFailure(
+  ctx: RuntimeContext,
+  turn: Turn,
+  event: AdapterEvent,
+): void {
+  if (
+    ctx.config.harness === "claudecode" &&
+    (event.outcome === "failed" || event.errorCode === "processCleanupFailed")
+  )
+    ctx.log("claudecode.turn-failed", {
+      turn: turn.id,
+      code: event.errorCode,
+      ...event.diagnostics,
+      sandbox: ctx.config.sandbox,
+    });
+}
+
 export function completionStatus(event: AdapterEvent): Completion {
   return event.outcome ?? "completed";
 }

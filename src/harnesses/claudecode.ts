@@ -1,29 +1,32 @@
 import { promisify } from "node:util";
 import { execFile } from "node:child_process";
-import { realpathSync } from "node:fs";
-import { resolve } from "node:path";
 import { z } from "zod";
 import {
-  claudeGroupExited,
   ClaudeCodeAdapter,
   ClaudeProcessCleanupError,
-  ClaudeVersionMismatchError,
   loadClaudeSdk,
-  stopClaudeGroup,
   type ClaudeOwner,
-  type ClaudePolicy,
 } from "../adapters/claudecode/index.js";
+import {
+  claudeWorkerExited,
+  stopClaudeWorker,
+} from "../adapters/claudecode/process.js";
+import { ClaudeVersionMismatchError } from "../adapters/claudecode/result.js";
 import { parseProcessIdentity, processIsAlive } from "../core/agy-attach.js";
 import {
   claudeAuthCommand,
   claudeExecutable,
   ConfigurationError,
-  withoutBotToken,
   type Config,
 } from "../core/config.js";
 import type { HarnessAdapter } from "../adapters/contract.js";
 import type { Store } from "../store/index.js";
 import type { HarnessContext, HarnessDefinition } from "./contract.js";
+import {
+  claudeEnvironment,
+  claudePolicy,
+  trustedClaudeExecutable,
+} from "./claude-policy.js";
 
 export const claudeCodeInstallUrl = "https://code.claude.com/docs/en/setup";
 export const supportedClaudeCodeVersion = "2.1.337";
@@ -40,50 +43,8 @@ const sdkOwnerSchema = z.strictObject({
   start: z.string().min(1).nullable(),
   boot: z.uuid(),
   marker: z.uuid().optional(),
+  scoped: z.literal(true).optional(),
 });
-
-export function claudeEnvironment(
-  config: Config,
-  env: NodeJS.ProcessEnv,
-): NodeJS.ProcessEnv {
-  const child = withoutBotToken(config.token, env);
-  // The bridge owns an independent Claude process and session.
-  delete child.CLAUDECODE;
-  delete child.CLAUDE_CODE_RESUME_INTERRUPTED_TURN;
-  delete child.CLAUDE_CODE_RESUME_REASON;
-  child.DISABLE_AUTOUPDATER = "1";
-  return child;
-}
-
-export function claudePolicy(config: Config, cwd: string): ClaudePolicy {
-  const extraArgs = { "disable-slash-commands": null };
-  if (config.sandbox === "danger-full-access")
-    return {
-      extraArgs,
-      permissionMode: "bypassPermissions",
-      allowDangerouslySkipPermissions: true,
-      settingSources: ["user", "project", "local"],
-    };
-
-  const tools = ["Read", "Glob", "Grep"];
-  const deny = ["Edit(./.thc/**)"];
-  if ("file" in config.token) {
-    const path = resolve(cwd, config.token.file);
-    for (const target of new Set([path, realpathSync(path)]))
-      deny.push(`Read(/${target})`, `Edit(/${target})`);
-  }
-  if (config.sandbox === "workspace-write")
-    tools.push("Edit", "Write", "AskUserQuestion");
-  return {
-    extraArgs: { ...extraArgs, restricted: null },
-    strictMcpConfig: true,
-    disallowedTools: ["mcp__*"],
-    tools,
-    permissionMode: config.sandbox === "read-only" ? "dontAsk" : "acceptEdits",
-    settingSources: [],
-    settings: { permissions: { deny } },
-  };
-}
 
 type ProbeCommand = (
   executable: string,
@@ -96,10 +57,11 @@ async function probeClaudeCodeVersion(
   cwd: string,
   env: NodeJS.ProcessEnv,
   exec: ProbeCommand = promisify(execFile),
+  executable = trustedClaudeExecutable(config, cwd, env),
 ): Promise<string | undefined> {
-  const { stdout } = await exec(claudeExecutable(config), ["--version"], {
+  const { stdout } = await exec(executable, ["--version"], {
     cwd,
-    env: claudeEnvironment(config, env),
+    env: claudeEnvironment(config, cwd, env),
     timeout: 5000,
   });
   return /^\s*(\d+\.\d+\.\d+(?:[-+][^\s]+)?)(?=\s|$)/u.exec(stdout)?.[1];
@@ -111,7 +73,12 @@ export function claudeCodeVersion(
   env: NodeJS.ProcessEnv,
   exec?: ProbeCommand,
 ): Promise<string | undefined> {
-  return probeClaudeCodeVersion(config, cwd, env, exec).catch(() => undefined);
+  return probeClaudeCodeVersion(config, cwd, env, exec).catch(
+    (error: unknown) => {
+      if (error instanceof ConfigurationError) throw error;
+      return undefined;
+    },
+  );
 }
 
 export function supportsClaudeCode(version: string): boolean {
@@ -130,15 +97,26 @@ export async function claudeCodeLogin(
   cwd: string,
   env: NodeJS.ProcessEnv,
   exec: ProbeCommand,
-): Promise<"ok" | "sign-in required" | "unavailable"> {
+): Promise<
+  "ok" | "sign-in required" | "subscription required" | "unavailable"
+> {
   try {
-    await exec(claudeExecutable(config), ["auth", "status"], {
-      cwd,
-      env: claudeEnvironment(config, env),
-      timeout: 5000,
-    });
-    return "ok";
+    const { stdout } = await exec(
+      trustedClaudeExecutable(config, cwd, env),
+      ["auth", "status", "--setting-sources", ""],
+      {
+        cwd,
+        env: claudeEnvironment(config, cwd, env),
+        timeout: 5000,
+      },
+    );
+    const status = z
+      .object({ loggedIn: z.boolean(), authMethod: z.string() })
+      .parse(JSON.parse(stdout));
+    if (!status.loggedIn) return "sign-in required";
+    return status.authMethod === "claude.ai" ? "ok" : "subscription required";
   } catch (error) {
+    if (error instanceof ConfigurationError) throw error;
     return error instanceof Error && "code" in error && error.code === 1
       ? "sign-in required"
       : "unavailable";
@@ -146,6 +124,7 @@ export async function claudeCodeLogin(
 }
 
 async function preflight(directory: string, config: Config): Promise<void> {
+  claudePolicy(config, directory);
   const version = await claudeCodeVersion(config, directory, process.env);
   if (!version || !supportsClaudeCode(version))
     throw new ConfigurationError([
@@ -167,10 +146,10 @@ async function preflight(directory: string, config: Config): Promise<void> {
 function savedClaudeOwner(store: Store) {
   const saved = store.getCursor(processCursor);
   if (!saved) return;
-  const sdk = sdkOwnerSchema.safeParse(JSON.parse(saved) as unknown);
-  return sdk.success
-    ? sdk.data
-    : { ...parseProcessIdentity(saved), group: false as const };
+  const owner: unknown = JSON.parse(saved);
+  if (owner && typeof owner === "object" && "group" in owner)
+    return sdkOwnerSchema.parse(owner);
+  return { ...parseProcessIdentity(saved), group: false as const };
 }
 
 function confirmExit(pid: number, exited: boolean, group: boolean): void {
@@ -182,7 +161,7 @@ export async function assertClaudeProcessExited(store: Store): Promise<void> {
   const owner = savedClaudeOwner(store);
   if (!owner) return;
   const exited = owner.group
-    ? claudeGroupExited(owner)
+    ? claudeWorkerExited(owner)
     : processIsAlive(owner).then((alive) => !alive);
   const confirmed = await exited.catch((error: unknown) => {
     throw new ClaudeProcessCleanupError(owner.pid, {
@@ -195,7 +174,7 @@ export async function assertClaudeProcessExited(store: Store): Promise<void> {
 
 async function recoverClaudeOwner(store: Store): Promise<void> {
   const owner = savedClaudeOwner(store);
-  if (owner?.group) await stopClaudeGroup(owner);
+  if (owner?.group) await stopClaudeWorker(owner);
   else await assertClaudeProcessExited(store);
 }
 
@@ -203,15 +182,23 @@ function recordProcess(store: Store, owner: ClaudeOwner): void {
   store.setCursor(processCursor, JSON.stringify({ ...owner, group: true }));
 }
 
-async function checkLaunch(context: HarnessContext): Promise<void> {
+async function checkLaunch(context: HarnessContext): Promise<string> {
   const { config, directory, store } = context;
   await assertClaudeProcessExited(store);
-  const version = await probeClaudeCodeVersion(config, directory, process.env);
+  const executable = trustedClaudeExecutable(config, directory, process.env);
+  const version = await probeClaudeCodeVersion(
+    config,
+    directory,
+    process.env,
+    undefined,
+    executable,
+  );
   if (!version) throw new Error("Claude Code version probe failed");
   if (!supportsClaudeCode(version))
     throw new ClaudeVersionMismatchError(
       `Claude Code ${supportedClaudeCodeVersion} is required. Run thc doctor`,
     );
+  return executable;
 }
 
 function adapter(
@@ -222,7 +209,7 @@ function adapter(
   return new ClaudeCodeAdapter({
     executable: claudeExecutable(config),
     cwd: directory,
-    env: claudeEnvironment(config, process.env),
+    env: claudeEnvironment(config, directory, process.env),
     policy: claudePolicy(config, directory),
     version: supportedClaudeCodeVersion,
     ...(sessionId ? { sessionId } : {}),

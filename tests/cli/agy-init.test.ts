@@ -235,7 +235,14 @@ it("can select a pre-Claude version after switching back to Codex", async () => 
     join(directory, "package", "dist", "harnesses", "claudecode.js"),
     "export {};",
   );
-  deps.exec = () => Promise.resolve({ stdout: "2.1.337", stderr: "" });
+  deps.exec = (_, args) =>
+    Promise.resolve({
+      stdout:
+        args[0] === "auth"
+          ? '{"loggedIn":true,"authMethod":"claude.ai"}'
+          : "2.1.337",
+      stderr: "",
+    });
   const select = (...options: string[]) =>
     run(["init", "--no-start", ...options], deps);
 

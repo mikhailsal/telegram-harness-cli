@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { readdir, readFile } from "node:fs/promises";
 import { setTimeout as delay } from "node:timers/promises";
+import { claudeScopeExited, stopClaudeScope } from "./scope.js";
 
 const shutdownTimeoutMs = 1_000;
 export const claudeWorkerMarker = "THC_CLAUDE_WORKER_ID";
@@ -10,6 +11,7 @@ export interface ClaudeOwner {
   start: string | null;
   boot: string;
   marker?: string | undefined;
+  scoped?: true | undefined;
 }
 interface ProcessIdentity {
   pid: number;
@@ -224,6 +226,18 @@ export async function claudeGroupExited(owner: ClaudeOwner): Promise<boolean> {
   return (await groupState(owner)).state === "gone";
 }
 
+export async function claudeWorkerExited(owner: ClaudeOwner): Promise<boolean> {
+  if (owner.boot !== currentBoot()) return true;
+  if (!(await claudeGroupExited(owner))) return false;
+  return owner.scoped ? claudeScopeExited(scopeMarker(owner)) : true;
+}
+
+function scopeMarker(owner: ClaudeOwner): string {
+  if (!owner.marker)
+    throw new ClaudeProcessCleanupError(owner.pid, { group: true });
+  return owner.marker;
+}
+
 async function signalGroup(
   owner: ClaudeOwner,
   members: ProcessIdentity[],
@@ -265,17 +279,33 @@ export async function stopClaudeGroup(owner: ClaudeOwner): Promise<void> {
   throw new ClaudeProcessCleanupError(owner.pid, { group: true });
 }
 
+export async function stopClaudeWorker(owner: ClaudeOwner): Promise<void> {
+  if (!owner.scoped) return stopClaudeGroup(owner);
+  if (owner.boot !== currentBoot()) return;
+  try {
+    // Make the launcher stop before checking the scope it may be starting.
+    await stopClaudeGroup(owner).catch(() => undefined);
+    await stopClaudeScope(scopeMarker(owner));
+    if (await claudeGroupExited(owner)) return;
+  } catch (cause) {
+    throw new ClaudeProcessCleanupError(owner.pid, { cause, group: true });
+  }
+  throw new ClaudeProcessCleanupError(owner.pid, { group: true });
+}
+
 export function recordChild(
   pid: number,
   boot: string,
   record: (owner: ClaudeOwner) => void,
   marker?: string,
+  scoped = false,
 ): ClaudeOwner {
   const owner: ClaudeOwner = {
     pid,
     start: null,
     boot,
     ...(marker && { marker }),
+    ...(scoped && { scoped: true as const }),
   };
   try {
     const stat = parseProcessStat(

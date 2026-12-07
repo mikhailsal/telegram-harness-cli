@@ -176,6 +176,7 @@ function begin(message) {
   switch (action) {
     case "hold":
     case "late-interrupt":
+    case "unresponsive-interrupt":
       return;
     case "tool-process": {
       const tool = spawn(process.execPath, ["-e", [
@@ -188,7 +189,12 @@ function begin(message) {
     }
     case "auth":
       console.error("provider stderr");
-      finish({ is_error: true, api_error: "no_credential", result: "Not logged in" });
+      finish({
+        subtype: "error_during_execution",
+        is_error: true,
+        startup_failure_reason: "org_signin_ended",
+        api_error_status: 401,
+      });
       return;
     case "crash":
       // The worker can fail without correlating the error result to an input.
@@ -245,6 +251,7 @@ function ask(action) {
 
 function control(message) {
   const { subtype } = message.request;
+  if (subtype === "interrupt" && pending?.input.endsWith("unresponsive-interrupt")) return;
   if (subtype === "interrupt" && pending?.input.endsWith("late-interrupt")) {
     lateInterrupt = message.request_id;
     finish({ subtype: "error_during_execution", is_error: true, errors: ["interrupted"] });
@@ -257,7 +264,11 @@ function control(message) {
     models: [],
     output_style: "default",
     available_output_styles: [],
-    account: {},
+    account: process.env.THC_TEST_CLAUDE_WORKER_AUTH === "api" ? {
+      apiProvider: "firstParty", apiKeySource: "fixture"
+    } : {
+      apiProvider: "firstParty", subscriptionType: "Claude Max"
+    },
   } : subtype === "interrupt" ? { still_queued: [] } : {};
   send({
     type: "control_response",

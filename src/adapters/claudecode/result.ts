@@ -1,6 +1,7 @@
 import { z } from "zod";
 import type { AdapterFailureDiagnostics } from "../contract.js";
 import { ClaudeProcessCleanupError } from "./process.js";
+import type { Turn, TurnEvent } from "./types.js";
 
 type ClaudeFailureCode =
   | "authenticationRequired"
@@ -16,21 +17,32 @@ export interface ClaudeFailure {
 export type ClaudeResult = { text: string } | ClaudeFailure;
 
 export class ClaudeVersionMismatchError extends Error {}
+export class ClaudeSubscriptionRequiredError extends Error {}
 
 export function claudeWorkerFailure(
   error: unknown,
   fallback: ClaudeFailure,
-): ClaudeFailure;
-export function claudeWorkerFailure(error: unknown): ClaudeFailure | undefined;
-export function claudeWorkerFailure(
-  error: unknown,
-  fallback?: ClaudeFailure,
-): ClaudeFailure | undefined {
+): ClaudeFailure {
   if (error instanceof ClaudeVersionMismatchError)
     return { errorCode: "versionMismatch" };
+  if (error instanceof ClaudeSubscriptionRequiredError)
+    return { errorCode: "authenticationRequired" };
   if (error instanceof ClaudeProcessCleanupError)
     return { errorCode: "processCleanupFailed" };
   return fallback;
+}
+
+export function claudeCleanupFailure(
+  diagnostics: AdapterFailureDiagnostics,
+): ClaudeFailure {
+  return {
+    errorCode: "processCleanupFailed",
+    diagnostics: {
+      ...diagnostics,
+      stage: "cleanup",
+      precedingStage: diagnostics.stage,
+    },
+  };
 }
 
 const sdkSubtype = z.enum([
@@ -72,6 +84,11 @@ const startupReason = z.enum([
   "org_signin_ended",
 ]);
 const apiStatus = z.number().int().min(100).max(599);
+const diagnosticSchema = z.object({
+  subtype: sdkSubtype.optional().catch(undefined),
+  startup_failure_reason: startupReason.optional().catch(undefined),
+  api_error_status: apiStatus.optional().catch(undefined),
+});
 
 const resultSchema = z.object({
   session_id: z.string(),
@@ -97,29 +114,50 @@ function knownStartupFailure(result: ClaudeResult): ClaudeFailure | undefined {
 }
 
 export function parseClaudeResult(message: unknown) {
+  const fields = diagnosticSchema.safeParse(message).data;
+  const diagnostics: AdapterFailureDiagnostics = {
+    stage: "result",
+    sdkSubtype: fields?.subtype,
+    startupReason: fields?.startup_failure_reason,
+    apiStatus: fields?.api_error_status,
+  };
   const parsed = resultSchema.safeParse(message);
-  if (!parsed.success) return;
+  if (!parsed.success)
+    return {
+      valid: false as const,
+      failure: invalidClaudeResult(diagnostics, "schema"),
+    };
   const frame = parsed.data;
   const ids =
     frame.user_message_uuids ??
     (frame.user_message_uuid ? [frame.user_message_uuid] : []);
-  const result = resultValue(frame);
+  const result = resultValue(frame, diagnostics);
   const startupFailure = knownStartupFailure(result);
   const orphaned =
-    !ids.length && !startupFailure && frame.is_error && frame.num_turns === 0;
+    !ids.length &&
+    !startupFailure &&
+    !diagnostics.startupReason &&
+    frame.is_error &&
+    frame.num_turns === 0;
   return {
+    valid: true as const,
     sessionId: frame.session_id,
     ids,
     sequence: frame.result_index,
     startupFailure,
     orphaned,
-    diagnostics: "errorCode" in result ? result.diagnostics : undefined,
+    diagnostics,
     result,
   };
 }
 
+type ClaudeResultFrame = Extract<
+  ReturnType<typeof parseClaudeResult>,
+  { valid: true }
+>;
+
 export function ignoreClaudeResult(
-  frame: NonNullable<ReturnType<typeof parseClaudeResult>>,
+  frame: ClaudeResultFrame,
   sessionId: string,
   turnId: string,
   last: { id: string; sequence: number },
@@ -133,11 +171,38 @@ export function ignoreClaudeResult(
   );
 }
 
+export function claudeResultWorkerFailure(
+  frame: ClaudeResultFrame,
+  sessionId: string,
+  turn: Pick<Turn, "id" | "sent">,
+): ClaudeFailure | undefined {
+  const { diagnostics, startupFailure } = frame;
+  if (!turn.sent)
+    return startupFailure ?? invalidClaudeResult(diagnostics, "beforeHandoff");
+  if (frame.sessionId !== sessionId)
+    return invalidClaudeResult(diagnostics, "sessionMismatch");
+  if (!frame.ids.includes(turn.id))
+    return invalidClaudeResult(diagnostics, "inputMismatch");
+  // The next attempt needs a new worker to read refreshed credentials.
+  if (startupFailure?.errorCode === "authenticationRequired")
+    return startupFailure;
+}
+
+function invalidClaudeResult(
+  diagnostics: AdapterFailureDiagnostics,
+  reason: NonNullable<AdapterFailureDiagnostics["invalidResultReason"]>,
+): ClaudeFailure {
+  return {
+    errorCode: "invalidResult",
+    diagnostics: { ...diagnostics, invalidResultReason: reason },
+  };
+}
+
 function failureCode(frame: z.infer<typeof resultSchema>): ClaudeFailureCode {
-  if (!frame.is_error && frame.subtype === "success") return "invalidResult";
   if (frame.startup_failure_reason === "resume_target_not_found")
     return "sessionNotFound";
   if (
+    frame.startup_failure_reason === "org_signin_ended" ||
     frame.api_error_status === 401 ||
     frame.api_error === "no_credential" ||
     frame.api_error === "authentication_failed" ||
@@ -147,16 +212,28 @@ function failureCode(frame: z.infer<typeof resultSchema>): ClaudeFailureCode {
   return "processFailed";
 }
 
-function resultValue(frame: z.infer<typeof resultSchema>): ClaudeResult {
-  if (!frame.is_error && frame.subtype === "success" && frame.result?.trim())
-    return { text: frame.result };
+function resultValue(
+  frame: z.infer<typeof resultSchema>,
+  diagnostics: AdapterFailureDiagnostics,
+): ClaudeResult {
+  if (!frame.is_error && frame.subtype === "success")
+    return frame.result?.trim()
+      ? { text: frame.result }
+      : invalidClaudeResult(diagnostics, "emptyOutput");
+  return { errorCode: failureCode(frame), diagnostics };
+}
+
+export function claudeTurnCompletion(
+  turn: Pick<Turn, "stopping">,
+  result: ClaudeResult,
+): TurnEvent {
+  const stopping = Boolean(turn.stopping);
+  const failed = "errorCode" in result;
+  if (stopping && (!failed || result.errorCode !== "processCleanupFailed"))
+    return { kind: "turn-completed", outcome: "interrupted" };
   return {
-    errorCode: failureCode(frame),
-    diagnostics: {
-      stage: "result",
-      sdkSubtype: sdkSubtype.safeParse(frame.subtype).data,
-      startupReason: startupReason.safeParse(frame.startup_failure_reason).data,
-      apiStatus: apiStatus.safeParse(frame.api_error_status).data,
-    },
+    kind: "turn-completed",
+    outcome: stopping ? "interrupted" : failed ? "failed" : "completed",
+    ...result,
   };
 }

@@ -1,6 +1,8 @@
-import { readFile, rename, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
+import * as claudeProcess from "../../../src/adapters/claudecode/process.js";
 import { startBridge } from "../../../src/core/runtime.js";
 import { fakeClaudeExecutable } from "../../fakes/claudecode.js";
 import {
@@ -15,9 +17,15 @@ import {
 
 if (fixtureEvent.kind !== "message") throw new Error("Missing fixture message");
 const event = fixtureEvent;
+const executableDirectories: string[] = [];
 
-afterEach(() => {
+afterEach(async () => {
   vi.unstubAllEnvs();
+  await Promise.all(
+    executableDirectories
+      .splice(0)
+      .map((path) => rm(path, { recursive: true, force: true })),
+  );
 });
 
 class ClaudeTestChannel extends FakeChannel {
@@ -32,7 +40,9 @@ async function launch(
   sandbox: ReturnType<typeof config>["sandbox"] = "read-only",
 ) {
   vi.stubEnv("CLAUDE_CONFIG_DIR", join(directory, "claude-config"));
-  const executable = join(directory, "fake-claude");
+  const fixture = await mkdtemp(join(tmpdir(), "thc-claude-executable-"));
+  executableDirectories.push(fixture);
+  const executable = join(fixture, "fake-claude");
   await writeFile(executable, fakeClaudeExecutable, { mode: 0o700 });
   const controller = new AbortController();
   const running = startBridge(
@@ -58,45 +68,96 @@ async function launch(
 it("delivers Claude errors and resumes the same session with the next queued Telegram turn", async () => {
   const fake = new ClaudeTestChannel();
   fake.updates = [{ ...event, text: "auth" }];
-  const stopFirst = await launch(fake);
-  let conversationId: string | undefined;
+  const stop = await launch(fake);
   try {
     await waitFor(() =>
       fake.deliveries.some((text) => text.includes("claude auth login")),
     );
     expect(fake.deliveries).toContainEqual(
-      expect.stringContaining("credentials in the provider environment"),
+      expect.stringContaining("subscription"),
     );
     expect(
       inspect((store) => store.getCursor("first-delivery-at")),
     ).toBeUndefined();
-    conversationId = inspect((store) => store.getCursor("active-session"));
+    const conversationId = inspect((store) =>
+      store.getCursor("active-session"),
+    );
     expect(conversationId).toBeTruthy();
-  } finally {
-    await stopFirst();
-  }
-
-  fake.updates = [
-    {
-      ...event,
-      updateId: event.updateId + 1,
-      messageId: event.messageId + 1,
-      text: "follow-up",
-    },
-  ];
-  const stopNext = await launch(fake);
-  try {
+    const failedOwner = inspect((store) =>
+      store.getCursor("claudecode-process"),
+    );
+    expect(failedOwner).toBeTruthy();
+    fake.updates = [
+      {
+        ...event,
+        updateId: event.updateId + 1,
+        messageId: event.messageId + 1,
+        text: "follow-up",
+      },
+    ];
     await waitFor(() =>
       Boolean(inspect((store) => store.getCursor("first-delivery-at"))),
     );
     expect(inspect((store) => store.getCursor("active-session"))).toBe(
       conversationId,
     );
+    expect(inspect((store) => store.getCursor("claudecode-process"))).not.toBe(
+      failedOwner,
+    );
     expect(fake.deliveries).toHaveLength(2);
     expect(fake.deliveries[1]).toContain('"resume":true');
   } finally {
-    await stopNext();
+    await stop();
   }
+  expect(await readFile(join(directory, ".thc", "bridge.log"), "utf8")).toMatch(
+    /"code":"authenticationRequired".*"startupReason":"org_signin_ended"/u,
+  );
+});
+
+it("delivers one cleanup notice when a Telegram stop cannot verify worker exit", async () => {
+  const fake = new ClaudeTestChannel();
+  const cleanup = vi
+    .spyOn(claudeProcess, "stopClaudeWorker")
+    .mockImplementationOnce((owner) =>
+      Promise.reject(
+        new claudeProcess.ClaudeProcessCleanupError(owner.pid, {
+          cause: new Error("private cleanup fixture text"),
+        }),
+      ),
+    );
+  fake.updates = [{ ...event, text: "unresponsive-interrupt" }];
+  const stop = await launch(fake);
+  try {
+    await waitFor(() =>
+      Boolean(inspect((store) => store.getCursor("claudecode-started"))),
+    );
+    fake.updates = [
+      {
+        ...event,
+        kind: "command",
+        command: "stop",
+        arguments: "",
+        updateId: event.updateId + 1,
+        messageId: event.messageId + 1,
+      },
+    ];
+    await waitFor(() => fake.deliveries.length > 0);
+    expect(inspect((store) => store.listTurns(["cancelled"]))).toHaveLength(1);
+    expect(inspect((store) => store.listTurns(["failed"]))).toHaveLength(0);
+    expect(fake.deliveries).toEqual([
+      expect.stringContaining(
+        "could not verify that the previous Claude Code worker stopped",
+      ),
+    ]);
+  } finally {
+    cleanup.mockRestore();
+    await stop();
+  }
+  const log = await readFile(join(directory, ".thc", "bridge.log"), "utf8");
+  expect(log).toMatch(
+    /"code":"processCleanupFailed","stage":"cleanup".*"timeoutMs":2000,"precedingStage":"interrupt".*"event":"claudecode.turn-failed"/u,
+  );
+  expect(log).not.toContain("private cleanup fixture text");
 });
 
 it("explains an incompatible Claude version in Telegram", async () => {

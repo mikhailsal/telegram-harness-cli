@@ -6,7 +6,11 @@ import type { RuntimeContext } from "./context.js";
 import type { CommandDelivery } from "./commands.js";
 import { consumeTurnInbox } from "./queue.js";
 import { PendingManager } from "./pending.js";
-import { completionStatus, completionText } from "./results.js";
+import {
+  completionStatus,
+  completionText,
+  logClaudeTurnFailure,
+} from "./results.js";
 import { acceptReaction } from "./interactions.js";
 import { messageFormat } from "./format.js";
 import {
@@ -24,12 +28,6 @@ import { noticeModelUnavailable } from "./harness-settings-notice.js";
 import { enqueueMidTurn } from "./mid-turn.js";
 import { isAsyncOutput, queueAsyncOutput } from "./async-question.js";
 export { queueRequestSummaries } from "./request-summary.js";
-
-function isAwaitingInput(
-  status: Turn["status"],
-): status is "submitting" | "uncertain" {
-  return status === "submitting" || status === "uncertain";
-}
 
 export function activeTurn(
   ctx: RuntimeContext,
@@ -121,13 +119,7 @@ export class AdapterEvents {
     return true;
   }
   private async completedEvent(event: AdapterEvent, turn: Turn): Promise<void> {
-    if (this.ctx.config.harness === "claudecode" && event.outcome === "failed")
-      this.ctx.log("claudecode.turn-failed", {
-        turn: turn.id,
-        code: event.errorCode,
-        ...event.diagnostics,
-        sandbox: this.ctx.config.sandbox,
-      });
+    logClaudeTurnFailure(this.ctx, turn, event);
     const key = `secret-interrupt/${turn.id}`;
     if (event.turnId === this.ctx.store.getCursor(key))
       this.ctx.store.setCursor(key, "");
@@ -229,7 +221,7 @@ export class AdapterEvents {
     ) {
       this.mirrorInput(event, turn);
     }
-    if (isAwaitingInput(turn.status)) {
+    if (turn.status === "submitting" || turn.status === "uncertain") {
       const accepted = this.ctx.store.transitionTurn(
         turn.id,
         turn.status,
@@ -298,7 +290,7 @@ export class AdapterEvents {
       await this.repairTerminal(turn);
       return;
     }
-    if (await this.completeUserStop(turn)) return;
+    if (await this.completeUserStop(turn, event)) return;
     const status = completionStatus(event);
     if (isCompactionOnly(this.ctx, turn)) {
       await this.completeCompaction(turn, status);
@@ -332,9 +324,17 @@ export class AdapterEvents {
       if (success) await confirmCompaction(this.ctx, turn);
     }
   }
-  private async completeUserStop(turn: Turn): Promise<boolean> {
+  private async completeUserStop(
+    turn: Turn,
+    event?: AdapterEvent,
+  ): Promise<boolean> {
     if (this.ctx.store.getCursor(`user-stop/${turn.id}`) !== "1") return false;
-    if (this.delivery.finish(turn, "cancelled", "", { silent: true })) {
+    const notice =
+      this.ctx.config.harness === "claudecode" &&
+      event?.errorCode === "processCleanupFailed"
+        ? completionText(this.ctx, turn, event, "failed")
+        : "";
+    if (this.delivery.finish(turn, "cancelled", notice, { silent: !notice })) {
       consumeTurnInbox(this.ctx, turn.id);
       this.ctx.store.setCursor("stop-pending", "0");
       await this.pending.cancelTurn(turn.id);

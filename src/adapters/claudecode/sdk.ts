@@ -19,19 +19,17 @@ import {
   currentBoot,
   processErrorDetails,
   recordChild,
-  stopClaudeGroup,
+  stopClaudeWorker,
   within,
   type ClaudeOwner,
 } from "./process.js";
-import { ClaudeVersionMismatchError } from "./result.js";
+import {
+  ClaudeSubscriptionRequiredError,
+  ClaudeVersionMismatchError,
+} from "./result.js";
+import { confirmClaudeScope, scopedClaudeCommand } from "./scope.js";
 
-export {
-  claudeGroupExited,
-  ClaudeProcessCleanupError,
-  stopClaudeGroup,
-  within,
-  type ClaudeOwner,
-} from "./process.js";
+export { within } from "./process.js";
 
 export type ClaudePolicy = Pick<
   Options,
@@ -79,6 +77,7 @@ interface WorkerLaunch {
   owner: PromiseWithResolvers<ClaudeOwner>;
   boot: string;
   record: (owner: ClaudeOwner) => void;
+  scoped: boolean;
   knownOwner?: ClaudeOwner;
   child?: ChildProcessWithoutNullStreams;
   stderrBytes: number;
@@ -91,7 +90,10 @@ function spawnWorker(
 ): ChildProcessWithoutNullStreams {
   const { command, args, cwd, env, signal } = options;
   const marker = randomUUID();
-  const child = spawn(command, args, {
+  const worker = launch.scoped
+    ? scopedClaudeCommand(marker, command, args)
+    : { command, args };
+  const child = spawn(worker.command, worker.args, {
     cwd,
     env: { ...env, [claudeWorkerMarker]: marker },
     detached: true,
@@ -118,6 +120,7 @@ function spawnWorker(
           launch.record(identified);
         },
         marker,
+        launch.scoped,
       );
       launch.owner.resolve(owner);
     } catch (error) {
@@ -150,6 +153,7 @@ export function startClaudeWorker(
     owner: Promise.withResolvers<ClaudeOwner>(),
     boot: currentBoot(),
     record: options.onSpawn,
+    scoped: options.policy.permissionMode === "bypassPermissions",
     stderrBytes: 0,
   };
   let close: Promise<void> | undefined;
@@ -168,18 +172,9 @@ export function startClaudeWorker(
       spawnClaudeCodeProcess: (options) => spawnWorker(options, launch),
     },
   });
-  const ready = within(
-    Promise.all([launch.owner.promise, query.initializationResult()]),
-    setupTimeoutMs,
-  ).then(([, info]) => {
-    if (info.claude_code_version !== options.version)
-      throw new ClaudeVersionMismatchError(
-        "Claude Code worker version is unsupported",
-      );
-  });
   return {
     query,
-    ready,
+    ready: within(verifyWorker(query, launch, options.version), setupTimeoutMs),
     send: (id, text) => {
       sendPrompt(input, id, text);
     },
@@ -190,6 +185,34 @@ export function startClaudeWorker(
         throw error;
       })),
   };
+}
+
+async function verifyWorker(
+  query: Query,
+  launch: WorkerLaunch,
+  version: string,
+) {
+  const [owner, info] = await Promise.all([
+    launch.owner.promise,
+    query.initializationResult(),
+  ]);
+  if (info.claude_code_version !== version)
+    throw new ClaudeVersionMismatchError(
+      "Claude Code worker version is unsupported",
+    );
+  if (owner.scoped && owner.marker)
+    await confirmClaudeScope(owner.pid, owner.marker);
+  const account = info.account;
+  if (
+    account?.apiProvider !== "firstParty" ||
+    !account.subscriptionType?.startsWith("Claude ") ||
+    account.subscriptionType === "Claude API" ||
+    account.tokenSource !== undefined ||
+    account.apiKeySource !== undefined
+  )
+    throw new ClaudeSubscriptionRequiredError(
+      "Claude Code requires a local subscription sign-in",
+    );
 }
 
 function workerDiagnostics(launch: WorkerLaunch) {
@@ -212,7 +235,7 @@ async function closeWorker(
     () => launch.knownOwner,
   );
   try {
-    if (owner) await stopClaudeGroup(owner);
+    if (owner) await stopClaudeWorker(owner);
   } finally {
     input.push(null);
     query.close();

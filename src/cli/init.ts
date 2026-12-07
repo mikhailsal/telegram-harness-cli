@@ -337,7 +337,12 @@ async function completeInit(
       home: deps.home,
       packageRoot: deps.packageRoot,
       exec: deps.exec,
-      requiredHarnesses: [config.harness, ...(prior ? [prior.harness] : [])],
+      requiredHarnesses: [
+        config.harness,
+        ...(prior ? [prior.harness] : []),
+        // Older builds reject this key even when another harness is active.
+        ...(config.claudecode ? (["claudecode"] as const) : []),
+      ],
       requireCurrentSchema: args.flags.has("require-first-answer"),
     },
     await packageVersion(deps.packageRoot),

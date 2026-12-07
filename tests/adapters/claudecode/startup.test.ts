@@ -9,7 +9,8 @@ import {
 import * as claudeProcess from "../../../src/adapters/claudecode/process.js";
 import { fakeClaudeExecutable, processState } from "../../fakes/claudecode.js";
 
-const resumeFailure = String.raw`#!/usr/bin/env node
+function startupResult(fields: Record<string, unknown>) {
+  return String.raw`#!/usr/bin/env node
 const { randomUUID } = require("node:crypto");
 const { createInterface } = require("node:readline");
 const args = process.argv.slice(2);
@@ -22,11 +23,12 @@ lines.once("line", () => {
     session_id: session,
     subtype: "error_during_execution",
     is_error: true,
-    startup_failure_reason: "resume_target_not_found",
     num_turns: 0,
+    ...${JSON.stringify(fields)},
   }) + "\n");
 });
 `;
+}
 
 const cleanups: (() => Promise<void>)[] = [];
 const privateStderr = "private diagnostic fixture";
@@ -77,8 +79,12 @@ async function completion(adapter: ClaudeCodeAdapter) {
   throw new Error("Expected a Claude turn completion");
 }
 
-async function submit(adapter: ClaudeCodeAdapter, correlationId: string) {
-  const { turnId } = await adapter.submit({ correlationId, text: "fixture" });
+async function submit(
+  adapter: ClaudeCodeAdapter,
+  correlationId: string,
+  text = "fixture",
+) {
+  const { turnId } = await adapter.submit({ correlationId, text });
   const event = await completion(adapter);
   expect(event).toMatchObject({ turnId, correlationId });
   return event;
@@ -135,7 +141,9 @@ it("records the startup deadline when launch times out", async () => {
 
 // Value: protects=resume diagnosis before sending; fails_when=a startup result loses its missing-session error; why_new=existing missing-history case stops before SDK launch; seam=none
 it("reports the worker's missing-session diagnostic before prompt handoff", async () => {
-  const { adapter, onHandoff } = await setup(resumeFailure);
+  const { adapter, onHandoff } = await setup(
+    startupResult({ startup_failure_reason: "resume_target_not_found" }),
+  );
   expect(await submit(adapter, "missing-session")).toMatchObject({
     outcome: "failed",
     errorCode: "sessionNotFound",
@@ -144,9 +152,68 @@ it("reports the worker's missing-session diagnostic before prompt handoff", asyn
   expect(onHandoff).not.toHaveBeenCalled();
 });
 
+it("reports an ended subscription sign-in before prompt handoff", async () => {
+  const { adapter, onHandoff } = await setup(
+    startupResult({ startup_failure_reason: "org_signin_ended" }),
+  );
+  expect(await submit(adapter, "sign-in-ended")).toMatchObject({
+    outcome: "failed",
+    errorCode: "authenticationRequired",
+    diagnostics: { stage: "result", startupReason: "org_signin_ended" },
+  });
+  expect(onHandoff).not.toHaveBeenCalled();
+});
+
+it.each([
+  { invalidResultReason: "schema", replacement: { is_error: "broken" } },
+  { invalidResultReason: "beforeHandoff", replacement: {} },
+])("preserves safe diagnostics for $invalidResultReason", async (example) => {
+  const { adapter, onHandoff } = await setup(
+    startupResult({
+      startup_failure_reason: "proxy_invalid",
+      api_error_status: 503,
+      result: "private startup fixture text",
+      ...example.replacement,
+    }),
+  );
+  const failure = await submit(adapter, "invalid-startup");
+  expect(failure).toMatchObject({
+    outcome: "failed",
+    errorCode: "invalidResult",
+    diagnostics: {
+      stage: "result",
+      invalidResultReason: example.invalidResultReason,
+      sdkSubtype: "error_during_execution",
+      startupReason: "proxy_invalid",
+      apiStatus: 503,
+    },
+  });
+  expect(JSON.stringify(failure)).not.toContain("private startup fixture text");
+  expect(onHandoff).not.toHaveBeenCalled();
+});
+
+it.each([
+  ["foreign-result", "sessionMismatch"],
+  ["wrong-input", "inputMismatch"],
+  ["empty-result", "emptyOutput"],
+])("rejects an invalid SDK terminal result: %s", async (text, reason) => {
+  const { adapter } = await setup(fakeClaudeExecutable);
+  const event = await submit(adapter, "invalid-result", text);
+  expect(event).toMatchObject({
+    outcome: "failed",
+    errorCode: "invalidResult",
+    diagnostics: {
+      stage: "result",
+      sdkSubtype: "success",
+      invalidResultReason: reason,
+    },
+  });
+  expect(event.text).toBeUndefined();
+});
+
 // Value: protects=verified cleanup on a failed ownership write; fails_when=a rejected write hands off input or leaves the worker alive; why_new=the launch fixture usually records ownership successfully; seam=ownership callback
 it("cleans up the verified worker when ownership persistence fails", async () => {
-  const stopGroup = vi.spyOn(claudeProcess, "stopClaudeGroup");
+  const stopWorker = vi.spyOn(claudeProcess, "stopClaudeWorker");
   const onSpawn = vi.fn<ClaudeCodeOptions["onSpawn"]>(() => {
     throw new Error("Ownership persistence failed");
   });
@@ -159,8 +226,44 @@ it("cleans up the verified worker when ownership persistence fails", async () =>
   expect(onHandoff).not.toHaveBeenCalled();
   const owner = onSpawn.mock.calls[0]?.[0];
   if (!owner?.start) throw new Error("Missing verified worker");
-  expect(stopGroup).toHaveBeenCalledWith(owner);
+  expect(stopWorker).toHaveBeenCalledWith(owner);
   expect([undefined, "Z", "X"]).toContain(await processState(owner.pid));
+});
+
+it("retries a failed close without reopening the adapter for prompts", async () => {
+  const { adapter } = await setup(fakeClaudeExecutable);
+  expect(await submit(adapter, "before-close")).toMatchObject({
+    outcome: "completed",
+  });
+  vi.spyOn(claudeProcess, "stopClaudeWorker").mockImplementationOnce((owner) =>
+    Promise.reject(new claudeProcess.ClaudeProcessCleanupError(owner.pid)),
+  );
+  await expect(adapter.close()).rejects.toBeInstanceOf(
+    claudeProcess.ClaudeProcessCleanupError,
+  );
+  await expect(
+    adapter.submit({ correlationId: "closed", text: "fixture" }),
+  ).rejects.toThrow(/not idle/u);
+  await expect(adapter.close()).resolves.toBeUndefined();
+});
+
+it("retires only an idle worker and keeps observing until session replacement", async () => {
+  const { adapter } = await setup(fakeClaudeExecutable);
+  expect(await submit(adapter, "first")).toMatchObject({
+    outcome: "completed",
+  });
+  const { turnId } = await adapter.submit({
+    correlationId: "busy",
+    text: "hold",
+  });
+  await expect(adapter.prepareSessionRotation()).rejects.toThrow(/not idle/u);
+  await adapter.interrupt(turnId);
+  expect(await completion(adapter)).toMatchObject({ outcome: "interrupted" });
+  await adapter.prepareSessionRotation();
+  expect(await submit(adapter, "after-retirement")).toMatchObject({
+    outcome: "completed",
+    text: expect.stringContaining('"resume":true'),
+  });
 });
 
 // Value: protects=interrupt before startup; fails_when=a cancelled first turn reaches the worker; why_new=existing stops wait until the prompt is running; seam=launch callback
