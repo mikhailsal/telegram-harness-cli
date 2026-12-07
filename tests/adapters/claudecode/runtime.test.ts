@@ -139,13 +139,15 @@ it("rotates an idle Claude worker and gives the next Telegram turn a new session
   try {
     await waitFor(() => fake.deliveries.length === 1);
     const previous = inspect((store) => store.getCursor("active-session"));
+    const rotationUpdateId = event.updateId + 1;
     fake.updates = [
       {
         ...event,
         kind: "command",
         command: "new",
         arguments: "",
-        updateId: event.updateId + 1,
+        messageId: event.messageId + 1,
+        updateId: rotationUpdateId,
       },
       {
         ...event,
@@ -154,6 +156,13 @@ it("rotates an idle Claude worker and gives the next Telegram turn a new session
         updateId: event.updateId + 2,
       },
     ];
+    await waitFor(() =>
+      Boolean(
+        inspect((store) =>
+          store.getCursor(`new-completed/${String(rotationUpdateId)}`),
+        ),
+      ),
+    );
     await waitFor(() =>
       fake.deliveries.some(
         (text) => text.includes('"resume":false') && text.includes("after new"),
