@@ -288,13 +288,14 @@ it("redacts credentials in unexpected-error traces", async () => {
   expect(readFileSync(trace ?? "", "utf8")).not.toContain("secret-token");
 });
 
-it("redacts Telegram credentials from diagnostic logs", async () => {
+it("redacts Telegram credentials while preserving diagnostic timestamps", async () => {
   writeFileSync(
     join(directory, ".thc", "bridge.log"),
-    "network error https://api.telegram.org/bot123:secret-token/getUpdates\n",
+    "2026-12-07T04:05:07.123Z network error https://api.telegram.org/bot123:secret-token/getUpdates\n",
   );
   expect(await run(["tail"], deps)).toBe(0);
   expect(output).not.toContain("secret-token");
+  expect(output).toContain("2026-12-07T04:05:07.123Z");
   expect(output).toContain("<redacted>");
 });
 

@@ -9,16 +9,21 @@ import type {
   SpawnOptions,
 } from "@anthropic-ai/claude-agent-sdk";
 import { z } from "zod";
-import type { AdapterQuestion, ApprovalAnswer } from "../contract.js";
+import type {
+  AdapterFailureDiagnostics,
+  AdapterQuestion,
+  ApprovalAnswer,
+} from "../contract.js";
 import {
-  ClaudeProcessCleanupError,
   claudeWorkerMarker,
   currentBoot,
+  processErrorDetails,
   recordChild,
   stopClaudeGroup,
   within,
   type ClaudeOwner,
 } from "./process.js";
+import { ClaudeVersionMismatchError } from "./result.js";
 
 export {
   claudeGroupExited,
@@ -45,33 +50,7 @@ export interface ClaudeWorker {
   ready: Promise<void>;
   send(id: UUID, text: string): void;
   close(): Promise<void>;
-}
-
-type ClaudeFailure =
-  | "authenticationRequired"
-  | "sessionNotFound"
-  | "versionMismatch"
-  | "processCleanupFailed"
-  | "invalidResult"
-  | "processFailed";
-export type ClaudeResult = { text: string } | { errorCode: ClaudeFailure };
-
-export class ClaudeVersionMismatchError extends Error {}
-
-export function claudeWorkerFailure(
-  error: unknown,
-  fallback: ClaudeResult,
-): ClaudeResult;
-export function claudeWorkerFailure(error: unknown): ClaudeResult | undefined;
-export function claudeWorkerFailure(
-  error: unknown,
-  fallback?: ClaudeResult,
-): ClaudeResult | undefined {
-  if (error instanceof ClaudeVersionMismatchError)
-    return { errorCode: "versionMismatch" };
-  if (error instanceof ClaudeProcessCleanupError)
-    return { errorCode: "processCleanupFailed" };
-  return fallback;
+  diagnostics(): Omit<AdapterFailureDiagnostics, "stage">;
 }
 
 export const setupTimeoutMs = 10_000;
@@ -102,6 +81,8 @@ interface WorkerLaunch {
   record: (owner: ClaudeOwner) => void;
   knownOwner?: ClaudeOwner;
   child?: ChildProcessWithoutNullStreams;
+  stderrBytes: number;
+  spawnError?: ReturnType<typeof processErrorDetails>;
 }
 
 function spawnWorker(
@@ -119,9 +100,14 @@ function spawnWorker(
   });
   launch.child = child;
   // Provider diagnostics can contain credentials and local paths.
-  child.stderr.resume();
+  child.stderr.on("data", (chunk: Buffer) => {
+    launch.stderrBytes += chunk.length;
+  });
   child.stdin.on("error", () => undefined);
-  child.once("error", launch.owner.reject);
+  child.once("error", (error) => {
+    launch.spawnError = processErrorDetails(error);
+    launch.owner.reject(error);
+  });
   if (child.pid !== undefined) {
     try {
       const owner = recordChild(
@@ -164,6 +150,7 @@ export function startClaudeWorker(
     owner: Promise.withResolvers<ClaudeOwner>(),
     boot: currentBoot(),
     record: options.onSpawn,
+    stderrBytes: 0,
   };
   let close: Promise<void> | undefined;
   const query = sdk.query({
@@ -196,11 +183,23 @@ export function startClaudeWorker(
     send: (id, text) => {
       sendPrompt(input, id, text);
     },
+    diagnostics: () => workerDiagnostics(launch),
     close: () =>
       (close ??= closeWorker(input, query, launch).catch((error: unknown) => {
         close = undefined;
         throw error;
       })),
+  };
+}
+
+function workerDiagnostics(launch: WorkerLaunch) {
+  const exitCode = launch.child?.exitCode;
+  const signal = launch.child?.signalCode;
+  return {
+    ...launch.spawnError,
+    ...(exitCode == null ? {} : { exitCode }),
+    ...(signal == null ? {} : { signal }),
+    stderrBytes: launch.stderrBytes,
   };
 }
 
@@ -237,75 +236,6 @@ async function waitForChildExit(
   } finally {
     child.removeListener("exit", onExit);
   }
-}
-
-const resultSchema = z.object({
-  session_id: z.string(),
-  subtype: z.string(),
-  is_error: z.boolean(),
-  result: z.string().optional(),
-  api_error: z.string().nullish(),
-  api_error_status: z.number().nullish(),
-  startup_failure_reason: z.string().optional(),
-  user_message_uuid: z.string().optional(),
-  user_message_uuids: z.array(z.string()).optional(),
-  num_turns: z.number().optional(),
-  result_index: z.number().int().nonnegative().optional(),
-});
-export function parseClaudeResult(message: unknown) {
-  const parsed = resultSchema.safeParse(message);
-  if (!parsed.success) return;
-  const frame = parsed.data;
-  const ids =
-    frame.user_message_uuids ??
-    (frame.user_message_uuid ? [frame.user_message_uuid] : []);
-  const result = resultValue(frame);
-  const startupFailure =
-    "errorCode" in result &&
-    (result.errorCode === "sessionNotFound" ||
-      result.errorCode === "authenticationRequired");
-  const orphaned =
-    !ids.length && !startupFailure && frame.is_error && frame.num_turns === 0;
-  return {
-    sessionId: frame.session_id,
-    ids,
-    sequence: frame.result_index,
-    startupFailure,
-    orphaned,
-    result,
-  };
-}
-
-export function isDuplicateClaudeResult(
-  frame: NonNullable<ReturnType<typeof parseClaudeResult>>,
-  sessionId: string,
-  turnId: string,
-  last: { id: string; sequence: number },
-): boolean {
-  return (
-    frame.sessionId === sessionId &&
-    !frame.ids.includes(turnId) &&
-    (frame.ids.includes(last.id) ||
-      (frame.sequence ?? Infinity) <= last.sequence)
-  );
-}
-
-function resultValue(frame: z.infer<typeof resultSchema>): ClaudeResult {
-  if (frame.is_error || frame.subtype !== "success") {
-    if (frame.startup_failure_reason === "resume_target_not_found")
-      return { errorCode: "sessionNotFound" };
-    if (
-      frame.api_error_status === 401 ||
-      frame.api_error === "no_credential" ||
-      frame.api_error === "authentication_failed" ||
-      /^not logged in\b/iu.test(frame.result ?? "")
-    )
-      return { errorCode: "authenticationRequired" };
-    return { errorCode: "processFailed" };
-  }
-  return frame.result?.trim()
-    ? { text: frame.result }
-    : { errorCode: "invalidResult" };
 }
 
 function nonBlank(maximum: number) {

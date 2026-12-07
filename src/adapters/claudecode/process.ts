@@ -32,6 +32,12 @@ export class ClaudeProcessCleanupError extends Error {
   }
 }
 
+export class ClaudeTimeoutError extends Error {
+  constructor(readonly timeoutMs: number) {
+    super("Claude Code did not respond in time");
+  }
+}
+
 let bootId: string | undefined;
 
 export function currentBoot(): string {
@@ -43,7 +49,7 @@ export function currentBoot(): string {
 
 export function within<T>(work: Promise<T>, ms: number): Promise<T> {
   const expired = Promise.withResolvers<never>();
-  const timeout = new Error("Claude Code did not respond in time");
+  const timeout = new ClaudeTimeoutError(ms);
   const timer = setTimeout(expired.reject, ms, timeout).unref();
   return Promise.race([work, expired.promise]).finally(() => {
     clearTimeout(timer);
@@ -52,6 +58,18 @@ export function within<T>(work: Promise<T>, ms: number): Promise<T> {
 
 function errorCode(error: unknown): unknown {
   if (error instanceof Error && "code" in error) return error.code;
+}
+
+export function processErrorDetails(error: unknown) {
+  if (error instanceof ClaudeTimeoutError)
+    return { timeoutMs: error.timeoutMs };
+  const code = errorCode(error);
+  if (
+    typeof code !== "string" ||
+    !/^(?:EACCES|ENOENT|ENOEXEC|EPERM|EPIPE|ESRCH|ETIMEDOUT)$/u.test(code)
+  )
+    return {};
+  return { errno: code };
 }
 
 function missing(error: unknown): boolean {

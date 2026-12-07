@@ -29,6 +29,7 @@ lines.once("line", () => {
 `;
 
 const cleanups: (() => Promise<void>)[] = [];
+const privateStderr = "private diagnostic fixture";
 
 afterEach(async () => {
   try {
@@ -85,16 +86,27 @@ async function submit(adapter: ClaudeCodeAdapter, correlationId: string) {
 
 // Value: protects=startup recovery; fails_when=a launch failure hands off a prompt or leaves the adapter stuck; why_new=existing crash coverage starts after handoff; seam=none
 it.each([
-  ["exits during startup", "#!/usr/bin/env node\nprocess.exit(17);\n"],
-  ["cannot be spawned", "#!/nonexistent/thc-claude-test-interpreter\n"],
-])(
+  [
+    "exits during startup",
+    `#!/usr/bin/env node\nprocess.stderr.write(${JSON.stringify(privateStderr)}, () => process.exit(17));\n`,
+    { exitCode: 17, stderrBytes: Buffer.byteLength(privateStderr) },
+  ],
+  [
+    "cannot be spawned",
+    "#!/nonexistent/thc-claude-test-interpreter\n",
+    { errno: "ENOENT" },
+  ],
+] as const)(
   "rejects the turn when the worker %s and launches again",
-  async (_, source) => {
+  async (_, source, cause) => {
     const { adapter, onHandoff, replaceExecutable } = await setup(source);
-    expect(await submit(adapter, "startup-failure")).toMatchObject({
+    const failure = await submit(adapter, "startup-failure");
+    expect(failure).toMatchObject({
       outcome: "failed",
       errorCode: "processFailed",
+      diagnostics: { stage: "initialize", ...cause },
     });
+    expect(JSON.stringify(failure)).not.toContain(privateStderr);
     expect(onHandoff).not.toHaveBeenCalled();
 
     await replaceExecutable(fakeClaudeExecutable);
@@ -105,12 +117,25 @@ it.each([
   },
 );
 
+it("records the startup deadline when launch times out", async () => {
+  const { adapter } = await setup(fakeClaudeExecutable, {
+    beforeSpawn: () =>
+      Promise.reject(new claudeProcess.ClaudeTimeoutError(5_000)),
+  });
+  expect(await submit(adapter, "launch-timeout")).toMatchObject({
+    outcome: "failed",
+    errorCode: "processFailed",
+    diagnostics: { stage: "launch", timeoutMs: 5_000 },
+  });
+});
+
 // Value: protects=resume diagnosis before sending; fails_when=a startup result loses its missing-session error; why_new=existing missing-history case stops before SDK launch; seam=none
 it("reports the worker's missing-session diagnostic before prompt handoff", async () => {
   const { adapter, onHandoff } = await setup(resumeFailure);
   expect(await submit(adapter, "missing-session")).toMatchObject({
     outcome: "failed",
     errorCode: "sessionNotFound",
+    diagnostics: { stage: "result", startupReason: "resume_target_not_found" },
   });
   expect(onHandoff).not.toHaveBeenCalled();
 });

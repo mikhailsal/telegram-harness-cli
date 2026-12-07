@@ -1,4 +1,4 @@
-import { randomUUID, type UUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import type {
   PermissionResult,
   SDKMessage,
@@ -7,75 +7,48 @@ import {
   UnsupportedCapabilityError,
   type AdapterCapability,
   type AdapterEvent,
+  type AdapterFailureDiagnostics,
   type AdapterInput,
-  type AdapterQuestion,
   type ApprovalDecision,
   type HarnessAdapter,
 } from "../contract.js";
 import { EventQueue } from "../event-queue.js";
+import { processErrorDetails } from "./process.js";
+import {
+  claudeWorkerFailure,
+  ignoreClaudeResult,
+  parseClaudeResult,
+  type ClaudeFailure,
+  type ClaudeResult,
+} from "./result.js";
 import {
   answerClaudeQuestion,
-  claudeWorkerFailure,
   denyClaudeTool,
-  isDuplicateClaudeResult,
   loadClaudeSdk,
   parseClaudeQuestions,
-  parseClaudeResult,
   setupTimeoutMs,
   startClaudeWorker,
   within,
-  type ClaudeOwner,
-  type ClaudePolicy,
-  type ClaudeResult,
   type ClaudeWorker,
 } from "./sdk.js";
+import type { ClaudeCodeOptions, Turn, TurnEvent } from "./types.js";
 
+export { ClaudeVersionMismatchError } from "./result.js";
 export {
   claudeGroupExited,
   ClaudeProcessCleanupError,
-  ClaudeVersionMismatchError,
   loadClaudeSdk,
   stopClaudeGroup,
   type ClaudeOwner,
   type ClaudePolicy,
 } from "./sdk.js";
-
-export interface ClaudeCodeOptions {
-  executable: string;
-  cwd: string;
-  env: NodeJS.ProcessEnv;
-  policy: ClaudePolicy;
-  version: string;
-  sessionId?: string;
-  beforeSpawn(): Promise<void>;
-  wasHandedOff(sessionId: string): boolean;
-  onSpawn(owner: ClaudeOwner): void;
-  onHandoff(sessionId: string): void;
-}
-
-interface Question {
-  id: string;
-  input: Record<string, unknown>;
-  questions: AdapterQuestion[];
-  resolve(result: PermissionResult): void;
-}
-interface Turn {
-  id: UUID;
-  correlationId: string;
-  done: Promise<void>;
-  settle(): void;
-  sent: boolean;
-  progress: boolean;
-  stopping?: Promise<void>;
-  question: Question | undefined;
-}
-type TurnEvent = Omit<
-  AdapterEvent,
-  "sessionId" | "turnId" | "correlationId" | "cursor"
->;
+export type { ClaudeCodeOptions } from "./types.js";
 
 const processFailed = { errorCode: "processFailed" } as const;
-const invalidResult = { errorCode: "invalidResult" } as const;
+const invalidResult = {
+  errorCode: "invalidResult",
+  diagnostics: { stage: "result" },
+} as const;
 const interruptTimeoutMs = 2_000;
 
 export class ClaudeCodeAdapter implements HarnessAdapter {
@@ -136,19 +109,26 @@ export class ClaudeCodeAdapter implements HarnessAdapter {
 
   private async dispatch(turn: Turn, text: string): Promise<void> {
     let worker: ClaudeWorker | undefined;
+    let stage: AdapterFailureDiagnostics["stage"] = "cleanup";
     try {
       if (this.retiring) await this.retire(this.retiring);
       if (!this.running(turn)) return;
+      stage = "launch";
       worker = this.worker ?? (await this.open(turn));
       if (!worker) return;
+      stage = "initialize";
       await worker.ready;
       if (!this.running(turn) || worker !== this.worker) return;
+      stage = "handoff";
       if (!this.options.wasHandedOff(this.sessionId))
         this.options.onHandoff(this.sessionId);
       turn.sent = true;
       worker.send(turn.id, text);
     } catch (error) {
-      const failure = claudeWorkerFailure(error, processFailed);
+      const failure = {
+        ...claudeWorkerFailure(error, processFailed),
+        diagnostics: { stage, ...processErrorDetails(error) },
+      };
       if (worker) await this.failWorker(worker, failure);
       else this.finish(turn, failure);
     }
@@ -185,15 +165,22 @@ export class ClaudeCodeAdapter implements HarnessAdapter {
   }
 
   private async drain(worker: ClaudeWorker): Promise<void> {
+    let stream: AdapterFailureDiagnostics["stream"] = "eof";
     try {
       for await (const message of worker.query) {
         if (this.worker !== worker) return;
         await this.receive(worker, message);
       }
     } catch {
-      // Failure messages can include provider credentials and paths.
+      stream = "error";
     }
-    await this.failWorker(worker, processFailed);
+    await this.failWorker(worker, {
+      ...processFailed,
+      diagnostics: {
+        stage: this.active?.sent ? "stream" : "initialize",
+        stream,
+      },
+    });
   }
 
   private receive(
@@ -221,18 +208,14 @@ export class ClaudeCodeAdapter implements HarnessAdapter {
     const frame = parseClaudeResult(message);
     if (!frame) return this.failWorker(worker, invalidResult);
     // A crashed CLI can synthesize a zeroed result. The stream exit owns it.
-    const stale = isDuplicateClaudeResult(
-      frame,
-      this.sessionId,
-      turn.id,
-      this.lastResult,
-    );
-    if (frame.orphaned || stale) return;
-    if (frame.startupFailure && !turn.sent)
-      return this.failWorker(worker, frame.result);
-    const matches =
-      frame.sessionId === this.sessionId && frame.ids.includes(turn.id);
-    if (!turn.sent || !matches) return this.failWorker(worker, invalidResult);
+    if (!turn.sent && frame.orphaned)
+      turn.startupDiagnostic = frame.diagnostics;
+    if (ignoreClaudeResult(frame, this.sessionId, turn.id, this.lastResult))
+      return;
+    if (!turn.sent)
+      return this.failWorker(worker, frame.startupFailure ?? invalidResult);
+    if (frame.sessionId !== this.sessionId || !frame.ids.includes(turn.id))
+      return this.failWorker(worker, invalidResult);
     this.lastResult = {
       id: turn.id,
       sequence: frame.sequence ?? this.lastResult.sequence,
@@ -251,14 +234,20 @@ export class ClaudeCodeAdapter implements HarnessAdapter {
 
   private async failWorker(
     worker: ClaudeWorker,
-    result: ClaudeResult,
+    result: ClaudeFailure,
   ): Promise<void> {
     if (this.worker !== worker) return;
     const turn = this.active;
     if (turn)
       this.resolveQuestion(turn, denyClaudeTool("Claude Code stopped", true));
+    const diagnostics = {
+      stage: "stream" as const,
+      ...turn?.startupDiagnostic,
+      ...worker.diagnostics(),
+      ...result.diagnostics,
+    };
     const cleanup = await this.retire(worker).catch(claudeWorkerFailure);
-    if (turn) this.finish(turn, cleanup ?? result);
+    if (turn) this.finish(turn, { ...(cleanup ?? result), diagnostics });
   }
 
   private finish(turn: Turn, result: ClaudeResult): void {

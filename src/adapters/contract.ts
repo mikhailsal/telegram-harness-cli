@@ -71,6 +71,20 @@ export interface AsyncQuestion {
   itemId: string | null;
   questions: unknown;
 }
+
+export interface AdapterFailureDiagnostics {
+  stage: "launch" | "initialize" | "handoff" | "stream" | "result" | "cleanup";
+  timeoutMs?: number;
+  errno?: string;
+  stream?: "eof" | "error";
+  exitCode?: number;
+  signal?: NodeJS.Signals;
+  stderrBytes?: number;
+  sdkSubtype?: string | undefined;
+  startupReason?: string | undefined;
+  apiStatus?: number | undefined;
+}
+
 export interface AdapterEvent {
   kind:
     | "input"
@@ -107,6 +121,8 @@ export interface AdapterEvent {
     | "invalidResult"
     | "processFailed"
     | "other";
+  /** Structured diagnostics safe to log. Raw provider output is excluded. */
+  diagnostics?: AdapterFailureDiagnostics;
   /** question-requested: the questions, in order. */
   questions?: AdapterQuestion[];
   /** approval-requested: the command or reason shown on the card. */

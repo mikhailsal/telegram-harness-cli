@@ -1,4 +1,4 @@
-import { rename, writeFile } from "node:fs/promises";
+import { readFile, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
 import { startBridge } from "../../../src/core/runtime.js";
@@ -116,6 +116,9 @@ it("explains an incompatible Claude version in Telegram", async () => {
   } finally {
     await stop();
   }
+  expect(await readFile(join(directory, ".thc", "bridge.log"), "utf8")).toMatch(
+    /"code":"versionMismatch","stage":"initialize".*"event":"claudecode.turn-failed"/u,
+  );
 });
 
 it("routes a Claude question through the existing Telegram buttons", async () => {

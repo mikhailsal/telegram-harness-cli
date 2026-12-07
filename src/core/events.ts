@@ -125,6 +125,8 @@ export class AdapterEvents {
       this.ctx.log("claudecode.turn-failed", {
         turn: turn.id,
         code: event.errorCode,
+        ...event.diagnostics,
+        sandbox: this.ctx.config.sandbox,
       });
     const key = `secret-interrupt/${turn.id}`;
     if (event.turnId === this.ctx.store.getCursor(key))
