@@ -75,6 +75,12 @@ release brings new commands or only fixes.
    squash. From
    this merge until the tag is pushed, only fixes for this release merge, so
    the tag holds exactly what `## [X.Y.Z]` lists.
+   The [release workflow](../.github/workflows/release.yml) also builds a
+   production archive for pull requests and merge-queue candidates on Linux
+   x64. It checks the unpacked CLI and the Claude Agent SDK's external
+   executable selection before a release tag exists. Verify
+   `preview-portable-runtime` passes on the release pull request before
+   merging it.
 2. **Live acceptance** on the merged commit of `main`: a clean
    `npm run test:live` on Linux x64 with the Node version in `.nvmrc` and its
    bundled npm. It needs a logged-in `codex`, a running Codex daemon and `tmux`,
@@ -84,21 +90,24 @@ release brings new commands or only fixes.
    The record includes a digest of the installed `node_modules`, including
    platform-specific build dependencies. Clean acceptance and tagging enforce
    Linux x64 to match the `ubuntu-24.04` runner that rebuilds it in `release.yml`.
-3. **Manual Telegram checklist** from the testing guide, with a separate test
-   bot. The owner does it: the agent has no Telegram client and must not use a
-   real bot. The agent tags only after the owner says the checklist passed or
-   says to release without it this time, and states which in its report.
+3. **Manual Telegram checklist** from the [testing guide](testing.md), with a
+   separate test bot. The [release checklist](release-checklist.md) lists the
+   Claude Code checks. The owner does the manual checks. The agent has no
+   Telegram client and must leave use of the test bot to the owner. The agent
+   tags only after the owner says the checks passed or says to release without
+   them this time, and states which in its report.
 4. **Tag.** Within 24 hours of the acceptance record,
    `node scripts/release.ts` creates the annotated tag, then
    `git push origin vX.Y.Z`. The `release.yml` workflow verifies it.
+   The workflow also checks the same archive on Linux x64 and arm64.
+   Both runners import the Claude Agent SDK from the archive and verify
+   that it selects an external executable without making a model request.
 5. **GitHub release.** After the tag workflow passes, download its archive and
    checksum and attach both when creating the release. Use the command block
    at the end of the testing guide.
 
 `install.sh` and `thc update` use the archive on the latest GitHub release.
-While the latest release is `v0.3.0`, first installs still build `main` because
-that release predates archives. Operators can request a source build with
-`--source`.
+Operators can request a source build with `--source`.
 
 ## When acceptance or the checklist fails
 

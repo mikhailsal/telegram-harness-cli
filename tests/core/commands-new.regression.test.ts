@@ -42,6 +42,15 @@ it("confirms a new idle session after it has started", async () => {
     catalog.en.newStarted,
   );
 });
+it("reports failed worker cleanup instead of confirming a new session", async () => {
+  const f = setup(true, false);
+  f.rotate.mockResolvedValueOnce("cleanup-failed");
+  await f.service.run(command);
+  expect(f.send).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({ kind: "command" }),
+    catalog.en.claudeCleanupFailed,
+  );
+});
 it.each([
   [true, true],
   [false, false],

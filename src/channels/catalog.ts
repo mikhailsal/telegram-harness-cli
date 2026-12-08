@@ -60,6 +60,21 @@ export const catalog = {
     agyNetwork: "Network: open (agy)",
     agyWelcome:
       "Connected to Antigravity. Send a task or file. Use /mode for follow-ups and /model or /effort to change agent settings.",
+    claudeWelcome:
+      "Connected to Claude Code. Send a task or file. Messages wait in the queue. Use /status to check the bridge, /stop to interrupt, and /new to start a new conversation.",
+    claudeQueueOnly: "Claude Code uses the queue for follow-ups.",
+    claudeUnsupported:
+      "This command is unavailable for Claude Code. See /help.",
+    claudeAuth:
+      "Claude Code needs a subscription sign-in. Run claude auth login as the bridge user and send a new message. If sign-in still fails, restart the bridge.",
+    claudeSessionLost:
+      "Claude Code could not find the saved conversation. Use /new to start a new conversation and keep the Telegram history.",
+    claudeVersionMismatch:
+      "The bridge requires a different Claude Code version. Run thc doctor to find the required version.",
+    claudeCleanupFailed:
+      "The bridge could not verify that the previous Claude Code worker stopped. Check its processes and the bridge log before retrying.",
+    claudeFailed:
+      "Claude Code could not complete the turn. Run thc doctor and thc tail --lines 50. Check the workspace before retrying.",
     agySessionLost:
       "Antigravity no longer has the saved conversation. A new one is ready.",
     compactUncertain:
@@ -162,6 +177,20 @@ export const catalog = {
     agyNetwork: "Сеть: открыта (agy)",
     agyWelcome:
       "Подключён к Antigravity. Пришли задачу или файл. Режим дополнений меняет /mode, настройки агента — /model и /effort.",
+    claudeWelcome:
+      "Подключён к Claude Code. Пришли задачу или файл. Сообщения ждут в очереди. /status показывает состояние моста, /stop прерывает задачу, /new начинает новый разговор.",
+    claudeQueueOnly: "Claude Code ставит дополнения в очередь.",
+    claudeUnsupported: "Эта команда недоступна для Claude Code. См. /help.",
+    claudeAuth:
+      "Claude Code требует входа через подписку. Выполни claude auth login от имени пользователя моста и пришли новое сообщение. Если ошибка входа повторится, перезапусти мост.",
+    claudeSessionLost:
+      "Claude Code не нашёл сохранённый разговор. Используй /new, чтобы начать новый разговор и сохранить историю в Telegram.",
+    claudeVersionMismatch:
+      "Мосту нужна другая версия Claude Code. Выполни thc doctor, чтобы узнать требуемую версию.",
+    claudeCleanupFailed:
+      "Мост не смог подтвердить завершение предыдущего процесса Claude Code. Проверь процессы и журнал моста перед повтором.",
+    claudeFailed:
+      "Claude Code не завершил задачу. Выполни thc doctor и thc tail --lines 50. Проверь рабочие файлы перед повтором.",
     agySessionLost:
       "Сохранённый разговор Antigravity больше недоступен. Открыт новый разговор.",
     compactUncertain:

@@ -72,6 +72,7 @@ export class Delivery {
       config.markup.tags.map((tag) => tag.name),
       this.context.directory,
       format,
+      this.context.protectedFile,
     );
     if (rendered.unclosedTag) {
       store.setCursor(
@@ -198,6 +199,7 @@ export class Delivery {
     try {
       delivered = await channel.deliverChunk(row.chatId, renderedChunk, {
         ...deliveryOptions(this.context, row, chunk),
+        protectedFile: this.context.protectedFile,
         ...(keyboard ? { keyboard } : {}),
       });
       if (delivered.messageIds[0] === undefined) {
@@ -243,36 +245,44 @@ export class Delivery {
   ): Promise<void> {
     const { store } = this.context;
     const sentAt = this.context.now().toISOString();
+    const author = chunk.author ?? "assistant";
     const marked = store.markSent(row.id, messageId, {
       id: randomUUID(),
       chatId: row.chatId,
       telegramMessageId: messageId,
-      author: chunk.author ?? "assistant",
+      author,
       sentAt,
       text,
       turnId: row.turnId,
       possiblyDuplicated: row.possiblyDuplicated,
     });
-    if (
-      !marked ||
-      row.chunk < 0 ||
-      (chunk.author !== undefined && chunk.author !== "assistant")
-    )
-      return;
+    if (!marked || row.chunk < 0 || author !== "assistant") return;
     const turn = store.getTurn(row.turnId);
     if (
       !turn ||
       !["completed", "failed", "interrupted", "cancelled"].includes(turn.status)
     )
       return;
-    if (!store.getCursor("first-delivery-at"))
-      store.setCursor("first-delivery-at", sentAt);
+    const unfinished = store
+      .listOutbox(["pending", "sending", "failed"])
+      .some((part) => part.turnId === row.turnId && part.chunk >= 0);
+    if (unfinished) return;
+    if (turn.status === "completed") this.recordFirstDelivery(turn, sentAt);
+    await this.onDelivered?.(row.turnId);
+  }
+  private recordFirstDelivery(turn: Turn, sentAt: string): void {
+    const { sessionId, store } = this.context;
+    if (store.getCursor("first-delivery-at")) return;
+    const since = store.getCursor("first-answer-since");
     if (
-      !store
-        .listOutbox(["pending", "sending", "failed"])
-        .some((part) => part.turnId === row.turnId && part.chunk >= 0)
+      since &&
+      (turn.source !== "telegram" ||
+        turn.sessionId !== sessionId ||
+        turn.createdAt < since ||
+        sentAt < since)
     )
-      await this.onDelivered?.(row.turnId);
+      return;
+    store.setCursor("first-delivery-at", sentAt);
   }
   private notifyFailure(row: Outbox): void {
     if (row.chunk >= 0) this.onSendFailed?.(row.turnId);

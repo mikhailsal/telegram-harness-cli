@@ -2,7 +2,7 @@ import { join } from "node:path";
 import { SettingsUnsupportedError } from "../adapters/contract.js";
 import { listModels } from "../adapters/codex-protocol/settings.js";
 import { ProtocolTransport } from "../adapters/codex-protocol/transport.js";
-import { codexHome, type Config } from "../core/config.js";
+import { codexHome, withoutBotToken, type Config } from "../core/config.js";
 import type { CliDependencies } from "./context.js";
 
 // The Codex version doctor's checks were tested against.
@@ -89,4 +89,44 @@ export async function versionCheck(
   } catch {
     return { version: null, fixture, matches: null, modelList };
   }
+}
+
+async function checkProgram(
+  file: string,
+  args: string[],
+  directory: string,
+  deps: CliDependencies,
+): Promise<boolean> {
+  try {
+    await deps.exec(file, args, {
+      cwd: directory,
+      env: deps.env,
+      timeout: 5000,
+    });
+    return true;
+  } catch {
+    return false;
+  }
+}
+export async function diagnoseCodex(
+  config: Config,
+  directory: string,
+  deps: CliDependencies,
+) {
+  const child = { ...deps, env: withoutBotToken(config.token, deps.env) };
+  const codex = await checkProgram(
+    config.codex.executable,
+    ["--version"],
+    directory,
+    child,
+  );
+  const version = await versionCheck(config, directory, child);
+  const codexLogin = await checkProgram(
+    config.codex.executable,
+    ["login", "status"],
+    directory,
+    child,
+  );
+  const tmux = await checkProgram("tmux", ["-V"], directory, child);
+  return { codex, version, codexLogin, tmux };
 }

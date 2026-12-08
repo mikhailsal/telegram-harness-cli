@@ -174,6 +174,10 @@ it("opens the project store only for a version that uses this executable's schem
     // Saved but never answered: the next run still waits for a first answer.
     expect(markFirstRun(dir, "resume", "2026-01-02T00:00:00.000Z")).toBe(true);
     const store = new Store(database);
+    expect(store.getCursor("first-answer-since")).toBe(
+      "2026-01-02T00:00:00.000Z",
+    );
+    expect(store.getCursor("welcome-pending")).toBe("2026-01-02T00:00:00.000Z");
     store.setCursor("first-delivery-at", "2026-01-03T00:00:00.000Z");
     store.close();
     expect(markFirstRun(dir, "resume", "2026-01-04T00:00:00.000Z")).toBe(false);

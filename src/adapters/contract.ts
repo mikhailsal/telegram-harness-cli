@@ -71,6 +71,34 @@ export interface AsyncQuestion {
   itemId: string | null;
   questions: unknown;
 }
+
+export interface AdapterFailureDiagnostics {
+  stage:
+    | "launch"
+    | "initialize"
+    | "handoff"
+    | "stream"
+    | "result"
+    | "interrupt"
+    | "cleanup";
+  precedingStage?: AdapterFailureDiagnostics["stage"];
+  timeoutMs?: number;
+  errno?: string;
+  stream?: "eof" | "error";
+  exitCode?: number;
+  signal?: NodeJS.Signals;
+  stderrBytes?: number;
+  sdkSubtype?: string | undefined;
+  startupReason?: string | undefined;
+  apiStatus?: number | undefined;
+  invalidResultReason?:
+    | "schema"
+    | "beforeHandoff"
+    | "sessionMismatch"
+    | "inputMismatch"
+    | "emptyOutput";
+}
+
 export interface AdapterEvent {
   kind:
     | "input"
@@ -98,7 +126,17 @@ export interface AdapterEvent {
   /** turn-started: the earlier turn this one continues. */
   rootTurnId?: string;
   /** The reason an agent rejected a turn or became unavailable. */
-  errorCode?: "modelNotFound" | "authenticationRequired" | "other";
+  errorCode?:
+    | "modelNotFound"
+    | "authenticationRequired"
+    | "sessionNotFound"
+    | "versionMismatch"
+    | "processCleanupFailed"
+    | "invalidResult"
+    | "processFailed"
+    | "other";
+  /** Structured diagnostics safe to log. Raw provider output is excluded. */
+  diagnostics?: AdapterFailureDiagnostics;
   /** question-requested: the questions, in order. */
   questions?: AdapterQuestion[];
   /** approval-requested: the command or reason shown on the card. */
@@ -127,6 +165,8 @@ export interface HarnessAdapter {
   approve(decision: ApprovalDecision): Promise<void>;
   reconcile(cursor?: string): Promise<AdapterEvent[]>;
   attach(): Promise<AdapterAttachment>;
+  /** Release idle resources before replacing the session. */
+  prepareSessionRotation?(): Promise<void>;
   close(): Promise<void>;
   /** A pending steer is confirmed by an input event or refused by a steer-rejected event. */
   steer?(

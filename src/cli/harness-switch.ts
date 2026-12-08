@@ -9,12 +9,14 @@ import { openAdapter, recoverHarnessSwitch } from "../core/adapter.js";
 import { acquireDirectoryLock } from "../core/lock.js";
 import { atomicJson } from "../core/state.js";
 import { assertAgyProcessExited } from "../harnesses/agy.js";
+import { assertClaudeProcessExited } from "../harnesses/claudecode.js";
 import { parseDescriptor } from "../harnesses/codex-adapters.js";
 import { harnessDefinition } from "../harnesses/registry.js";
 import { openStore, type Store } from "../store/index.js";
 import { stop } from "./admin.js";
 import type { CliDependencies } from "./context.js";
 import { CliError } from "./errors.js";
+import { pinInstalledVersion } from "./install.js";
 
 function busy(): CliError {
   return new CliError(
@@ -43,6 +45,7 @@ async function releasePrevious(
   deps: CliDependencies,
 ): Promise<void> {
   if (config.harness === "agy") return assertAgyProcessExited(store);
+  if (config.harness === "claudecode") return assertClaudeProcessExited(store);
   const id = store.getCursor("active-session");
   if (!id || store.getSession(id)?.harness !== "codex-tmux") return;
   const descriptor = parseDescriptor(
@@ -68,6 +71,7 @@ export async function switchHarness(
   directory: string,
   previous: Config,
   config: Config,
+  version: string,
   deps: CliDependencies,
 ): Promise<void> {
   const database = join(directory, ".thc", "store.db");
@@ -88,6 +92,8 @@ export async function switchHarness(
         await assertNoAttach(directory);
         await releasePrevious(directory, previous, store, deps);
         if (!store.canFinishHarnessSwitch(config.harness)) throw busy();
+        // The prepared version supports both configs if setup exits here.
+        await pinInstalledVersion(directory, version);
         await atomicJson(configPath, config);
         savedConfig = true;
         if (

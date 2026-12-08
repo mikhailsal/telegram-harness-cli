@@ -346,7 +346,7 @@ export class Supervisor {
       .show("startup/startup", chat, message)
       .catch(() => undefined);
   }
-  async rotate(updateId?: number): Promise<void> {
+  async rotate(updateId?: number): Promise<"cleanup-failed" | undefined> {
     if (
       updateId !== undefined &&
       this.ctx.store.getCursor(`new-completed/${String(updateId)}`)
@@ -358,6 +358,12 @@ export class Supervisor {
       this.ctx.store.listRequests(pendingRequestStatuses).length
     )
       throw new Error("Cannot rotate an active session");
+    try {
+      await prior.prepareSessionRotation?.();
+    } catch {
+      this.ctx.log("adapter.previous-session-cleanup-failed");
+      return "cleanup-failed";
+    }
     const next = await this.options.freshFactory(this.ctx);
     try {
       await this.activate(next, this.ctx.sessionId, updateId);

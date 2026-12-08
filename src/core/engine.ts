@@ -1,6 +1,7 @@
 import { catalog } from "../channels/index.js";
 import type { ChannelEvent } from "../channels/index.js";
 import type { AdapterEvent } from "../adapters/contract.js";
+import { ClaudeProcessCleanupError } from "../adapters/claudecode/process.js";
 import type { Turn } from "../store/index.js";
 import type { RuntimeContext } from "./context.js";
 import { Commands } from "./commands.js";
@@ -281,7 +282,7 @@ export class TurnEngine {
       active?.externalTurnId &&
       this.ctx.store.getCursor("stop-pending") === "1"
     ) {
-      await this.ctx.adapter.interrupt(active.externalTurnId);
+      await this.interruptStoppedTurn(active, active.externalTurnId);
       this.ctx.store.setCursor("stop-pending", "0");
       interrupted = true;
     }
@@ -291,6 +292,28 @@ export class TurnEngine {
       interrupted ||
       moving
     );
+  }
+  private async interruptStoppedTurn(
+    turn: Turn,
+    externalId: string,
+  ): Promise<void> {
+    try {
+      await this.ctx.adapter.interrupt(externalId);
+    } catch (error) {
+      if (!(error instanceof ClaudeProcessCleanupError)) throw error;
+      const session = this.ctx.store.getSession(this.ctx.sessionId);
+      // The worker's successful result can already be queued when stop fails.
+      await this.apply({
+        kind: "turn-completed",
+        sessionId: session?.externalId ?? "",
+        cursor: `${externalId}/stop-cleanup`,
+        turnId: externalId,
+        correlationId: turn.id,
+        outcome: "interrupted",
+        errorCode: "processCleanupFailed",
+        diagnostics: { stage: "cleanup", precedingStage: "interrupt" },
+      });
+    }
   }
   private async pump(): Promise<void> {
     if (!this.ctx.adapterReady) {

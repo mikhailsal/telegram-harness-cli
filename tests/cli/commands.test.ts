@@ -97,6 +97,39 @@ it("reports stopped status, doctor checks and does not expose the token", async 
   expect(await run(["stop"], deps)).toBe(0);
   expect(output).toContain("not running");
 });
+
+it("reports Claude Code diagnostics and queue mode despite a saved steer mode", async () => {
+  writeFileSync(
+    join(directory, ".thc", "config.json"),
+    JSON.stringify({
+      token: { file: join(directory, "token") },
+      allowlist: [123],
+      sandbox: "read-only",
+      harness: "claudecode",
+      mode: "steer",
+    }),
+  );
+  const store = openStore(join(directory, ".thc", "store.db"));
+  store.setCursor("followup-mode", "steer");
+  store.close();
+  deps.exec = (_, args) =>
+    Promise.resolve({
+      stdout:
+        args.at(-1) === "status"
+          ? '{"loggedIn":true,"authMethod":"claude.ai","apiProvider":"firstParty","subscriptionType":"max"}'
+          : "2.1.337",
+      stderr: "",
+    });
+
+  expect(await run(["doctor", "--json"], deps)).toBe(0);
+  expect(result()).toMatchObject({
+    executable: "claude",
+    claudeLogin: "ok",
+    searchProbe: "unsupported",
+    status: { harness: "claudecode", adapter: "sdk", mode: "queue" },
+  });
+});
+
 it("tails a bounded log and renders only user-visible messages", async () => {
   writeFileSync(
     join(directory, ".thc", "bridge.log"),
@@ -262,13 +295,14 @@ it("redacts credentials in unexpected-error traces", async () => {
   expect(readFileSync(trace ?? "", "utf8")).not.toContain("secret-token");
 });
 
-it("redacts Telegram credentials from diagnostic logs", async () => {
+it("redacts Telegram credentials while preserving diagnostic timestamps", async () => {
   writeFileSync(
     join(directory, ".thc", "bridge.log"),
-    "network error https://api.telegram.org/bot123:secret-token/getUpdates\n",
+    "2026-12-07T04:05:07.123Z network error https://api.telegram.org/bot123:secret-token/getUpdates\n",
   );
   expect(await run(["tail"], deps)).toBe(0);
   expect(output).not.toContain("secret-token");
+  expect(output).toContain("2026-12-07T04:05:07.123Z");
   expect(output).toContain("<redacted>");
 });
 

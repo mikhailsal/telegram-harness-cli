@@ -2,7 +2,11 @@ import { Bot, GrammyError, InputFile } from "grammy";
 import { catalog } from "./catalog.js";
 import { parseUpdate } from "./ingress.js";
 import { renderOutgoing } from "./render.js";
-import { LocalMediaError, mediaBytes } from "./render-media.js";
+import {
+  LocalMediaError,
+  mediaBytes,
+  type ProtectedFile,
+} from "./render-media.js";
 import { DraftLedger } from "./draft-ledger.js";
 import { logTelegramActivity } from "./activity.js";
 import { sendRegular } from "./regular-delivery.js";
@@ -188,7 +192,8 @@ export class TelegramChannel {
     extra: SendExtra,
     options: SendOptions = {},
   ): Promise<{ id: number; text: string }> {
-    if (isLocalMedia(chunk)) return this.sendLocalMedia(chatId, chunk, extra);
+    if (isLocalMedia(chunk))
+      return this.sendLocalMedia(chatId, chunk, extra, options.protectedFile);
     if (chunk.kind === "file") {
       const message = await this.bot.api.sendDocument(
         chatId,
@@ -269,15 +274,20 @@ export class TelegramChannel {
     chatId: string,
     chunk: RenderChunk,
     extra: SendExtra,
+    protectedFile?: ProtectedFile,
   ): Promise<{ id: number; text: string }> {
     if (!chunk.workspace || !chunk.filePath || !chunk.fileName || !chunk.digest)
       throw new LocalMediaError("invalid-local-file");
-    const bytes = mediaBytes(chunk.workspace, {
-      kind: chunk.kind === "photo" ? "photo" : "document",
-      filePath: chunk.filePath,
-      fileName: chunk.fileName,
-      digest: chunk.digest,
-    });
+    const bytes = mediaBytes(
+      chunk.workspace,
+      {
+        kind: chunk.kind === "photo" ? "photo" : "document",
+        filePath: chunk.filePath,
+        fileName: chunk.fileName,
+        digest: chunk.digest,
+      },
+      protectedFile,
+    );
     const caption = Array.from(chunk.plain).slice(0, 1024).join("");
     const mediaOptions = caption ? { ...extra, caption } : extra;
     if (chunk.kind === "photo") {

@@ -49,6 +49,7 @@ export function readCompletion(
 export async function confirmCompletion(
   ctx: RuntimeContext,
   item: Completion,
+  cleanupFailed = false,
 ): Promise<void> {
   const strings = catalog[item.language];
   await ctx.transient.send(
@@ -58,15 +59,16 @@ export async function confirmCompletion(
       item.chatId,
       ctx.now(),
     ),
-    strings.newStarted,
+    cleanupFailed ? strings.claudeCleanupFailed : strings.newStarted,
   );
 }
 
 export async function confirmDeferredNew(ctx: RuntimeContext): Promise<void> {
   if (ctx.store.getCursor("deferred-new") !== "1") return;
   const command = readCompletion(ctx, "deferred-new-command");
-  await ctx.rotateSession(command?.updateId);
-  if (command) await confirmCompletion(ctx, command);
+  const outcome = await ctx.rotateSession(command?.updateId);
+  if (command)
+    await confirmCompletion(ctx, command, outcome === "cleanup-failed");
   ctx.store.setCursor("deferred-new", "0");
   ctx.store.setCursor("deferred-new-command", "");
 }

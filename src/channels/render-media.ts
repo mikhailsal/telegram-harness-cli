@@ -6,6 +6,7 @@ import {
   openSync,
   readSync,
   realpathSync,
+  statSync,
 } from "node:fs";
 import { basename, extname, isAbsolute, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -17,6 +18,14 @@ export interface LocalMedia {
   filePath: string;
   fileName: string;
   digest: string;
+}
+interface FileIdentity {
+  dev: bigint;
+  ino: bigint;
+}
+export interface ProtectedFile {
+  path: string;
+  original: FileIdentity;
 }
 export interface MediaNode {
   type: string;
@@ -65,9 +74,29 @@ function localPath(url: string, root: string): string | undefined {
     return;
   }
 }
+function fileIdentity(path: string): FileIdentity | undefined {
+  const file = statSync(path, { bigint: true, throwIfNoEntry: false });
+  return file?.isFile() ? { dev: file.dev, ino: file.ino } : undefined;
+}
+function sameFile(first: FileIdentity, second: FileIdentity): boolean {
+  return first.dev === second.dev && first.ino === second.ino;
+}
+function isProtected(
+  protectedFile: ProtectedFile | undefined,
+  actual: string,
+  info: FileIdentity,
+): boolean {
+  if (!protectedFile) return false;
+  const { path, original } = protectedFile;
+  if (path === actual || sameFile(original, info)) return true;
+  // The running bridge keeps its original token, even if the path is replaced.
+  const current = fileIdentity(path);
+  return !current || sameFile(current, info);
+}
 function readChecked(
   root: string,
   path: string,
+  protectedFile?: ProtectedFile,
 ): { path: string; bytes: Buffer } {
   const base = realpathSync(root);
   const fd = openSync(
@@ -76,21 +105,26 @@ function readChecked(
   );
   try {
     const actual = realpathSync(`/proc/self/fd/${String(fd)}`);
-    const info = fstatSync(fd);
-    if (!permitted(base, actual) || !info.isFile() || info.size > MAX_FILE)
+    const info = fstatSync(fd, { bigint: true });
+    if (
+      !permitted(base, actual) ||
+      !info.isFile() ||
+      info.size > BigInt(MAX_FILE) ||
+      isProtected(protectedFile, actual, info)
+    )
       throw new LocalMediaError("local-file-unavailable");
-    const bytes = Buffer.alloc(info.size);
+    const bytes = Buffer.alloc(Number(info.size));
     let offset = 0;
     while (offset < bytes.length) {
       const count = readSync(fd, bytes, offset, bytes.length - offset, offset);
       if (!count) throw new LocalMediaError("local-file-changed");
       offset += count;
     }
-    const final = fstatSync(fd);
+    const final = fstatSync(fd, { bigint: true });
     if (
       final.size !== info.size ||
-      final.mtimeMs !== info.mtimeMs ||
-      final.ctimeMs !== info.ctimeMs
+      final.mtimeNs !== info.mtimeNs ||
+      final.ctimeNs !== info.ctimeNs
     )
       throw new LocalMediaError("local-file-changed");
     return { path: actual, bytes };
@@ -101,9 +135,13 @@ function readChecked(
 function digest(bytes: Uint8Array): string {
   return createHash("sha256").update(bytes).digest("hex");
 }
-export function mediaBytes(root: string, item: LocalMedia): Buffer {
+export function mediaBytes(
+  root: string,
+  item: LocalMedia,
+  protectedFile?: ProtectedFile,
+): Buffer {
   try {
-    const result = readChecked(root, item.filePath);
+    const result = readChecked(root, item.filePath, protectedFile);
     if (result.path !== item.filePath || digest(result.bytes) !== item.digest)
       throw new LocalMediaError("local-file-changed");
     return result.bytes;
@@ -122,6 +160,7 @@ function nodeText(node: MediaNode): string {
 export function mediaEdit(
   node: MediaNode,
   root: string,
+  protectedFile?: ProtectedFile,
 ): MediaEdit | undefined {
   const start = node.position?.start.offset,
     end = node.position?.end.offset;
@@ -135,7 +174,7 @@ export function mediaEdit(
   const path = localPath(node.url, root);
   if (!path) return;
   try {
-    const file = readChecked(root, path);
+    const file = readChecked(root, path, protectedFile);
     const fileName = Array.from(basename(file.path), (char) => {
       const code = char.codePointAt(0) ?? 0;
       return code < 32 || code === 127 ? "_" : char;

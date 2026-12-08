@@ -1,3 +1,5 @@
+import type { ProtectedFile } from "./render-media.js";
+
 export type Language = "ru" | "en";
 export type TelegramMessageFormat = "rich" | "regular";
 export interface ChannelAttachment {
@@ -76,4 +78,5 @@ export interface SendOptions {
   silent?: boolean;
   format?: TelegramMessageFormat;
   keyboard?: InlineButton[][];
+  protectedFile?: ProtectedFile | undefined;
 }

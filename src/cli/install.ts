@@ -3,6 +3,7 @@ import { DatabaseSync, backup } from "node:sqlite";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import { SCHEMA_VERSION } from "../store/index.js";
+import type { HarnessId } from "../harnesses/ids.js";
 import { CliError } from "./errors.js";
 import { exists } from "./paths.js";
 import { defaults, type CliDependencies } from "./context.js";
@@ -14,7 +15,7 @@ export interface InstallPaths {
   directory: string;
   packageRoot: string;
   exec?: CliDependencies["exec"];
-  requireAntigravity?: boolean;
+  requiredHarnesses?: readonly HarnessId[];
   requireCurrentSchema?: boolean;
   /** The Node the managed command runs on; defaults to the current one. */
   execPath?: string;
@@ -107,7 +108,7 @@ async function writeShim(home: string, execPath: string): Promise<void> {
 }
 async function verifyPackage(
   root: string,
-  requireAntigravity: boolean | undefined,
+  requiredHarnesses: readonly HarnessId[] = [],
 ): Promise<void> {
   for (const path of ["dist/cli/main.js", "package.json"]) {
     if (!(await exists(join(root, path))))
@@ -118,18 +119,21 @@ async function verifyPackage(
         4,
       );
   }
-  // Development builds keep the release version, so a cache with the same
-  // version can predate Antigravity support.
-  if (
-    requireAntigravity &&
-    !(await exists(join(root, "dist/harnesses/agy.js")))
-  )
+  // A cached build with the same version may predate a new harness.
+  for (const harness of new Set(requiredHarnesses)) {
+    if (
+      harness === "codex" ||
+      (await exists(join(root, `dist/harnesses/${harness}.js`)))
+    )
+      continue;
+    const name = harness === "agy" ? "Antigravity" : "Claude Code";
     throw new CliError(
       "E_DEPENDENCY",
-      "The selected CLI package does not support Antigravity",
-      "Run an Antigravity-capable installer with --update, or select a compatible installed version with --to",
+      `The selected CLI package does not support ${name}`,
+      `Run an installer that supports ${name} with --update, or select a compatible installed version with --to`,
       4,
     );
+  }
 }
 
 async function installDependencies(
@@ -149,9 +153,11 @@ async function installDependencies(
     );
     return;
   }
-  await (paths.exec ?? defaults().exec)("npm", ["ci", "--omit=dev"], {
-    cwd: temp,
-  });
+  await (paths.exec ?? defaults().exec)(
+    "npm",
+    ["ci", "--omit=dev", "--omit=optional", "--ignore-scripts"],
+    { cwd: temp },
+  );
 }
 
 async function installCurrent(
@@ -169,10 +175,10 @@ async function installCurrent(
         "thc init --update",
         4,
       );
-    await verifyPackage(destination, paths.requireAntigravity);
+    await verifyPackage(destination, paths.requiredHarnesses);
     return;
   }
-  await verifyPackage(paths.packageRoot, paths.requireAntigravity);
+  await verifyPackage(paths.packageRoot, paths.requiredHarnesses);
   await mkdir(root, { recursive: true });
   const temp = join(root, `.install-${randomUUID()}`);
   await mkdir(temp, { mode: 0o700 });
@@ -209,6 +215,16 @@ export async function install(
   packageVersion: string,
   target?: string,
 ): Promise<string> {
+  const version = await prepareInstall(paths, packageVersion, target);
+  await pinInstalledVersion(paths.directory, version);
+  return version;
+}
+
+export async function prepareInstall(
+  paths: InstallPaths,
+  packageVersion: string,
+  target?: string,
+): Promise<string> {
   const version = versionName(target ?? packageVersion);
   const root = join(paths.home, ".local", "share", "thc");
   const existing = await installedSchema(paths.directory);
@@ -233,7 +249,7 @@ export async function install(
         "thc init --update",
         4,
       );
-    await verifyPackage(join(root, version), paths.requireAntigravity);
+    await verifyPackage(join(root, version), paths.requiredHarnesses);
   } else
     await withSetupLock(paths.home, "installation", () =>
       installCurrent(paths, version),
@@ -242,12 +258,24 @@ export async function install(
   await withSetupLock(paths.home, "installation", () =>
     writeShim(paths.home, paths.execPath ?? process.execPath),
   );
-  await mkdir(join(paths.directory, ".thc"), { recursive: true, mode: 0o700 });
-  const temp = join(paths.directory, ".thc", `.version-${randomUUID()}`);
-  await writeFile(temp, `${version}\n`, { mode: 0o600, flag: "wx" });
-  await rename(temp, join(paths.directory, ".thc", "version"));
   return version;
 }
+
+export async function pinInstalledVersion(
+  directory: string,
+  version: string,
+): Promise<void> {
+  const state = join(directory, ".thc");
+  await mkdir(state, { recursive: true, mode: 0o700 });
+  const temp = join(state, `.version-${randomUUID()}`);
+  try {
+    await writeFile(temp, `${version}\n`, { mode: 0o600, flag: "wx" });
+    await rename(temp, join(state, "version"));
+  } finally {
+    await rm(temp, { force: true });
+  }
+}
+
 function assertCompatibleSchema(
   target: number,
   installed: number | undefined,

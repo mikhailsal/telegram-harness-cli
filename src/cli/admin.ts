@@ -3,19 +3,15 @@ import { renderOutgoing } from "../channels/index.js";
 import { open, readFile, realpath, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { readLockOwner, stopDirectory } from "../core/lock.js";
-import {
-  loadConfig,
-  resolveToken,
-  withoutBotToken,
-  type Config,
-} from "../core/config.js";
+import { loadConfig, resolveToken, type Config } from "../core/config.js";
 import { readUpdateCache, updateCommandName } from "../core/update.js";
 import { Store } from "../store/index.js";
 import { allowedFlags, flag, positive, type Arguments } from "./arguments.js";
 import type { CliDependencies } from "./context.js";
 import { CliError } from "./errors.js";
 import { diagnoseAgy } from "./agy.js";
-import { versionCheck } from "./doctor-codex.js";
+import { diagnoseClaudeCode, recoverClaudeAfterStop } from "./claudecode.js";
+import { diagnoseCodex } from "./doctor-codex.js";
 import { serviceDirectories } from "./init-options.js";
 import { exists } from "./paths.js";
 import { redactSecrets } from "./secrets.js";
@@ -39,7 +35,8 @@ export async function status(
   directory: string,
 ): Promise<Record<string, unknown>> {
   const owner = await readLockOwner(directory);
-  const { mode: defaultMode, harness } = await statusConfiguration(directory);
+  const configuration = await statusConfiguration(directory);
+  const { harness } = configuration;
   const path = join(directory, ".thc", "store.db");
   const updateAvailable = await availableUpdate(directory);
   const updateCommand = updateAvailable ? updateCommandName : null;
@@ -61,7 +58,7 @@ export async function status(
       pid: owner?.pid ?? null,
       failed: store.listOutbox(["failed"]).length,
       pending: store.listRequests(["pending", "answering"]).length,
-      mode: store.getCursor("followup-mode") ?? defaultMode,
+      mode: statusMode(store, configuration),
       activeTurns: store.listTurns(["submitting", "active", "uncertain"])
         .length,
       pollConflict: store.getCursor("poll-conflict") === "1",
@@ -78,8 +75,21 @@ export async function status(
     store.close();
   }
 }
+function statusMode(
+  store: Store,
+  { mode, harness }: Awaited<ReturnType<typeof statusConfiguration>>,
+): string {
+  return harness.harness === "claudecode"
+    ? mode
+    : (store.getCursor("followup-mode") ?? mode);
+}
 async function statusConfiguration(directory: string) {
   const config = await loadConfig(directory).catch(() => undefined);
+  if (config?.harness === "claudecode")
+    return {
+      mode: "queue",
+      harness: { harness: "claudecode", adapter: "sdk", network: "open" },
+    };
   return {
     mode: config?.mode ?? "queue",
     harness:
@@ -106,6 +116,7 @@ export async function stop(
   const folder = await realpath(directory).catch(() => directory);
   const owner = await readLockOwner(folder);
   if (!owner) {
+    await recoverClaudeAfterStop(folder);
     deps.stdout("Bridge is not running.\n");
     return;
   }
@@ -131,24 +142,8 @@ export async function stop(
       );
     await deps.sleep(100);
   }
+  await recoverClaudeAfterStop(folder);
   deps.stdout("Stopped.\n");
-}
-async function checkProgram(
-  file: string,
-  args: string[],
-  directory: string,
-  deps: CliDependencies,
-): Promise<boolean> {
-  try {
-    await deps.exec(file, args, {
-      cwd: directory,
-      env: deps.env,
-      timeout: 5000,
-    });
-    return true;
-  } catch {
-    return false;
-  }
 }
 async function probe(
   directory: string,
@@ -265,7 +260,9 @@ export async function doctor(
     checks,
     config.harness === "agy"
       ? await diagnoseAgy(config, directory, deps)
-      : await diagnoseCodex(config, directory, deps),
+      : config.harness === "claudecode"
+        ? await diagnoseClaudeCode(config, directory, deps)
+        : await diagnoseCodex(config, directory, deps),
   );
   try {
     const linger = await deps.exec(
@@ -285,32 +282,13 @@ export async function doctor(
   }
   checks.status = await status(directory);
   checks.sandbox = config.sandbox;
-  checks.searchProbe = await probe(directory, config, deps);
+  checks.searchProbe =
+    config.harness === "claudecode"
+      ? "unsupported"
+      : await probe(directory, config, deps);
   checks.usage = await usageSummary(directory, deps.now());
   checks.skill = await skillStatus(directory, deps.packageRoot);
   return checks;
-}
-async function diagnoseCodex(
-  config: Config,
-  directory: string,
-  deps: CliDependencies,
-) {
-  const child = { ...deps, env: withoutBotToken(config.token, deps.env) };
-  const codex = await checkProgram(
-    config.codex.executable,
-    ["--version"],
-    directory,
-    child,
-  );
-  const version = await versionCheck(config, directory, child);
-  const codexLogin = await checkProgram(
-    config.codex.executable,
-    ["login", "status"],
-    directory,
-    child,
-  );
-  const tmux = await checkProgram("tmux", ["-V"], directory, child);
-  return { codex, version, codexLogin, tmux };
 }
 export async function tail(
   args: Arguments,

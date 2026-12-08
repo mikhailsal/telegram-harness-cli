@@ -116,6 +116,7 @@ const audit = { updateId: 900, chatId: "1", userId: "1", sentAt: "" };
 it("routes every menu command through ingress as a command, /model and /effort included", async () => {
   const setMyCommands = vi.fn().mockResolvedValue(true);
   await registerMenus({
+    config: { harness: "codex" },
     channel: { bot: { api: { setMyCommands } } },
     signal: new AbortController().signal,
     log: vi.fn(),

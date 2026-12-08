@@ -130,7 +130,7 @@ it("builds once, preserves the project, and does not pass the piped script as in
   expect(second.stdout).toContain("--no-start");
   expect(
     readFileSync(join(root, "npm.log"), "utf8").trim().split("\n"),
-  ).toEqual(["ci --include=dev", "run build"]);
+  ).toEqual(["ci --include=dev --omit=optional --ignore-scripts", "run build"]);
   expect(
     readFileSync(join(root, "downloads"), "utf8").match(/codeload/g),
   ).toHaveLength(1);

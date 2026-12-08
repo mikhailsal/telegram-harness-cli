@@ -2,6 +2,7 @@ import { mkdir, readFile, realpath, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { writeAgentInstructions } from "./skill.js";
 import { verifyAgy } from "./agy.js";
+import { verifyClaudeCode } from "./claudecode.js";
 import { respondWithPrivateIds } from "./identity.js";
 import { configSchema, loadConfig, resolveToken } from "../core/config.js";
 import type { CliDependencies } from "./context.js";
@@ -10,7 +11,7 @@ import { allowedFlags, flag } from "./arguments.js";
 import { CliError } from "./errors.js";
 import { exists } from "./paths.js";
 import { packageVersion } from "./package-version.js";
-import { install, registerFolder } from "./install.js";
+import { install, prepareInstall, registerFolder } from "./install.js";
 import {
   interactiveToken,
   persistToken,
@@ -303,6 +304,47 @@ async function initCredentials(
     secret: await tokenValue({ file: tokenPath }, directory, deps),
   };
 }
+function verifyHarnessForInit(
+  directory: string,
+  config: Awaited<ReturnType<typeof loadConfig>>,
+  deps: CliDependencies,
+): Promise<void> {
+  if (config.harness === "agy") return verifyAgy(config, directory, deps);
+  if (config.harness === "claudecode")
+    return verifyClaudeCode(config, directory, deps);
+  return verifyCodex(directory, config, deps);
+}
+
+async function installForInit(
+  args: Arguments,
+  deps: CliDependencies,
+  directory: string,
+  config: Awaited<ReturnType<typeof loadConfig>>,
+  prior: Awaited<ReturnType<typeof loadConfig>> | undefined,
+): Promise<string> {
+  const switching = prior !== undefined && prior.harness !== config.harness;
+  const installer = switching ? prepareInstall : install;
+  const version = await installer(
+    {
+      directory,
+      home: deps.home,
+      packageRoot: deps.packageRoot,
+      exec: deps.exec,
+      requiredHarnesses: [
+        config.harness,
+        ...(prior ? [prior.harness] : []),
+        // Older builds reject this key even when another harness is active.
+        ...(config.claudecode ? (["claudecode"] as const) : []),
+      ],
+      requireCurrentSchema: args.flags.has("require-first-answer"),
+    },
+    await packageVersion(deps.packageRoot),
+    await installedTarget(args, directory, prior !== undefined),
+  );
+  if (switching) await switchHarness(directory, prior, config, version, deps);
+  return version;
+}
+
 async function completeInit(
   args: Arguments,
   deps: CliDependencies,
@@ -312,29 +354,14 @@ async function completeInit(
 ): Promise<void> {
   const { tokenPath, secret, interactive } = credentials;
   const existing = prior !== undefined;
-  const switching = switchedConfig(args, prior);
   const config =
-    switching ??
+    switchedConfig(args, prior) ??
     prior ??
     (await configForInit(args, deps, directory, tokenPath ?? "", secret));
-  if (config.harness === "agy") await verifyAgy(config, directory, deps);
-  else await verifyCodex(directory, config, deps);
+  await verifyHarnessForInit(directory, config, deps);
   if (!args.flags.has("no-start")) await warnIfLingerDisabled(directory, deps);
-  const version = await install(
-    {
-      directory,
-      home: deps.home,
-      packageRoot: deps.packageRoot,
-      exec: deps.exec,
-      requireAntigravity: [config.harness, prior?.harness].includes("agy"),
-      requireCurrentSchema: args.flags.has("require-first-answer"),
-    },
-    await packageVersion(deps.packageRoot),
-    await installedTarget(args, directory, existing),
-  );
+  const version = await installForInit(args, deps, directory, config, prior);
   if (interactive) await persistToken(interactive.path, interactive.token);
-  if (switching && prior)
-    await switchHarness(directory, prior, switching, deps);
   const firstAnswer = await writeInstalledState(
     directory,
     version,

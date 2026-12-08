@@ -1,7 +1,9 @@
-import { readFile, stat } from "node:fs/promises";
+import { constants } from "node:fs";
+import { open, readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { isAbsolute, join, resolve } from "node:path";
 import { z } from "zod";
+import type { ProtectedFile } from "../channels/index.js";
 import { agyModes, codexModes, harnessIds } from "../harnesses/ids.js";
 
 export const tokenSchema = z.union([
@@ -9,6 +11,7 @@ export const tokenSchema = z.union([
   z.strictObject({ env: z.string().regex(/^[A-Za-z_][A-Za-z0-9_]*$/) }),
 ]);
 const seconds = z.number().positive();
+const defaultClaudeExecutable = "claude";
 const timezone = z.string().refine((value) => {
   try {
     new Intl.DateTimeFormat("en", { timeZone: value });
@@ -62,6 +65,11 @@ export const configSchema = z.strictObject({
       executable: z.string().min(1).default("agy"),
     })
     .default({ adapter: "acp", executable: "agy" }),
+  claudecode: z
+    .strictObject({
+      executable: z.string().min(1).default(defaultClaudeExecutable),
+    })
+    .optional(),
 });
 
 export type Config = z.infer<typeof configSchema>;
@@ -116,31 +124,62 @@ export async function loadConfig(directory: string): Promise<Config> {
   return parseConfig(await readRawConfig(directory));
 }
 
-export async function resolveToken(
-  token: Config["token"],
-  directory: string,
-  environment: NodeJS.ProcessEnv = process.env,
-): Promise<string> {
-  let value: string | undefined;
-  if ("env" in token) value = environment[token.env];
-  else {
-    const path = isAbsolute(token.file)
-      ? token.file
-      : resolve(directory, token.file);
-    const metadata = await stat(path);
-    if (!metadata.isFile() || (metadata.mode & 0o777) !== 0o600) {
+export interface BotCredentials {
+  token: string;
+  protectedFile: ProtectedFile | undefined;
+}
+
+async function readTokenFile(path: string): Promise<BotCredentials> {
+  const file = await open(path, constants.O_RDONLY | constants.O_NONBLOCK);
+  try {
+    const metadata = await file.stat({ bigint: true });
+    if (!metadata.isFile() || (metadata.mode & 0o777n) !== 0o600n) {
       throw new ConfigurationError([
         { path: "token.file", message: "Expected a private 0600 token file" },
       ]);
     }
-    value = (await readFile(path, "utf8")).trim();
+    return {
+      token: validatedToken((await file.readFile("utf8")).trim()),
+      protectedFile: {
+        path,
+        original: { dev: metadata.dev, ino: metadata.ino },
+      },
+    };
+  } finally {
+    await file.close();
   }
+}
+
+function validatedToken(value: string | undefined): string {
   if (!value || !/^\d+:[A-Za-z0-9_-]+$/.test(value)) {
     throw new ConfigurationError([
       { path: "token", message: "Bot token is missing or invalid" },
     ]);
   }
   return value;
+}
+
+export async function resolveCredentials(
+  token: Config["token"],
+  directory: string,
+  environment: NodeJS.ProcessEnv = process.env,
+): Promise<BotCredentials> {
+  if ("env" in token)
+    return {
+      token: validatedToken(environment[token.env]),
+      protectedFile: undefined,
+    };
+  return readTokenFile(
+    isAbsolute(token.file) ? token.file : resolve(directory, token.file),
+  );
+}
+
+export async function resolveToken(
+  token: Config["token"],
+  directory: string,
+  environment: NodeJS.ProcessEnv = process.env,
+): Promise<string> {
+  return (await resolveCredentials(token, directory, environment)).token;
 }
 
 export function withoutBotToken(
@@ -160,6 +199,18 @@ export function codexHome(config: Config): string {
   return resolve(
     config.codex.home ?? process.env.CODEX_HOME ?? join(homedir(), ".codex"),
   );
+}
+
+export function claudeExecutable(config: Config): string {
+  return config.claudecode?.executable ?? defaultClaudeExecutable;
+}
+
+export function claudeAuthCommand(config: Config, action: "login" | "status") {
+  const executable = claudeExecutable(config);
+  const command = /^[\w./-]+$/u.test(executable)
+    ? executable
+    : `'${executable.replaceAll("'", "'\\''")}'`;
+  return `${command} auth ${action}`;
 }
 
 // THC_TELEGRAM_API_ROOT points every Bot API call at another server, such as the

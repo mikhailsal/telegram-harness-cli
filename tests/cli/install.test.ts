@@ -10,7 +10,9 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import { install } from "../../src/cli/install.js";
-import { SCHEMA_VERSION } from "../../src/store/index.js";
+import { run } from "../../src/cli/main.js";
+import { processIdentity } from "../../src/core/agy-attach.js";
+import { openStore, SCHEMA_VERSION } from "../../src/store/index.js";
 
 let root: string;
 let home: string;
@@ -24,13 +26,17 @@ beforeEach(() => {
   for (const path of [
     join(directory, ".thc"),
     join(pkg, "dist", "cli"),
-    join(pkg, "skills"),
+    join(pkg, "skills", "telegram-history"),
     join(pkg, "node_modules"),
   ])
     mkdirSync(path, { recursive: true });
   writeFileSync(join(pkg, "package.json"), "{}");
   writeFileSync(join(pkg, "package-lock.json"), "{}");
   writeFileSync(join(pkg, "dist", "cli", "main.js"), "export {};");
+  writeFileSync(
+    join(pkg, "skills", "telegram-history", "SKILL.md"),
+    "# History\n",
+  );
 });
 afterEach(() => {
   rmSync(root, { recursive: true, force: true });
@@ -40,7 +46,12 @@ it("leaves the selected version untouched when locked dependency installation fa
   writeFileSync(join(directory, ".thc", "version"), "1.0.0\n");
   const exec = (file: string, args: string[], options?: { cwd?: string }) => {
     expect(file).toBe("npm");
-    expect(args).toEqual(["ci", "--omit=dev"]);
+    expect(args).toEqual([
+      "ci",
+      "--omit=dev",
+      "--omit=optional",
+      "--ignore-scripts",
+    ]);
     expect(
       readFileSync(join(options?.cwd ?? "", "package-lock.json"), "utf8"),
     ).toBe("{}");
@@ -99,16 +110,21 @@ it("refuses cross-schema rollback before altering the folder version", async () 
     "2.0.0\n",
   );
 });
-it("selects an already installed compatible rollback version", async () => {
-  const old = join(home, ".local", "share", "thc", "1.0.0");
-  mkdirSync(old, { recursive: true });
+
+function seedInstalledVersion(version: string): string {
+  const installed = join(home, ".local", "share", "thc", version);
+  mkdirSync(join(installed, "dist", "cli"), { recursive: true });
   writeFileSync(
-    join(old, "version.json"),
-    JSON.stringify({ version: "1.0.0", schema: SCHEMA_VERSION }),
+    join(installed, "version.json"),
+    JSON.stringify({ version, schema: SCHEMA_VERSION }),
   );
-  mkdirSync(join(old, "dist", "cli"), { recursive: true });
-  writeFileSync(join(old, "dist", "cli", "main.js"), "export {};");
-  writeFileSync(join(old, "package.json"), "{}");
+  writeFileSync(join(installed, "dist", "cli", "main.js"), "export {};");
+  writeFileSync(join(installed, "package.json"), JSON.stringify({ version }));
+  return installed;
+}
+
+it("selects an already installed compatible rollback version", async () => {
+  seedInstalledVersion("1.0.0");
   expect(
     await install({ home, directory, packageRoot: pkg }, "2.0.0", "1.0.0"),
   ).toBe("1.0.0");
@@ -116,6 +132,131 @@ it("selects an already installed compatible rollback version", async () => {
     "1.0.0",
   );
 });
+
+it.each(["codex", "agy"])(
+  "preserves the %s config and pin if rollback cannot read the Claude override",
+  async (harness) => {
+    const target = "1.0.0";
+    const installed = seedInstalledVersion(target);
+    const harnesses = join(installed, "dist", "harnesses");
+    mkdirSync(harnesses);
+    writeFileSync(join(harnesses, "agy.js"), "export {};");
+    const settings = join(home, ".gemini", "antigravity-cli");
+    mkdirSync(settings, { recursive: true });
+    writeFileSync(
+      join(settings, "settings.json"),
+      '{"toolPermission":"strict"}',
+    );
+
+    writeFileSync(join(pkg, "package.json"), '{"version":"2.0.0"}');
+    const configPath = join(directory, ".thc", "config.json");
+    const config = JSON.stringify({
+      harness,
+      token: { env: "THC_TEST_BOT_TOKEN" },
+      allowlist: [123],
+      sandbox: "read-only",
+      claudecode: { executable: "/test/bin/claude" },
+    });
+    writeFileSync(configPath, config);
+    const pin = join(directory, ".thc", "version");
+    writeFileSync(pin, "2.0.0\n");
+    openStore(join(directory, ".thc", "store.db")).close();
+
+    let output = "";
+    const code = await run(["init", "--to", target, "--no-start", "--json"], {
+      cwd: directory,
+      home,
+      packageRoot: pkg,
+      env: { THC_TEST_BOT_TOKEN: "123:fixture-token" },
+      isTTY: false,
+      stdout: (text) => {
+        output += text;
+      },
+      stderr: () => undefined,
+      exec: () => Promise.resolve({ stdout: "ok", stderr: "" }),
+      probeAgy: () => Promise.resolve(),
+    });
+    expect(code).toBe(4);
+    expect(JSON.parse(output)).toMatchObject({
+      error: {
+        code: "E_DEPENDENCY",
+        what: "The selected CLI package does not support Claude Code",
+      },
+    });
+    expect(readFileSync(configPath, "utf8")).toBe(config);
+    expect(readFileSync(pin, "utf8")).toBe("2.0.0\n");
+  },
+);
+
+async function seedBlockedClaudeSwitch(state: string, activeTurn: boolean) {
+  const store = openStore(join(state, "store.db"));
+  try {
+    const createdAt = "2026-01-01T00:00:00Z";
+    store.putEntity({ id: "project", directory, botId: "123", createdAt });
+    store.setCursor("entity-id", "project");
+    if (activeTurn) {
+      store.createTurn({
+        id: "turn",
+        entityId: "project",
+        source: "telegram",
+        createdAt,
+      });
+      expect(store.transitionTurn("turn", "queued", "submitting")).toBe(true);
+    } else {
+      const owner = await processIdentity(process.pid);
+      if (!owner) throw new Error("Cannot identify test worker");
+      store.setCursor("claudecode-process", JSON.stringify(owner));
+    }
+  } finally {
+    store.close();
+  }
+}
+
+it.each([
+  { reason: "an active turn", code: 3, error: "E_CONFIG" },
+  { reason: "an unverified worker", code: 4, error: "E_DEPENDENCY" },
+])(
+  "preserves the prior version when $reason blocks a switch from Claude",
+  async ({ reason, code, error }) => {
+    const target = "1.0.0";
+    const harnesses = join(seedInstalledVersion(target), "dist", "harnesses");
+    mkdirSync(harnesses);
+    writeFileSync(join(harnesses, "claudecode.js"), "export {};");
+    writeFileSync(join(pkg, "package.json"), '{"version":"2.0.0"}');
+    const state = join(directory, ".thc");
+    const config = JSON.stringify({
+      harness: "claudecode",
+      token: { env: "THC_TEST_BOT_TOKEN" },
+      allowlist: [123],
+      sandbox: "read-only",
+    });
+    const configPath = join(state, "config.json");
+    writeFileSync(configPath, config);
+    const pin = join(state, "version");
+    writeFileSync(pin, "2.0.0\n");
+    await seedBlockedClaudeSwitch(state, reason === "an active turn");
+    let output = "";
+    const result = await run(
+      ["init", "--harness", "codex", "--to", target, "--no-start", "--json"],
+      {
+        cwd: directory,
+        home,
+        packageRoot: pkg,
+        env: { THC_TEST_BOT_TOKEN: "123:fixture-token" },
+        isTTY: false,
+        stdout: (text) => {
+          output += text;
+        },
+        stderr: () => undefined,
+        exec: () => Promise.resolve({ stdout: "ok", stderr: "" }),
+      },
+    );
+    expect(result).toBe(code);
+    expect(JSON.parse(output)).toMatchObject({ error: { code: error } });
+    expect(readFileSync(configPath, "utf8")).toBe(config);
+    expect(readFileSync(pin, "utf8")).toBe("2.0.0\n");
+  },
+);
 
 it("backs up the current database before selecting a compatible release", async () => {
   const db = new DatabaseSync(join(directory, ".thc", "store.db"));

@@ -87,3 +87,37 @@ stage = "commit"
 requirements = ["queues.contract"]
 tests = ["tests/integration/queue.test.ts::persists the queued input contract across a database reopen"]
 boundary = "A real SQLite database closed and reopened by the store."
+
+[[scenarios]]
+id = "claudecode-turns"
+summary = "The Claude Code SDK keeps a dialogue alive across turns and resumes it after process loss."
+capability = "cli"
+level = "integration"
+stage = "commit"
+requirements = ["cli.flows"]
+tests = [
+  "tests/adapters/claudecode/adapter.test.ts::passes prompts through stdin and resumes only its saved Claude conversation",
+  "tests/adapters/claudecode/adapter.test.ts::interrupts a running child and refuses another owner until it exits",
+  "tests/adapters/claudecode/adapter.test.ts::reports authentication failures without treating an error result as a reply",
+  "tests/adapters/claudecode/adapter.test.ts::waits for worker exit when the worker error has no input ID, then resumes",
+  "tests/adapters/claudecode/adapter.test.ts::ignores a repeated terminal frame while another turn is active",
+  "tests/adapters/claudecode/adapter.test.ts::keeps the next turn active when an earlier interrupt receipt fails late",
+  "tests/adapters/claudecode/adapter.test.ts::waits for the owned tool process to stop before releasing the worker",
+  "tests/adapters/claudecode/process.test.ts::records an unverified launch and blocks reuse until the group exits",
+  "tests/adapters/claudecode/runtime.test.ts::delivers Claude errors and resumes the same session with the next queued Telegram turn",
+  "tests/adapters/claudecode/runtime.test.ts::rotates an idle Claude worker and gives the next Telegram turn a new session",
+]
+boundary = "The pinned SDK over real pipes to a fake Claude executable, with SQLite and local Telegram delivery fixtures."
+
+[[scenarios]]
+id = "claudecode-questions"
+summary = "Telegram relays an authorized Claude question answer and a stop cancels the pending request."
+capability = "cli"
+level = "integration"
+stage = "commit"
+requirements = ["cli.flows"]
+tests = [
+  "tests/adapters/claudecode/runtime.test.ts::routes a Claude question through the existing Telegram buttons",
+  "tests/adapters/claudecode/adapter.test.ts::cancels the pending question on stop and rejects a late answer",
+]
+boundary = "The real SDK permission callback, a fake Claude tool request, and the Telegram owner routing fixture."

@@ -1,4 +1,7 @@
 import { spawnSync } from "node:child_process";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it } from "vitest";
 import {
@@ -17,6 +20,13 @@ it("allows one archive only when locked runtime dependencies are portable", () =
           dev: true,
           os: ["linux"],
         },
+        "node_modules/@anthropic-ai/claude-agent-sdk-linux-x64": {
+          version: "0.3.337",
+          optional: true,
+          os: ["linux"],
+          cpu: ["x64"],
+          libc: ["glibc"],
+        },
       },
     });
   }).not.toThrow();
@@ -29,13 +39,20 @@ it("allows one archive only when locked runtime dependencies are portable", () =
   }).toThrow("Runtime dependency is platform-specific: node_modules/runtime");
 });
 
+it("keeps the locked application runtime portable with the SDK", async () => {
+  const lockfile: unknown = JSON.parse(
+    await readFile(new URL("../../package-lock.json", import.meta.url), "utf8"),
+  );
+  expect(() => {
+    requirePortableRuntimeDependencies(lockfile);
+  }).not.toThrow();
+});
+
 async function createBundleFixture(): Promise<{
   root: string;
   output: string;
   cleanup: () => Promise<void>;
 }> {
-  const { mkdir, mkdtemp, rm, writeFile } = await import("node:fs/promises");
-  const { tmpdir } = await import("node:os");
   const root = await mkdtemp(join(tmpdir(), "thc-bundle-input-"));
   const output = await mkdtemp(join(tmpdir(), "thc-bundle-output-"));
   for (const directory of ["dist", "skills", "node_modules/development"])
@@ -63,34 +80,35 @@ async function createBundleFixture(): Promise<{
   };
 }
 
+function fixtureDistribution(
+  fixture: { root: string; output: string },
+  installProduction: (root: string) => void,
+) {
+  return createDistribution(fixture.output, {
+    build: () =>
+      Promise.resolve({
+        root: fixture.root,
+        artifact: "a".repeat(64),
+        node: "v24",
+        npm: "11",
+        platform: "linux",
+        arch: "x64",
+      }),
+    installProduction,
+    readLockfile: () =>
+      Promise.resolve({
+        packages: { "": {}, "node_modules/runtime": { version: "1.0.0" } },
+      }),
+  });
+}
+
 it("bundles one production-only package root with a verified checksum", async () => {
   const fixture = await createBundleFixture();
-  const lockfile = {
-    packages: { "": {}, "node_modules/runtime": { version: "1.0.0" } },
-  };
   try {
-    const distribution = await createDistribution(fixture.output, {
-      build: () =>
-        Promise.resolve({
-          root: fixture.root,
-          artifact: "a".repeat(64),
-          node: "v24",
-          npm: "11",
-          platform: "linux",
-          arch: "x64",
-        }),
-      installProduction: (root) => {
-        const result = spawnSync(
-          process.execPath,
-          [
-            "-e",
-            "require('node:fs').mkdirSync('node_modules/runtime',{recursive:true}); require('node:fs').writeFileSync('node_modules/runtime/file','runtime')",
-          ],
-          { cwd: root },
-        );
-        if (result.status !== 0) throw new Error("fixture install failed");
-      },
-      readLockfile: () => Promise.resolve(lockfile),
+    const distribution = await fixtureDistribution(fixture, (root) => {
+      const runtime = join(root, "node_modules", "runtime");
+      mkdirSync(runtime, { recursive: true });
+      writeFileSync(join(runtime, "file"), "runtime");
     });
     const entries = spawnSync("tar", ["-tzf", distribution.archive], {
       encoding: "utf8",
@@ -98,7 +116,6 @@ it("bundles one production-only package root with a verified checksum", async ()
     expect(entries).toContain("package/.thc-release-bundle");
     expect(entries).toContain("package/node_modules/runtime/file");
     expect(entries).not.toContain("package/node_modules/development/file");
-    const { readFile } = await import("node:fs/promises");
     expect(await readFile(distribution.checksum, "utf8")).toMatch(
       /^[a-f0-9]{64} {2}telegram-harness-cli\.tar\.gz\n$/,
     );
@@ -111,3 +128,25 @@ it("bundles one production-only package root with a verified checksum", async ()
     await fixture.cleanup();
   }
 });
+
+it.each([
+  ["@anthropic-ai/claude-agent-sdk-linux-x64", "README.md", "native package"],
+  ["runtime", "addon.node", "native addon"],
+  ["runtime", "worker", Buffer.from([0x7f, 0x45, 0x4c, 0x46])],
+] as const)(
+  "rejects native archive content in %s/%s",
+  async (name, file, contents) => {
+    const fixture = await createBundleFixture();
+    try {
+      await expect(
+        fixtureDistribution(fixture, (root) => {
+          const directory = join(root, "node_modules", name);
+          mkdirSync(directory, { recursive: true });
+          writeFileSync(join(directory, file), contents);
+        }),
+      ).rejects.toThrow("Release contains a native runtime dependency:");
+    } finally {
+      await fixture.cleanup();
+    }
+  },
+);

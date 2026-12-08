@@ -1,4 +1,5 @@
 import { afterEach, expect, it, vi } from "vitest";
+import { ClaudeProcessCleanupError } from "../../src/adapters/claudecode/process.js";
 import { TelegramChannel, TransientManager } from "../../src/channels/index.js";
 import { Delivery } from "../../src/core/delivery.js";
 import { TurnEngine } from "../../src/core/engine.js";
@@ -7,6 +8,46 @@ import { collectMessages, recordEvent } from "../../src/core/queue.js";
 import { setup } from "./stop-status-fixture.js";
 
 afterEach(() => vi.useRealTimers());
+
+it("reports unverified Claude scope cleanup before a racing completion is applied", async () => {
+  const f = setup();
+  const log = vi.fn();
+  f.context.config.harness = "claudecode";
+  f.context.config.sandbox = "danger-full-access";
+  f.context.log = log;
+  f.interrupt.mockRejectedValueOnce(
+    new ClaudeProcessCleanupError(12345, { group: true }),
+  );
+  try {
+    const stopped = f.engine.accept([f.command], 2);
+    const completed = f.engine.event({
+      kind: "turn-completed",
+      sessionId: "s",
+      turnId: "turn",
+      correlationId: f.id,
+      cursor: "turn/end",
+      outcome: "completed",
+      text: "Racing completion",
+    });
+    await Promise.all([stopped, completed]);
+    expect(f.store.getTurn(f.id)).toMatchObject({ status: "cancelled" });
+    expect(f.store.getCursor("stop-pending")).toBe("0");
+    const replies = f.store.messagesForTurn(f.id);
+    expect(replies).toHaveLength(1);
+    expect(replies[0]?.text).toContain("could not verify");
+    expect(log).toHaveBeenCalledWith(
+      "claudecode.turn-failed",
+      expect.objectContaining({
+        code: "processCleanupFailed",
+        stage: "cleanup",
+        precedingStage: "interrupt",
+      }),
+    );
+  } finally {
+    await f.engine.close();
+    f.store.close();
+  }
+});
 
 it("clears an older cancelled preview before submitting queued work on recovery", async () => {
   const f = setup();

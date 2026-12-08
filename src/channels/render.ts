@@ -2,7 +2,7 @@ import { fromMarkdown } from "mdast-util-from-markdown";
 import { gfmFromMarkdown } from "mdast-util-gfm";
 import { gfm } from "micromark-extension-gfm";
 import { mediaEdit } from "./render-media.js";
-import type { MediaEdit, MediaNode } from "./render-media.js";
+import type { MediaEdit, MediaNode, ProtectedFile } from "./render-media.js";
 import { regularChunks } from "./render-regular.js";
 import type { TelegramMessageFormat } from "./types.js";
 
@@ -191,6 +191,7 @@ export function renderOutgoing(
   hiddenTags: readonly string[] = ["internal-note"],
   workspace?: string,
   format: TelegramMessageFormat = "rich",
+  protectedFile?: ProtectedFile,
 ): RenderResult {
   const tree = fromMarkdown(source, {
     extensions: [gfm()],
@@ -204,7 +205,9 @@ export function renderOutgoing(
     return { node, leaves };
   });
   const filtered = hiddenSpans(source, html, hiddenTags);
-  const edits = workspace ? localEdits(links, workspace, filtered.spans) : [];
+  const edits = workspace
+    ? localEdits(links, workspace, filtered.spans, protectedFile)
+    : [];
   const chunks =
     format === "regular"
       ? regularChunks(
@@ -276,6 +279,7 @@ function localEdits(
   nodes: MediaNode[],
   workspace: string,
   hidden: readonly Span[],
+  protectedFile?: ProtectedFile,
 ): MediaEdit[] {
   const edits: MediaEdit[] = [];
   for (const node of nodes) {
@@ -288,7 +292,7 @@ function localEdits(
       hidden.some((span) => span.start < end && span.end > start)
     )
       continue;
-    const edit = mediaEdit(node, workspace);
+    const edit = mediaEdit(node, workspace, protectedFile);
     if (edit) edits.push(edit);
   }
   return edits;
