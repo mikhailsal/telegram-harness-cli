@@ -8,7 +8,7 @@ Doctor drops its diagnostic connection after `model/list` finishes. A daemon
 that answers the request and then ignores WebSocket close frames can no longer
 keep the command running for another 30 seconds.
 
-**Completed:** unreleased
+**Completed:** v0.5.0
 
 ## Runtime test waits end early when the system clock steps
 
@@ -22,14 +22,14 @@ Other wall-clock deadlines identified during the investigation are in
 `src/cli/attach.ts`, `src/cli/setup-lock.ts`, `src/adapters/codex-tmux/ui.ts`,
 and the acknowledgment loop in `src/adapters/codex-tmux/index.ts`.
 
-**Completed:** unreleased
+**Completed:** v0.5.0
 
 ## Effort and tier changes break recovery after a model rejection
 
 Queued messages wait while Telegram still selects the rejected model. The
 original recovery button also works after `/effort` or `/fast` changes.
 
-**Completed:** unreleased
+**Completed:** v0.5.0
 
 ## A store error before submit leaves the turn submitting
 
@@ -37,7 +37,7 @@ Failures to write the adapter descriptor, execution record, or sent-settings
 cursor now move the Telegram turn to `uncertain` immediately. The normal
 delivery timeout then lets the next queued request run.
 
-**Completed:** unreleased
+**Completed:** v0.5.0
 
 ## Codex children inherit the bot token variable
 
@@ -46,7 +46,7 @@ daemon, tmux, and Codex CLI commands. The Codex search probe explicitly unsets
 the variable for the diagnostic command. Already running processes retain
 their original environment.
 
-**Completed:** unreleased
+**Completed:** v0.5.0
 
 ## Install the latest release instead of main
 
