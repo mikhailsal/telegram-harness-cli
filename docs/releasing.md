@@ -90,6 +90,10 @@ release brings new commands or only fixes.
    The record includes a digest of the installed `node_modules`, including
    platform-specific build dependencies. Clean acceptance and tagging enforce
    Linux x64 to match the `ubuntu-24.04` runner that rebuilds it in `release.yml`.
+   Also run the [Antigravity tmux acceptance lane](testing.md#antigravity-tmux-acceptance)
+   against the release candidate. It uses the native Antigravity subscription
+   and a localhost Bot API, not a Telegram bot, and does not replace the Codex
+   tagging record.
 3. **Manual Telegram checklist** from the [testing guide](testing.md), with a
    separate test bot. The [release checklist](release-checklist.md) lists the
    Claude Code checks. The owner does the manual checks. The agent has no

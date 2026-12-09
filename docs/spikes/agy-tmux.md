@@ -94,8 +94,9 @@ the bridge must not press through those screens on its own.
    Reject `read-only` and `workspace-write` in tmux unless its TUI can enforce
    the existing contract. Do not offer Telegram approvals, model settings,
    or interruption in tmux without verified handling. Doctor checks the native
-   binary, tmux and the selected policy without an ACP handshake. Add a
-   separate tmux lane to release acceptance before calling the mode supported.
+   binary, tmux and the selected policy without an ACP handshake. Run the
+   [separate tmux acceptance lane](../testing.md#antigravity-tmux-acceptance)
+   before a release.
 
 Before exposing the mode, replay the captured fixtures in tests. Cover
 malformed or rewritten history, duplicated envelopes, unrelated concurrent

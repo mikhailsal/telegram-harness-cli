@@ -9,6 +9,11 @@
 - Check the Claude restricted modes and answer a single-choice Claude question in
   both `workspace-write` and `danger-full-access`. Stop a turn with a question
   pending and verify the card is removed and the next turn runs.
+- Run the [Antigravity tmux acceptance lane](testing.md#antigravity-tmux-acceptance).
+  With a separate test bot in a Telegram client, send a task through `agy-tmux`,
+  restart the bridge, then send a follow-up. Verify exactly one reply per task,
+  no replay of an interrupted task, and a read-only `thc attach`. Do not use
+  the Codex `/stop` or approval checklist for tmux.
 - Verify init, a full Telegram turn, approvals, restart recovery, attachments, and history search.
 - Verify `thc doctor`, version selection, and rollback refusal across schema
   versions. Test attach with Codex and Antigravity and confirm that Claude Code
