@@ -1,5 +1,24 @@
 # Testing and release acceptance
 
+## Ship with the CI result
+
+Before opening a PR, stage the change and run `./quality check`. Native checks
+run in GitHub Actions; do not start a native suite to satisfy Ship. Open a draft
+PR against `main` to trigger the existing `quality` workflow and wait for its
+`required` job at the candidate tree. The `ship-receipt` job records that tree
+after `required` passes. A missing artifact blocks Ship, not
+the repository quality verdict. If the branch does not contain the current
+base, update it before reusing the CI result.
+
+For gstack Ship, use `quality-local=./quality check` as the local lane and
+`quality-ci=./quality gate --stage commit --base origin/main --head HEAD` as
+the carried lane. Keep the exact command spelling. `ci/require-ship-ci.sh`
+checks the same CI result for gstack's automatic test selection; it never
+executes a test file. Missing, failed, or stale CI results block shipping. Do
+not use `--run-uncarried-here` in this repository. The mapping is read from
+`origin/main`, so it cannot attest to the PR introducing the mapping itself.
+That bootstrap PR uses the normal `quality` workflow and code-owner review.
+
 ## Automated checks in CI
 
 GitHub Actions runs the native profile checks, builds, automated suites, and

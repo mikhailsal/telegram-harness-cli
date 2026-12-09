@@ -11,5 +11,6 @@
 /quality.toml @mikhailsal
 /.gitattributes @mikhailsal
 /.github/ @mikhailsal
+/.gstack/pregate.json @mikhailsal
 /ci/ @mikhailsal
 /tools/quality/ @mikhailsal

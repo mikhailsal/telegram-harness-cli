@@ -172,7 +172,7 @@ aggregate_job = "required"
 required_jobs = ["gate", "browser", "audit"]
 profiles_in_ci = true
 codeowners = ".github/CODEOWNERS"
-control = ["ci/**"]
+control = ["ci/**", ".gstack/pregate.json"]
 
 # The dependency audit of merge CI (`quality audit`): advisories with a CVSS
 # score at or above `blocking_score` fail, lower ones warn, unscored ones fail.
@@ -228,6 +228,11 @@ review = 2027-10-31
 pattern = ".gstack-redact-allowlist"
 category = "assets"
 reason = "Exact synthetic URL fixture spans for the publication credential guard."
+
+[[classification]]
+pattern = "ci/require-ship-ci.sh"
+category = "config"
+reason = "Shell wrapper for the GitHub quality receipt; checked by CI ShellCheck."
 
 [[classification]]
 pattern = "install.sh"

@@ -233,3 +233,37 @@ jobs:
         run: |
           printf '%s' "$NEEDS" > "$RUNNER_TEMP/needs.json"
           ./quality ci verdict --needs "$RUNNER_TEMP/needs.json"
+  # This job attests to a completed gate. Its artifact is required by Ship,
+  # but is not part of the repository's required quality verdict.
+  ship-receipt:
+    if: github.event_name == 'pull_request' || github.event_name == 'push'
+    needs: [required]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - name: Check out the tested revision
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Record the tree that passed the required gate
+        env:
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          sha="$(git rev-parse HEAD)"
+          test "$sha" = "$GITHUB_SHA"
+          tree="$(git rev-parse 'HEAD^{tree}')"
+          mkdir -p "$RUNNER_TEMP/quality-ship"
+          jq -n --argjson run_id "$GITHUB_RUN_ID" \
+            --argjson run_attempt "$GITHUB_RUN_ATTEMPT" --arg event "$GITHUB_EVENT_NAME" \
+            --arg sha "$sha" --arg head_sha "${PR_HEAD:-$sha}" \
+            --arg tree "$tree" --arg os "$RUNNER_OS" \
+            '{run_id:$run_id,run_attempt:$run_attempt,event:$event,sha:$sha,head_sha:$head_sha,tree:$tree,os:$os}' \
+            > "$RUNNER_TEMP/quality-ship/tree.json"
+      - name: Upload the required gate's tree receipt
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: quality-ship-tree
+          path: ${{ runner.temp }}/quality-ship/tree.json
+          if-no-files-found: error
