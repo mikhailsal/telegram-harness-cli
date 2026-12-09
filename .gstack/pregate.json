@@ -1,0 +1,19 @@
+{
+  "runner": "bash ci/require-ship-ci.sh {files}",
+  "serial_patterns": [],
+  "run_profiles": {
+    "quality-required": {
+      "workflow": "quality.yml",
+      "events": ["pull_request", "push"],
+      "jobs": ["required", "ship-receipt"],
+      "artifact": "quality-ship-tree",
+      "os": "Linux"
+    }
+  },
+  "ship_lanes_from": {
+    "./quality gate --stage commit --base origin/main --head HEAD": {
+      "profiles": ["quality-required"],
+      "jobs": ["required"]
+    }
+  }
+}
