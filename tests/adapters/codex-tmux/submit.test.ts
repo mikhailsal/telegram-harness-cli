@@ -63,28 +63,32 @@ it("does not persist or paste when the owner composer remains occupied", async (
     await rm(home, { recursive: true, force: true });
   }
 });
-it("refuses foreign composer contents without pressing Enter", async () => {
-  const { adapter, home, paste, key } = await setup();
-  try {
-    const empty = await screen("empty");
-    vi.spyOn(TmuxRunner.prototype, "capture")
-      .mockResolvedValueOnce(empty)
-      .mockResolvedValueOnce(
-        empty.replace(
-          "Ask Codex to do anything",
-          "[Pasted Content 1001 chars]foreign",
-        ),
+it.each(["", "\n  tab to queue message\n"])(
+  "refuses foreign composer contents without pressing Enter with suffix %j",
+  async (hint) => {
+    const { adapter, home, paste, key } = await setup();
+    try {
+      const empty = await screen("empty");
+      const foreign = empty.replace(
+        "Ask Codex to do anything",
+        "[Pasted Content 1001 chars]foreign",
       );
-    await expect(
-      adapter.submit({ correlationId: "id", text: "hello" }),
-    ).rejects.toThrow("does not match");
-    expect(key).not.toHaveBeenCalled();
-    expect(paste).toHaveBeenCalledTimes(1);
-  } finally {
-    await adapter.close();
-    await rm(home, { recursive: true, force: true });
-  }
-});
+      const capture = vi
+        .spyOn(TmuxRunner.prototype, "capture")
+        .mockResolvedValueOnce(empty)
+        .mockResolvedValue(foreign + hint);
+      await expect(
+        adapter.submit({ correlationId: "id", text: "hello" }),
+      ).rejects.toThrow("does not match");
+      expect(key).not.toHaveBeenCalled();
+      expect(paste).toHaveBeenCalledTimes(1);
+      expect(capture).toHaveBeenCalledTimes(2);
+    } finally {
+      await adapter.close();
+      await rm(home, { recursive: true, force: true });
+    }
+  },
+);
 it("never resends an uncertain input and refuses unsupported approval", async () => {
   const { adapter, home, paste, key } = await setup();
   try {
@@ -187,7 +191,7 @@ async function writeStartedRollout(
   );
 }
 
-it("persists before paste and acknowledges the exact rollout user item", async () => {
+it("waits out the queue hint and acknowledges the exact rollout user item", async () => {
   const { adapter, home, paste, key } = await setup();
   const persisted: string[] = [];
   adapter.options.ackTimeoutMs = 2000;
@@ -203,8 +207,21 @@ it("persists before paste and acknowledges the exact rollout user item", async (
     await mkdir(dir, { recursive: true });
     await writeStartedRollout(path, home, descriptor.originator);
     const empty = await screen("empty");
-    mockPlaceholder(empty, () => paste.mock.calls.at(-1)?.[1]);
+    const divider = "─".repeat(160);
+    const pasted = [
+      divider,
+      "› [Pasted Content 1001 chars]",
+      divider,
+      "  GPT-6.2-Sol default · /qa/project",
+      "",
+    ].join("\n");
+    const capture = vi
+      .spyOn(TmuxRunner.prototype, "capture")
+      .mockResolvedValueOnce(empty)
+      .mockResolvedValueOnce(pasted + "  tab to queue message\n")
+      .mockResolvedValue(pasted);
     key.mockImplementation(async () => {
+      expect(capture).toHaveBeenCalledTimes(3);
       expect(persisted).toHaveLength(1);
       assertPhysicalPaste(paste.mock.calls.at(-1)?.[1], persisted[0]);
       await appendUserItem(path, persisted[0]);
@@ -215,6 +232,8 @@ it("persists before paste and acknowledges the exact rollout user item", async (
         text: "first\tvalue  \n\nlast   ",
       }),
     ).resolves.toEqual({});
+    expect(paste).toHaveBeenCalledTimes(1);
+    expect(key).toHaveBeenCalledTimes(1);
     expect(persisted[0]).toContain(
       "first\tvalue  \n\nlast   \n</telegram-message>",
     );
@@ -234,19 +253,6 @@ it("persists before paste and acknowledges the exact rollout user item", async (
     await rm(home, { recursive: true, force: true });
   }
 });
-function mockPlaceholder(empty: string, value: () => string | undefined): void {
-  vi.spyOn(TmuxRunner.prototype, "capture").mockImplementation(() => {
-    const text = value();
-    return Promise.resolve(
-      text === undefined
-        ? empty
-        : empty.replace(
-            "Ask Codex to do anything",
-            `[Pasted Content ${String(Array.from(text).length)} chars]`,
-          ),
-    );
-  });
-}
 function assertPhysicalPaste(
   physical: string | undefined,
   saved: string | undefined,

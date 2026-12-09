@@ -17,7 +17,7 @@ import { isAbort, readRollout } from "./rollout.ts";
 import { validateDescriptor } from "./restore.ts";
 import { TmuxRunner } from "./runner.ts";
 import type { PaneIdentity } from "./runner.ts";
-import { waitForEmptyComposer } from "./ui.ts";
+import { waitForEmptyComposer, waitForExpectedPaste } from "./ui.ts";
 
 export interface PendingSubmission {
   correlationId: string;
@@ -150,11 +150,7 @@ export class CodexTmuxAdapter implements HarnessAdapter {
     this.sent.set(input.correlationId, text);
     const payload = pastePayload(text);
     await this.runner.paste(identity, payload);
-    await delay(250);
-    if (
-      !isExpectedPaste(parsePane(await this.runner.capture(identity)), payload)
-    )
-      throw new Error("Composer does not match submitted input");
+    await waitForExpectedPaste(this.runner, identity, this.cwd, payload);
     try {
       await this.runner.key(identity, "Enter");
       if (await this.awaitAcknowledgement(text, payload, identity)) return {};
