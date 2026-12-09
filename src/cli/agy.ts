@@ -162,6 +162,16 @@ export async function diagnoseAgy(
   if (config.agy.adapter === "tmux")
     return diagnoseAgyTmux(config, directory, deps, raw, version);
 
+  return diagnoseAgyAcp(config, directory, deps, raw, version);
+}
+
+async function diagnoseAgyAcp(
+  config: Config,
+  directory: string,
+  deps: CliDependencies,
+  raw: string | undefined,
+  version: string | null,
+): Promise<Record<string, unknown>> {
   const checks: Record<string, unknown> = {
     agy: raw !== undefined,
     version: {

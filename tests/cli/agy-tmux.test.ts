@@ -91,7 +91,7 @@ it("gives a dependency error when tmux is missing and rejects a writable or mism
     await diagnoseAgy(config("tmux", "workspace-write"), deps.cwd, deps),
   ).toMatchObject({
     agySandbox:
-      "Antigravity tmux requires danger-full-access; use ACP for restricted modes",
+      '"sandbox": Antigravity tmux requires danger-full-access; use ACP for restricted modes',
   });
   await expect(
     attach(parseArguments(["attach", "--now"]), deps, deps.cwd, tmux),
