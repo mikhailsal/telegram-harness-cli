@@ -50,10 +50,21 @@ it("recognizes the active turn above the right-aligned quota notice", () => {
   const pane = framedPane(placeholder, `${status}\n${quota.padStart(160)}`);
   expect(parsePane(pane)).toEqual({ kind: "busy" });
   expect(isCleanBusyPane(pane)).toBe(true);
-  expect(isCleanBusyPane(pane.replace(quota, "⚠ Unexpected interaction"))).toBe(
-    false,
-  );
+  const unknown = pane.replace(quota, "⚠ Unexpected interaction");
+  expect(parsePane(unknown)).toEqual({ kind: "unknown" });
+  expect(isCleanBusyPane(unknown)).toBe(false);
   expect(isCleanBusyPane(pane.replace(quota.padStart(160), quota))).toBe(false);
+});
+
+it.each([
+  "⚠ weekly limit: 10% left · /status",
+  "⚠ 5h limit: only <1% left",
+  "⚠ secondary usage 15% left",
+])("recognizes the active turn above the quota notice %s", (quota) => {
+  const status = "• Working (5s • esc to interrupt)";
+  const pane = framedPane(placeholder, `${status}\n${quota.padStart(160)}`);
+  expect(parsePane(pane)).toEqual({ kind: "busy" });
+  expect(isCleanBusyPane(pane)).toBe(true);
 });
 
 it("preserves owner text and refuses incomplete frames and overlays", () => {

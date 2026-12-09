@@ -36,13 +36,15 @@ function isComposerDivider(line: string | undefined): boolean {
   return line !== undefined && /^─{3,}$/u.test(line);
 }
 
-function precedingStatus(lines: string[], start: number): string {
+function precedingStatus(lines: string[], start: number): string | undefined {
   const before = lines.slice(0, start).filter(Boolean);
-  // Codex can draw its quota notice between the busy status and the composer.
+  const nearest = before.at(-1) ?? "";
+  // Codex draws the quota notice above the composer and shortens it to fit.
   const quota =
-    /^ {2,}⚠ weekly limit: only \d+% left · resets at [^·]+ · \/status$/u;
-  if (quota.test(before.at(-1) ?? "")) before.pop();
-  return before.at(-1) ?? "";
+    /^ {2,}⚠ (?:5h|daily|weekly|monthly|annual|(?:secondary )?usage) (?:limit: (?:only )?)?(?:\d{1,3}|<1)% left(?: · resets at [^·]+)?(?: · \/status)?$/u;
+  if (quota.test(nearest)) return before.at(-2) ?? "";
+  // An unfamiliar notice can hide the state of the running turn.
+  return /^ {2,}⚠ /u.test(nearest) ? undefined : nearest;
 }
 
 function currentFrame(
@@ -70,9 +72,11 @@ function currentFrame(
   // In color mode Codex frames the composer with matching unindented dividers.
   const framed = isComposerDivider(top) || isComposerDivider(bottom);
   if (framed && top !== bottom) return undefined;
+  const previous = precedingStatus(lines, framed ? start - 1 : start);
+  if (previous === undefined) return undefined;
   return {
     composer: framed ? composer.slice(0, last) : composer,
-    previous: precedingStatus(lines, framed ? start - 1 : start),
+    previous,
   };
 }
 
