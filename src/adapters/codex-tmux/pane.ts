@@ -8,11 +8,9 @@ export function parsePane(pane: string): PaneState {
   const lines = pane.split("\n").map((line) => line.replace(/\s+$/u, ""));
   const frame = currentFrame(lines);
   if (!frame) return { kind: "unknown" };
-  const { start, footer } = frame;
-  const previous = lines.slice(0, start).filter(Boolean).at(-1) ?? "";
-  if (lines[start]?.startsWith("› /")) return { kind: "unknown" };
-  if (isBusyStatus(previous)) return { kind: "busy" };
-  return composerState(lines, start, footer);
+  if (frame.composer[0]?.startsWith("› /")) return { kind: "unknown" };
+  if (isBusyStatus(frame.previous)) return { kind: "busy" };
+  return composerState(frame.composer);
 }
 
 function isBusyStatus(line: string): boolean {
@@ -33,9 +31,23 @@ function isNoticeCount(line: string): boolean {
 }
 const isBelowFooter = (line: string): boolean =>
   isShortcutHint(line) || isNoticeCount(line);
+
+function isComposerDivider(line: string | undefined): boolean {
+  return line !== undefined && /^─{3,}$/u.test(line);
+}
+
+function precedingStatus(lines: string[], start: number): string {
+  const before = lines.slice(0, start).filter(Boolean);
+  // Codex can draw its quota notice between the busy status and the composer.
+  const quota =
+    /^ {2,}⚠ weekly limit: only \d+% left · resets at [^·]+ · \/status$/u;
+  if (quota.test(before.at(-1) ?? "")) before.pop();
+  return before.at(-1) ?? "";
+}
+
 function currentFrame(
   lines: string[],
-): { start: number; footer: number } | undefined {
+): { composer: string[]; previous: string } | undefined {
   const footer = lines.findLastIndex(
     (line) =>
       /^ {2}.+ · /u.test(line) &&
@@ -50,15 +62,21 @@ function currentFrame(
   const start = lines.findLastIndex(
     (line, index) => index < footer && line.startsWith("› "),
   );
-  return start < 0 ? undefined : { start, footer };
+  if (start < 0) return undefined;
+  const composer = lines.slice(start, footer);
+  const last = composer.findLastIndex(Boolean);
+  const top = lines[start - 1];
+  const bottom = composer[last];
+  // In color mode Codex frames the composer with matching unindented dividers.
+  const framed = isComposerDivider(top) || isComposerDivider(bottom);
+  if (framed && top !== bottom) return undefined;
+  return {
+    composer: framed ? composer.slice(0, last) : composer,
+    previous: precedingStatus(lines, framed ? start - 1 : start),
+  };
 }
 
-function composerState(
-  lines: string[],
-  start: number,
-  footer: number,
-): PaneState {
-  const composer = lines.slice(start, footer);
+function composerState(composer: string[]): PaneState {
   while (composer.at(-1) === "") composer.pop();
   const first = composer[0]?.slice(2);
   if (first === undefined) return { kind: "unknown" };
@@ -88,9 +106,7 @@ export function isExpectedPaste(state: PaneState, text: string): boolean {
 export function isCleanBusyPane(pane: string): boolean {
   const lines = pane.split("\n").map((line) => line.trimEnd());
   const frame = currentFrame(lines);
-  if (!frame || lines[frame.start] !== "› Ask Codex to do anything")
-    return false;
-  if (lines.slice(frame.start + 1, frame.footer).some(Boolean)) return false;
-  const previous = lines.slice(0, frame.start).filter(Boolean).at(-1) ?? "";
-  return isBusyStatus(previous);
+  if (frame?.composer[0] !== "› Ask Codex to do anything") return false;
+  if (frame.composer.slice(1).some(Boolean)) return false;
+  return isBusyStatus(frame.previous);
 }
