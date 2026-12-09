@@ -3,7 +3,7 @@
 All notable changes to `thc` are listed here. Versions follow
 [Semantic Versioning](https://semver.org/).
 
-## [0.5.0] - 2026-12-08
+## [0.5.0] - 2026-12-09
 
 ### Added
 
@@ -17,6 +17,9 @@ All notable changes to `thc` are listed here. Versions follow
 
 ### Fixed
 
+- Send messages through Codex tmux when Codex draws a border around the
+  terminal input field in color mode. `/stop` also works while Codex shows
+  a quota notice above the field.
 - Setup waits for the first successful answer to finish delivering before it
   reports the bridge as ready.
 - `thc doctor` closes its Codex connection immediately after checking model
