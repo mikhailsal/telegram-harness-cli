@@ -206,20 +206,7 @@ it("waits out the queue hint and acknowledges the exact rollout user item", asyn
   try {
     await mkdir(dir, { recursive: true });
     await writeStartedRollout(path, home, descriptor.originator);
-    const empty = await screen("empty");
-    const divider = "─".repeat(160);
-    const pasted = [
-      divider,
-      "› [Pasted Content 1001 chars]",
-      divider,
-      "  GPT-6.2-Sol default · /qa/project",
-      "",
-    ].join("\n");
-    const capture = vi
-      .spyOn(TmuxRunner.prototype, "capture")
-      .mockResolvedValueOnce(empty)
-      .mockResolvedValueOnce(pasted + "  tab to queue message\n")
-      .mockResolvedValue(pasted);
+    const capture = await mockQueueHint();
     key.mockImplementation(async () => {
       expect(capture).toHaveBeenCalledTimes(3);
       expect(persisted).toHaveLength(1);
@@ -253,6 +240,14 @@ it("waits out the queue hint and acknowledges the exact rollout user item", asyn
     await rm(home, { recursive: true, force: true });
   }
 });
+async function mockQueueHint() {
+  const hint = await screen("queue-hint-0174");
+  return vi
+    .spyOn(TmuxRunner.prototype, "capture")
+    .mockResolvedValueOnce(await screen("empty"))
+    .mockResolvedValueOnce(hint)
+    .mockResolvedValue(hint.replace("  tab to queue message\n", ""));
+}
 function assertPhysicalPaste(
   physical: string | undefined,
   saved: string | undefined,
