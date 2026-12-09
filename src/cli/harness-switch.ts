@@ -5,7 +5,11 @@ import {
   processIsAlive,
   readAgyAttach,
 } from "../core/agy-attach.js";
-import { openAdapter, recoverHarnessSwitch } from "../core/adapter.js";
+import {
+  harnessSwitchTarget,
+  openAdapter,
+  recoverHarnessSwitch,
+} from "../core/adapter.js";
 import { acquireDirectoryLock } from "../core/lock.js";
 import { atomicJson } from "../core/state.js";
 import { assertAgyProcessExited } from "../harnesses/agy.js";
@@ -44,7 +48,21 @@ async function releasePrevious(
   store: Store,
   deps: CliDependencies,
 ): Promise<void> {
-  if (config.harness === "agy") return assertAgyProcessExited(store);
+  if (config.harness === "agy") {
+    if (config.agy.adapter === "acp") return assertAgyProcessExited(store);
+    if (!store.getCursor("adapter-descriptor")) return;
+    const adapter = await (deps.openAdapter ?? openAdapter)(
+      directory,
+      config,
+      store,
+    );
+    try {
+      await harnessDefinition(config).terminate(adapter);
+    } finally {
+      await adapter.close();
+    }
+    return;
+  }
   if (config.harness === "claudecode") return assertClaudeProcessExited(store);
   const id = store.getCursor("active-session");
   if (!id || store.getSession(id)?.harness !== "codex-tmux") return;
@@ -79,28 +97,26 @@ export async function switchHarness(
   const identity = await processIdentity(process.pid);
   if (!identity) throw new Error("Cannot identify the harness-switch process");
   const owner = JSON.stringify(identity);
+  const target = harnessSwitchTarget(config);
   const store = openStore(database);
   let savedConfig = false;
   try {
     await assertNoAttach(directory);
     await recoverHarnessSwitch(previous, store);
-    if (!store.reserveHarnessSwitch(config.harness, owner)) throw busy();
+    if (!store.reserveHarnessSwitch(target, owner)) throw busy();
     try {
       await stop(directory, deps);
       const lock = await acquireDirectoryLock(directory);
       try {
         await assertNoAttach(directory);
         await releasePrevious(directory, previous, store, deps);
-        if (!store.canFinishHarnessSwitch(config.harness)) throw busy();
+        if (!store.canFinishHarnessSwitch(target)) throw busy();
         // The prepared version supports both configs if setup exits here.
         await pinInstalledVersion(directory, version);
         await atomicJson(configPath, config);
         savedConfig = true;
         if (
-          !store.finishHarnessSwitch(
-            config.harness,
-            new Date(deps.now()).toISOString(),
-          )
+          !store.finishHarnessSwitch(target, new Date(deps.now()).toISOString())
         )
           throw busy();
       } finally {
@@ -109,7 +125,7 @@ export async function switchHarness(
     } finally {
       // Keep a durable intent after the config rename so the next start can
       // complete the state transition if this process exits between writes.
-      if (!savedConfig) store.releaseHarnessSwitch(config.harness, owner);
+      if (!savedConfig) store.releaseHarnessSwitch(target, owner);
     }
   } finally {
     store.close();

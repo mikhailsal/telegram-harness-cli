@@ -4,7 +4,7 @@ import type {
   TmuxDescriptor,
   TmuxOptions,
 } from "../../../src/adapters/codex-tmux/index.ts";
-import type { TmuxRunner } from "../../../src/adapters/codex-tmux/runner.ts";
+import type { TmuxRunner } from "../../../src/adapters/tmux-runner.ts";
 const state = vi.hoisted(() => ({
   procCwd: "/work",
   environment: "",

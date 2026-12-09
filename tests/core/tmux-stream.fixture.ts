@@ -2,7 +2,7 @@ import { appendFile, mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { vi } from "vitest";
 import { CodexTmuxAdapter } from "../../src/adapters/codex-tmux/index.ts";
-import { TmuxRunner } from "../../src/adapters/codex-tmux/runner.ts";
+import { TmuxRunner } from "../../src/adapters/tmux-runner.ts";
 
 export async function tmuxStream(root: string) {
   mockRunnerStart();

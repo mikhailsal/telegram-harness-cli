@@ -25,13 +25,18 @@ export async function openAdapter(
   checkSavedHarness(config, store);
   return harnessDefinition(config).open({ directory, config, store });
 }
+export function harnessSwitchTarget(config: Config): string {
+  return config.harness === "agy" && config.agy.adapter === "tmux"
+    ? "agy:tmux"
+    : config.harness;
+}
 export async function recoverHarnessSwitch(
   config: Config,
   store: Store,
 ): Promise<void> {
   const target = store.getCursor("harness-switch");
   if (!target) return;
-  if (target === config.harness) {
+  if (target === harnessSwitchTarget(config)) {
     if (!store.finishHarnessSwitch(target, new Date().toISOString()))
       throw new Error("An unfinished harness switch requires an idle project");
     return;

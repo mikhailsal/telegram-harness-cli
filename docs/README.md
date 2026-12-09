@@ -23,6 +23,8 @@
   real-provider check of the tmux originator override.
 - [agy M0 spike](spikes/agy-m0.md): Antigravity CLI over ACP and in the
   TUI, the sandbox mismatch, and the store decisions for the agy harness.
+- [Antigravity tmux plan](spikes/agy-tmux.md): native TUI input and local
+  transcript reconciliation without ACP.
 
 ## Quality tooling decisions
 

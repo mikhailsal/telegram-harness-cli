@@ -167,10 +167,18 @@ export async function attach(
       "Continue the conversation in Telegram or run thc status",
       4,
     );
-  if (config.harness === "agy") {
+  if (config.harness === "agy" && config.agy.adapter === "acp") {
     await attachAgy(args, deps, directory, config);
     return;
   }
+  const tmuxAgy = config.harness === "agy" && config.agy.adapter === "tmux";
+  if (tmuxAgy && args.flags.has("now"))
+    throw new CliError(
+      "E_USAGE",
+      "Antigravity tmux attach is read-only and cannot interrupt a turn",
+      "thc attach",
+      2,
+    );
   const path = join(directory, ".thc", "store.db");
   const store = new Store(path, true);
   try {
@@ -178,8 +186,10 @@ export async function attach(
       deps.openAdapter ?? (await import("../core/adapter.js")).openAdapter;
     const adapter = await factory(directory, config, store);
     try {
-      await adapter.reconcile(store.getCursor("adapter-cursor"));
-      await waitForTurn(store, adapter, args, config.attach_wait_timeout);
+      if (!tmuxAgy) {
+        await adapter.reconcile(store.getCursor("adapter-cursor"));
+        await waitForTurn(store, adapter, args, config.attach_wait_timeout);
+      }
       const target = await adapter.attach();
       await deps.exec(target.command, target.args, {
         cwd: directory,

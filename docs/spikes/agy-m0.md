@@ -69,11 +69,12 @@ mode changes behavior but enforces nothing.
    `thc attach` stays. When the effective agy settings auto-approve, the
    bridge allows only `danger-full-access` for agy, and `thc init`,
    `thc start` and `thc doctor` say why.
-6. **The tmux mode passes the kill criterion.** Its output source is
-   `session/load` from a short-lived ACP process, bound to a conversation id
-   that thc creates over ACP. Not checked: approvals in the TUI under
-   `--settings` with `toolPermission: request-review` (the TUI still showed
-   `auto`), and loading in the middle of a TUI turn.
+6. **The spike found a structured read through ACP.** A short-lived ACP
+   process read the conversation created by `session/new` through
+   `session/load`. Loading in the middle of a TUI turn and approvals under
+   `--settings` were not checked. This is historical evidence, not the chosen
+   design: the [revised tmux plan](agy-tmux.md) reads the native transcript
+   without requiring ACP.
 7. **Sandbox levels** cannot be mapped one to one. Owner decision D12:
    `read-only` is `--sandbox` plus the bridge denying every edit and every
    `BypassSandbox` request; `workspace-write` denies edits outside the

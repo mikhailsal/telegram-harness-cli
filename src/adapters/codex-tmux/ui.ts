@@ -1,6 +1,6 @@
 import { setTimeout as sleep } from "node:timers/promises";
 import { isExpectedPaste, parsePane } from "./pane.ts";
-import type { PaneIdentity, TmuxRunner } from "./runner.ts";
+import type { PaneIdentity, TmuxRunner } from "../tmux-runner.ts";
 
 export async function waitForEmptyComposer(
   runner: TmuxRunner,

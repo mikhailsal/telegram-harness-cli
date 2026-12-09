@@ -3,7 +3,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import {
   TmuxRunner,
   type PaneIdentity,
-} from "../../../src/adapters/codex-tmux/runner.ts";
+} from "../../../src/adapters/tmux-runner.ts";
 import { waitForEmptyComposer } from "../../../src/adapters/codex-tmux/ui.ts";
 
 const identity: PaneIdentity = {

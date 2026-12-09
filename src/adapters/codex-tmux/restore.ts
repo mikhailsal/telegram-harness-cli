@@ -2,7 +2,7 @@ import { readFile, realpath } from "node:fs/promises";
 import { isAbsolute, join, relative } from "node:path";
 import { rolloutIdentity } from "./files.ts";
 import type { TmuxDescriptor, TmuxOptions } from "./index.ts";
-import type { TmuxRunner } from "./runner.ts";
+import type { TmuxRunner } from "../tmux-runner.ts";
 
 export async function validateDescriptor(
   options: TmuxOptions,

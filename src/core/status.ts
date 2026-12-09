@@ -120,7 +120,12 @@ export class TurnStatuses {
       ).length;
     const delay = elapsed(new Date(this.lastEvent).toISOString(), now);
     const sent = sentSettings(this.ctx.store, turn.id, strings);
-    return `${this.label(turn, now)} ${elapsed(turn.status === "queued" ? turn.createdAt : turn.updatedAt, now)}${sent ? ` · ${sent}` : ""}${stalled ? ` · ${strings.stalled} ${delay}\n${strings.stalledHint}` : ""}${count ? `\n${strings.queue}: ${String(count)}` : ""}`;
+    const { harness, agy } = this.ctx.config;
+    const stopHint =
+      harness === "agy" && agy.adapter === "tmux"
+        ? ""
+        : `\n${strings.stalledHint}`;
+    return `${this.label(turn, now)} ${elapsed(turn.status === "queued" ? turn.createdAt : turn.updatedAt, now)}${sent ? ` · ${sent}` : ""}${stalled ? ` · ${strings.stalled} ${delay}${stopHint}` : ""}${count ? `\n${strings.queue}: ${String(count)}` : ""}`;
   }
   private status(turn: Turn): ChannelStatus | undefined {
     const old = this.rows.get(turn.id);

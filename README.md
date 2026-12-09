@@ -1,7 +1,7 @@
 # telegram-harness-cli
 
 `thc` connects a Telegram private chat to a long-lived console coding agent.
-The bridge supports Codex, [Antigravity over ACP](docs/agy.md), and
+The bridge supports Codex, [Antigravity over ACP or tmux](docs/agy.md), and
 [Claude Code](docs/claudecode.md). It owns the queue, delivered history, and
 recovery state.
 

@@ -15,8 +15,8 @@ import { matchingRollout, rolloutIdentity, rolloutPaths } from "./files.ts";
 import { isCleanBusyPane, isExpectedPaste, parsePane } from "./pane.ts";
 import { isAbort, readRollout } from "./rollout.ts";
 import { validateDescriptor } from "./restore.ts";
-import { TmuxRunner } from "./runner.ts";
-import type { PaneIdentity } from "./runner.ts";
+import { TmuxRunner, type PaneIdentity } from "../tmux-runner.ts";
+import { codexLaunch } from "./launch.ts";
 import { waitForEmptyComposer, waitForExpectedPaste } from "./ui.ts";
 
 export interface PendingSubmission {
@@ -102,14 +102,9 @@ export class CodexTmuxAdapter implements HarnessAdapter {
     this.localId = randomUUID();
     this.originator = `thc-${randomUUID()}`;
     this.startedAt = Date.now();
-    this.identity = await this.runner.start({
-      cwd: this.cwd,
-      home: this.options.codexHome,
-      executable: this.options.executable,
-      sandbox: this.options.sandbox,
-      originator: this.originator,
-      settings: this.options.settings,
-    });
+    this.identity = await this.runner.start(
+      codexLaunch(this.options, this.cwd, this.originator),
+    );
     this.running = true;
     return { id: this.localId, cursor: "0" };
   }

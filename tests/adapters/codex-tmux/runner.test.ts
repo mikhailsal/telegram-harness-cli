@@ -65,7 +65,8 @@ vi.mock("node:fs/promises", () => ({
     Promise.resolve(path.startsWith("/proc/") ? state.executable : path),
   readFile: () => Promise.resolve(state.stat),
 }));
-import { TmuxRunner } from "../../../src/adapters/codex-tmux/runner.ts";
+import { codexLaunch } from "../../../src/adapters/codex-tmux/launch.ts";
+import { TmuxRunner } from "../../../src/adapters/tmux-runner.ts";
 const identity = {
   paneId: "%1",
   pid: "42",
@@ -89,13 +90,13 @@ it("starts an owned pane without update prompts and with explicit sandbox", asyn
   const env = { PATH: "/bin" };
   const runner = new TmuxRunner("thc-owned", env);
   expect(
-    await runner.start({
-      cwd: "/work",
-      home: "/home",
-      executable: "/bin/codex",
-      sandbox: "read-only",
-      originator: "thc-marker",
-    }),
+    await runner.start(
+      codexLaunch(
+        { codexHome: "/home", executable: "/bin/codex", sandbox: "read-only" },
+        "/work",
+        "thc-marker",
+      ),
+    ),
   ).toEqual(identity);
   expect(state.environments[0]).toEqual(env);
   expect(state.calls[0]).toEqual([
@@ -126,17 +127,19 @@ it("starts an owned pane without update prompts and with explicit sandbox", asyn
   ]);
 });
 it("starts Codex with the requested model and effort as config overrides", async () => {
-  const launch = {
-    cwd: "/work",
-    home: "/home",
+  const options = {
+    codexHome: "/home",
     executable: "/bin/codex",
-    sandbox: "read-only",
-    originator: "thc-marker",
+    sandbox: "read-only" as const,
   };
-  await new TmuxRunner("thc-owned").start({
-    ...launch,
-    settings: { model: "gpt-test", effort: "low" },
-  });
+  const runner = new TmuxRunner("thc-owned");
+  await runner.start(
+    codexLaunch(
+      { ...options, settings: { model: "gpt-test", effort: "low" } },
+      "/work",
+      "thc-marker",
+    ),
+  );
   expect(state.calls[0]?.slice(-4)).toEqual([
     "-c",
     'model="gpt-test"',
@@ -144,16 +147,60 @@ it("starts Codex with the requested model and effort as config overrides", async
     'model_reasoning_effort="low"',
   ]);
   state.calls = [];
-  await new TmuxRunner("thc-owned").start({
-    ...launch,
-    settings: { effort: "low" },
-  });
+  await runner.start(
+    codexLaunch(
+      { ...options, settings: { effort: "low" } },
+      "/work",
+      "thc-marker",
+    ),
+  );
   expect(state.calls[0]?.slice(-4)).toEqual([
     "-s",
     "read-only",
     "-c",
     'model_reasoning_effort="low"',
   ]);
+});
+it("launches an Antigravity pane without Codex flags or ACP", async () => {
+  state.executable = "/bin/agy";
+  const env = { PATH: "/bin", HOME: "/owner" };
+  const runner = new TmuxRunner("thc-owned", env);
+  expect(
+    await runner.start({
+      cwd: "/work",
+      session: "agy",
+      argv: ["/bin/agy", "--mode", "auto"],
+    }),
+  ).toEqual({ ...identity, executable: "/bin/agy" });
+  expect(state.calls).toEqual([
+    [
+      "-L",
+      "thc-owned",
+      "new-session",
+      "-d",
+      "-s",
+      "agy",
+      "-x",
+      "160",
+      "-y",
+      "40",
+      "-c",
+      "/work",
+      "/bin/agy",
+      "--mode",
+      "auto",
+    ],
+    [
+      "-L",
+      "thc-owned",
+      "display-message",
+      "-p",
+      "-t",
+      "agy",
+      "#{pane_id} #{pane_pid}",
+    ],
+  ]);
+  expect(state.environments[0]).toEqual(env);
 });
 it("refuses a replaced pane, executable, and reused pid before input", async () => {
   const runner = new TmuxRunner("owned");
