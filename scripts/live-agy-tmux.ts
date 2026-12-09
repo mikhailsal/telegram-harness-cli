@@ -17,6 +17,11 @@ async function scratchHome(): Promise<string> {
     throw new Error(
       "Expected HOME to be the disposable home inside THC_AGY_TMUX_LIVE_DIR",
     );
+  await requireScratchWorkspace(directory);
+  return home;
+}
+
+async function requireScratchWorkspace(directory: string): Promise<void> {
   const workspace = await realpath(join(directory, "workspace"));
   const withinRepo = relative(process.cwd(), directory);
   if (
@@ -35,7 +40,6 @@ async function scratchHome(): Promise<string> {
     throw new Error(
       "Antigravity tmux acceptance requires a workspace without an existing .thc directory",
     );
-  return home;
 }
 
 export async function runAgyTmuxLive(): Promise<void> {

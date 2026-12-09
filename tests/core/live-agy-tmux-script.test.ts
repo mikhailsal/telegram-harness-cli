@@ -25,16 +25,15 @@ afterEach(async () => {
 
 it("runs only the native tmux smoke test with isolated user directories", async () => {
   expect(await runLive(args)).toBe(true);
-  expect(spawned).toHaveBeenCalledExactlyOnceWith(
-    process.execPath,
-    expect.arrayContaining(["live-agy-tmux.test.ts"]),
-    expect.objectContaining({
-      env: expect.objectContaining({
-        HOME: join(root, "home"),
-        XDG_CONFIG_HOME: join(root, "home", ".config"),
-      }),
-    }),
-  );
+  expect(spawned).toHaveBeenCalledTimes(1);
+  expect(spawned.mock.calls[0]?.[0]).toBe(process.execPath);
+  expect(spawned.mock.calls[0]?.[1]).toContain("live-agy-tmux.test.ts");
+  expect(spawned.mock.calls[0]?.[2]).toMatchObject({
+    env: {
+      HOME: join(root, "home"),
+      XDG_CONFIG_HOME: join(root, "home", ".config"),
+    },
+  });
 });
 
 it("refuses unsafe profiles, existing project state, and flags for other lanes", async () => {
