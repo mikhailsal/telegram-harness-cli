@@ -38,6 +38,14 @@ function isComposerDivider(line: string | undefined): boolean {
 
 function precedingStatus(lines: string[], start: number): string | undefined {
   const before = lines.slice(0, start).filter(Boolean);
+  const heading = before.findLast((line) => !line.startsWith(" ")) ?? "";
+  // Pending input previews can hide the busy status and own the next input.
+  if (
+    /^• (?:Queued follow-up inputs$|Messages to be submitted (?:at end of turn$|after next tool call(?: |$)))/u.test(
+      heading,
+    )
+  )
+    return undefined;
   const nearest = before.at(-1) ?? "";
   const previous = before.at(-2) ?? "";
   // Codex draws the quota notice above the composer and shortens it to fit.

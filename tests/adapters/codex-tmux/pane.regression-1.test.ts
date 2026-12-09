@@ -78,6 +78,21 @@ it("does not treat clipboard feedback above a running turn as idle", () => {
   });
 });
 
+it("refuses input while Codex displays a queued follow-up preview", () => {
+  const pane = framedPane(
+    placeholder,
+    [
+      "• Working (5s • esc to interrupt)",
+      "• Queued follow-up inputs",
+      "  ↳ first queued message",
+      "  ↳ second queued message",
+      "    ↑ edit last queued message",
+    ].join("\n"),
+  );
+  expect(parsePane(pane)).toEqual({ kind: "unknown" });
+  expect(isCleanBusyPane(pane)).toBe(false);
+});
+
 it("preserves owner text and refuses incomplete frames and overlays", () => {
   expect(parsePane(framedPane(`› owner input\n  ${divider}`))).toEqual({
     kind: "composer",
