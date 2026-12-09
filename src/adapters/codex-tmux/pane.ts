@@ -39,12 +39,18 @@ function isComposerDivider(line: string | undefined): boolean {
 function precedingStatus(lines: string[], start: number): string | undefined {
   const before = lines.slice(0, start).filter(Boolean);
   const nearest = before.at(-1) ?? "";
+  const previous = before.at(-2) ?? "";
   // Codex draws the quota notice above the composer and shortens it to fit.
   const quota =
     /^ {2,}⚠ (?:5h|daily|weekly|monthly|annual|(?:secondary )?usage) (?:limit: (?:only )?)?(?:\d{1,3}|<1)% left(?: · resets at [^·]+)?(?: · \/status)?$/u;
-  if (quota.test(nearest)) return before.at(-2) ?? "";
-  // An unfamiliar notice can hide the state of the running turn.
-  return /^ {2,}⚠ /u.test(nearest) ? undefined : nearest;
+  if (quota.test(nearest)) return previous;
+  // Keep the pane ambiguous when feedback overlays a visible busy status.
+  if (
+    nearest.startsWith("  ") &&
+    (nearest.trimStart().startsWith("⚠ ") || isBusyStatus(previous))
+  )
+    return undefined;
+  return nearest;
 }
 
 function currentFrame(

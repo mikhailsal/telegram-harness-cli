@@ -67,6 +67,17 @@ it.each([
   expect(isCleanBusyPane(pane)).toBe(true);
 });
 
+it("does not treat clipboard feedback above a running turn as idle", () => {
+  const feedback = "Copied 12 chars".padStart(159);
+  const status = "• Working (5s • esc to interrupt)";
+  const pane = framedPane(placeholder, `${status}\n${feedback}`);
+  expect(parsePane(pane)).toEqual({ kind: "unknown" });
+  expect(isCleanBusyPane(pane)).toBe(false);
+  expect(parsePane(framedPane(placeholder, feedback))).toEqual({
+    kind: "empty",
+  });
+});
+
 it("preserves owner text and refuses incomplete frames and overlays", () => {
   expect(parsePane(framedPane(`› owner input\n  ${divider}`))).toEqual({
     kind: "composer",
