@@ -95,21 +95,24 @@ export function finishEvents(
   dead: boolean,
 ): AdapterEvent[] {
   const complete = base(sent, "turn-completed");
-  if (seen && !seen.nextInput) {
-    const tail = seen.tail.at(-1);
-    if (tail?.status === "CANCELED" && (idle || dead))
-      return [{ ...complete, outcome: "interrupted" }];
-    if (tail?.type === "ERROR_MESSAGE" && idle)
-      return [{ ...complete, outcome: "failed" }];
-    if (
-      idle &&
-      tail?.type === "PLANNER_RESPONSE" &&
-      tail.source === "MODEL" &&
-      tail.status === "DONE" &&
-      tail.content?.trim() &&
-      !tail.tool_calls?.length
-    )
-      return [{ ...base(sent, "output"), text: tail.content }, complete];
-  }
-  return dead ? [{ ...complete, outcome: "interrupted" }] : [];
+  if (dead) return [{ ...complete, outcome: "interrupted" }];
+  if (!idle || !seen || seen.nextInput) return [];
+  const tail = seen.tail.at(-1);
+  if (tail?.status === "CANCELED")
+    return [{ ...complete, outcome: "interrupted" }];
+  if (tail?.type === "ERROR_MESSAGE")
+    return [{ ...complete, outcome: "failed" }];
+  const answer = finalAnswer(tail);
+  return answer ? [{ ...base(sent, "output"), text: answer }, complete] : [];
+}
+
+function finalAnswer(tail: Step | undefined): string | undefined {
+  if (
+    tail?.type !== "PLANNER_RESPONSE" ||
+    tail.source !== "MODEL" ||
+    tail.status !== "DONE" ||
+    tail.tool_calls?.length
+  )
+    return;
+  return tail.content?.trim() ? tail.content : undefined;
 }

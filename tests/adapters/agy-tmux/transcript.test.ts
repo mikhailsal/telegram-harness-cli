@@ -1,4 +1,5 @@
 import {
+  link,
   mkdir,
   mkdtemp,
   readFile,
@@ -16,6 +17,7 @@ import {
   type Submission,
 } from "../../../src/adapters/agy-tmux/submission.ts";
 import {
+  conversations,
   decodeTranscript,
   point,
   requestMatches,
@@ -145,4 +147,53 @@ it("does not open a transcript symlink to a different conversation", async () =>
   await save(conversation, 6);
   await symlink(join(root, conversation), join(root, unrelated));
   await expect(transcript(root, unrelated)).rejects.toThrow("path changed");
+});
+
+it("treats a missing history as absent, never opens an aliased artifact and rejects a malformed record", async () => {
+  const nonexistent = join(root, "missing");
+  await expect(conversations(nonexistent)).resolves.toEqual([]);
+  await expect(transcript(root, conversation)).resolves.toBeUndefined();
+  expect(decodeTranscript('{"missing":true}\n')).toBeUndefined();
+  await save(conversation, 6);
+  const file = join(
+    root,
+    conversation,
+    ".system_generated",
+    "logs",
+    "transcript_full.jsonl",
+  );
+  await link(file, join(root, "alias"));
+  await expect(transcript(root, conversation)).rejects.toThrow(
+    "bounded regular file",
+  );
+});
+
+it("refuses duplicate echoes inside one conversation and reports native errors on idle", async () => {
+  const rows = records.trimEnd().split("\n");
+  const last = rows[2]?.replace('"step_index":2', '"step_index":3');
+  await save(conversation, 4, [...rows.slice(0, 3), last].join("\n"));
+  await expect(findReceipt(root, sent, conversation)).rejects.toThrow(
+    "Duplicate Antigravity submission",
+  );
+  await save(
+    conversation,
+    4,
+    [
+      ...rows.slice(0, 3),
+      JSON.stringify({
+        step_index: 3,
+        type: "ERROR_MESSAGE",
+        source: "SYSTEM",
+        status: "DONE",
+      }),
+    ].join("\n"),
+  );
+  expect(
+    finishEvents(
+      sent,
+      await findReceipt(root, sent, conversation),
+      true,
+      false,
+    ),
+  ).toMatchObject([{ kind: "turn-completed", outcome: "failed" }]);
 });

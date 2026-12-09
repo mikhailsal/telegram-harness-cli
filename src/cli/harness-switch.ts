@@ -50,17 +50,8 @@ async function releasePrevious(
 ): Promise<void> {
   if (config.harness === "agy") {
     if (config.agy.adapter === "acp") return assertAgyProcessExited(store);
-    if (!store.getCursor("adapter-descriptor")) return;
-    const adapter = await (deps.openAdapter ?? openAdapter)(
-      directory,
-      config,
-      store,
-    );
-    try {
-      await harnessDefinition(config).terminate(adapter);
-    } finally {
-      await adapter.close();
-    }
+    if (store.getCursor("adapter-descriptor"))
+      await terminatePrevious(directory, config, store, deps);
     return;
   }
   if (config.harness === "claudecode") return assertClaudeProcessExited(store);
@@ -73,6 +64,15 @@ async function releasePrevious(
     throw new Error("The saved Codex tmux descriptor is missing");
   const { pid, startTime } = descriptor.descriptor.identity;
   if ((await processIdentity(Number(pid)))?.start !== startTime) return;
+  await terminatePrevious(directory, config, store, deps);
+}
+
+async function terminatePrevious(
+  directory: string,
+  config: Config,
+  store: Store,
+  deps: CliDependencies,
+): Promise<void> {
   const adapter = await (deps.openAdapter ?? openAdapter)(
     directory,
     config,

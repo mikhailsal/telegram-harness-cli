@@ -126,10 +126,9 @@ export class AgyTmuxAdapter implements HarnessAdapter {
       await runner.run("list-clients", "-F", "#{client_flags}")
     ).trim();
     if (
-      clients &&
       clients
         .split("\n")
-        .some((flags) => !flags.split(",").includes("read-only"))
+        .some((flags) => flags && !flags.split(",").includes("read-only"))
     )
       return "";
     return runner.capture(saved.pane);
@@ -196,17 +195,22 @@ export class AgyTmuxAdapter implements HarnessAdapter {
       await runner.paste(pane, sent.envelope);
       await this.waitScreen((screen) => pasted(screen, sent.envelope));
       await runner.key(pane, "Enter");
-      const deadline = performance.now() + this.options.ackMs;
-      do {
-        if (await this.receipt(sent)) return { turnId: sent.correlationId };
-        await sleep(this.pollMs);
-      } while (!this.closed && performance.now() < deadline);
-      throw new Error(
-        "Antigravity did not confirm the input; it will not be replayed",
-      );
+      await this.waitReceipt(sent);
+      return { turnId: sent.correlationId };
     } finally {
       this.sending = false;
     }
+  }
+
+  private async waitReceipt(sent: Submission): Promise<void> {
+    const deadline = performance.now() + this.options.ackMs;
+    do {
+      if (await this.receipt(sent)) return;
+      await sleep(this.pollMs);
+    } while (!this.closed && performance.now() < deadline);
+    throw new Error(
+      "Antigravity did not confirm the input; it will not be replayed",
+    );
   }
 
   private async receipt(sent: Submission): Promise<Receipt | undefined> {
@@ -231,17 +235,15 @@ export class AgyTmuxAdapter implements HarnessAdapter {
     sent: Submission,
     seen: Receipt | undefined,
   ): AdapterEvent[] {
-    const tail = seen?.tail.at(-1);
+    if (!seen) return [];
+    const tail = seen.tail.at(-1);
     if (
-      !sent.confirmed ||
-      !tail ||
-      tail.digest !== sent.confirmed.digest ||
-      tail.step_index !== sent.confirmed.index
+      tail?.digest !== sent.confirmed?.digest ||
+      tail?.step_index !== sent.confirmed?.index ||
+      !tail
     )
       return [];
-    return seen
-      ? finishEvents(sent, { ...seen, nextInput: false }, true, false)
-      : [];
+    return finishEvents(sent, { ...seen, nextInput: false }, true, false);
   }
   private async completion(
     sent: Submission,

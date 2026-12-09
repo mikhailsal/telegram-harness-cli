@@ -36,6 +36,64 @@ afterEach(async () => {
   await rm(root, { recursive: true, force: true });
 });
 
+type FixtureOutcome = "input" | "answer" | "canceled";
+const results = {
+  input: [],
+  answer: [
+    {
+      step_index: 1,
+      type: "PLANNER_RESPONSE",
+      source: "MODEL",
+      status: "DONE",
+      content: "verified answer",
+    },
+  ],
+  canceled: [
+    { step_index: 1, type: "GENERIC", source: "MODEL", status: "CANCELED" },
+  ],
+};
+async function writeTranscript(
+  saved: Submission | undefined,
+  status: FixtureOutcome,
+): Promise<void> {
+  if (!saved)
+    throw new Error("Submission was not made durable before native input");
+  const path = join(
+    root,
+    conversation,
+    ".system_generated",
+    "logs",
+    "transcript_full.jsonl",
+  );
+  await mkdir(dirname(path), { recursive: true });
+  const input = {
+    step_index: 0,
+    type: "USER_INPUT",
+    source: "USER_EXPLICIT",
+    status: "DONE",
+    content: `<USER_REQUEST>\n${saved.envelope}\n</USER_REQUEST>`,
+  };
+  await writeFile(
+    path,
+    [input, ...results[status]].map((step) => JSON.stringify(step)).join("\n") +
+      "\n",
+  );
+}
+
+function makeOptions(
+  saveSubmission: AgyTmuxOptions["saveSubmission"],
+): AgyTmuxOptions {
+  return {
+    cwd: root,
+    executable: native,
+    root,
+    env: { HOME: root },
+    ackMs: 250,
+    pollMs: 1,
+    saveDescriptor: vi.fn(),
+    saveSubmission,
+  };
+}
 function fakePane() {
   let currentScreen = frame("? for shortcuts");
   let saved: Submission | undefined;
@@ -56,62 +114,10 @@ function fakePane() {
       currentScreen = frame("", draft);
       return Promise.resolve();
     });
-  const options: AgyTmuxOptions = {
-    cwd: root,
-    executable: native,
-    root,
-    env: { HOME: root },
-    ackMs: 250,
-    pollMs: 1,
-    saveDescriptor: vi.fn(),
-    saveSubmission: (submission) => {
-      saved = submission;
-    },
-  };
-  const path = join(
-    root,
-    conversation,
-    ".system_generated",
-    "logs",
-    "transcript_full.jsonl",
-  );
-  async function write(status: "input" | "answer" | "canceled"): Promise<void> {
-    if (!saved)
-      throw new Error("Submission was not made durable before native input");
-    await mkdir(dirname(path), { recursive: true });
-    const input = {
-      step_index: 0,
-      type: "USER_INPUT",
-      source: "USER_EXPLICIT",
-      status: "DONE",
-      content: `<USER_REQUEST>\n${saved.envelope}\n</USER_REQUEST>`,
-    };
-    const result =
-      status === "answer"
-        ? [
-            {
-              step_index: 1,
-              type: "PLANNER_RESPONSE",
-              source: "MODEL",
-              status: "DONE",
-              content: "verified answer",
-            },
-          ]
-        : status === "canceled"
-          ? [
-              {
-                step_index: 1,
-                type: "GENERIC",
-                source: "MODEL",
-                status: "CANCELED",
-              },
-            ]
-          : [];
-    await writeFile(
-      path,
-      [input, ...result].map((step) => JSON.stringify(step)).join("\n") + "\n",
-    );
-  }
+  const options = makeOptions((submission) => {
+    saved = submission;
+  });
+  const write = (status: FixtureOutcome) => writeTranscript(saved, status);
   const key = vi
     .spyOn(TmuxRunner.prototype, "key")
     .mockImplementation(async () => {
@@ -214,4 +220,74 @@ it("offers a read-only attach and never sends keys into a pane with a writable c
   ).rejects.toThrow("composer");
   expect(fixture.paste).not.toHaveBeenCalled();
   expect(fixture.key).not.toHaveBeenCalled();
+});
+
+it("fences initialization and tears down only an owned pane", async () => {
+  const fixture = fakePane();
+  const adapter = new AgyTmuxAdapter(fixture.options);
+  expect(() => adapter.snapshot()).toThrow("not initialized");
+  fixture.start.mockRejectedValueOnce(new Error("launch failed"));
+  await expect(adapter.newSession()).rejects.toThrow("launch failed");
+  expect(fixture.run).toHaveBeenCalledWith("kill-server");
+  await adapter.newSession();
+  await expect(adapter.newSession()).rejects.toThrow("already initialized");
+  await expect(adapter.approve()).rejects.toThrow("approve");
+  await expect(adapter.interrupt()).rejects.toThrow("interrupt");
+  await adapter.terminate();
+  expect(fixture.run).toHaveBeenLastCalledWith("kill-server");
+});
+
+it("submits a follow-up against a bound transcript and refuses to replay an unconfirmed Enter", async () => {
+  const fixture = fakePane();
+  const adapter = new AgyTmuxAdapter(fixture.options);
+  await adapter.newSession();
+  await adapter.submit({ correlationId: "first", text: "first" });
+  await expect(
+    adapter.submit({ correlationId: "busy", text: "not sent" }),
+  ).rejects.toThrow("in flight");
+  await fixture.write("canceled");
+  fixture.screen(frame("? for shortcuts"));
+  await adapter.reconcile();
+  expect(await adapter.reconcile()).toEqual([
+    {
+      kind: "turn-completed",
+      sessionId: adapter.snapshot().sessionId,
+      turnId: "first",
+      correlationId: "first",
+      cursor: "first/turn-completed",
+      outcome: "interrupted",
+    },
+  ]);
+  expect(await adapter.pendingState()).toBe("none");
+  await expect(
+    adapter.submit({ correlationId: "control", text: "control\u0007" }),
+  ).rejects.toThrow("control characters");
+  fixture.key.mockResolvedValueOnce();
+  await expect(
+    adapter.submit({ correlationId: "unconfirmed", text: "second" }),
+  ).rejects.toThrow("will not be replayed");
+  expect(fixture.saved()?.before?.index).toBe(1);
+  expect(await adapter.pendingState()).toBe("some");
+  expect(await adapter.reconcile()).toEqual([]);
+  expect(fixture.key).toHaveBeenCalledTimes(2);
+});
+
+it("streams transcript events from a surviving pane without new native input", async () => {
+  const fixture = fakePane();
+  const adapter = new AgyTmuxAdapter(fixture.options);
+  await adapter.newSession();
+  await adapter.submit({ correlationId: "watch", text: "run" });
+  await fixture.write("answer");
+  fixture.screen(frame("? for shortcuts"));
+  const events = [];
+  for await (const event of adapter.observe()) {
+    events.push(event);
+    if (event.kind === "turn-completed") await adapter.close();
+  }
+  expect(events.map((event) => event.kind)).toEqual([
+    "input",
+    "output",
+    "turn-completed",
+  ]);
+  expect(fixture.key).toHaveBeenCalledTimes(1);
 });

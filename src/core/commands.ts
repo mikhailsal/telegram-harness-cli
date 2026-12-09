@@ -46,9 +46,7 @@ export class Commands {
       "uncertain",
     ]);
     if (event.command === "stop") {
-      if (this.agyTmux) {
-        await this.reply(event, catalog[event.language].agyTmuxStopUnsupported);
-      } else this.stop(active);
+      await this.handleStop(event, active);
       return;
     }
     if (event.command === "new") {
@@ -109,10 +107,7 @@ export class Commands {
     else if (event.command === "fast" && this.ctx.config.harness === "agy")
       await this.reply(
         event,
-        catalog[event.language].agyFastUnsupported.replace(
-          "Antigravity ACP",
-          this.agyTmux ? "Antigravity tmux" : "Antigravity ACP",
-        ),
+        this.agyLabel(catalog[event.language].agyFastUnsupported),
       );
     else if (["model", "effort", "fast"].includes(event.command))
       await runSettingsCommand(this.ctx, this.delivery.serialize, event);
@@ -146,10 +141,7 @@ export class Commands {
       await this.reply(
         event,
         this.ctx.config.harness === "agy"
-          ? strings.agyCompactUnsupported.replace(
-              "Antigravity ACP",
-              this.agyTmux ? "Antigravity tmux" : "Antigravity ACP",
-            )
+          ? this.agyLabel(strings.agyCompactUnsupported)
           : this.ctx.config.harness === "claudecode"
             ? strings.claudeUnsupported
             : strings.compactRejected,
@@ -252,6 +244,16 @@ export class Commands {
     } catch {
       return;
     }
+  }
+  private async handleStop(event: Command, active: Turn[]): Promise<void> {
+    if (this.agyTmux)
+      await this.reply(event, catalog[event.language].agyTmuxStopUnsupported);
+    else this.stop(active);
+  }
+  private agyLabel(text: string): string {
+    return this.agyTmux
+      ? text.replace("Antigravity ACP", "Antigravity tmux")
+      : text;
   }
   private stop(active: Turn[]): void {
     for (const turn of this.ctx.store.listTurns(["queued"])) {

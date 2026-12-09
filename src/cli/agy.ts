@@ -159,30 +159,8 @@ export async function diagnoseAgy(
     tokenEnv(config),
   );
   const version = raw?.match(/\b\d+\.\d+\.\d+\b/)?.[0] ?? null;
-  if (config.agy.adapter === "tmux") {
-    const checks: Record<string, unknown> = {
-      agy: raw !== undefined,
-      network: "open (agy)",
-      version: {
-        version,
-        fixture: "1.5.27",
-        matches: version === null ? null : version === "1.5.27",
-      },
-    };
-    try {
-      checkAgyTmuxSandbox(config);
-      checks.agySandbox = "supported";
-      checks.tmux = (await tmuxChecks(config, directory, deps)).tmux;
-    } catch (error) {
-      const message =
-        error instanceof Error && checks.agySandbox !== "supported"
-          ? error.message
-          : "native agy or tmux unavailable";
-      checks[checks.agySandbox === "supported" ? "tmux" : "agySandbox"] =
-        message;
-    }
-    return checks;
-  }
+  if (config.agy.adapter === "tmux")
+    return diagnoseAgyTmux(config, directory, deps, raw, version);
 
   const checks: Record<string, unknown> = {
     agy: raw !== undefined,
@@ -210,4 +188,35 @@ export async function diagnoseAgy(
     } else checks.agySandbox = message;
   }
   return checks;
+}
+
+async function diagnoseAgyTmux(
+  config: Config,
+  directory: string,
+  deps: CliDependencies,
+  raw: string | undefined,
+  version: string | null,
+): Promise<Record<string, unknown>> {
+  const checks = {
+    agy: raw !== undefined,
+    network: "open (agy)",
+    version: {
+      version,
+      fixture: "1.5.27",
+      matches: version === null ? null : version === "1.5.27",
+    },
+  };
+  try {
+    checkAgyTmuxSandbox(config);
+  } catch (error) {
+    return {
+      ...checks,
+      agySandbox: error instanceof Error ? error.message : "unsupported",
+    };
+  }
+  const tmux = await tmuxChecks(config, directory, deps).then(
+    (result) => result.tmux,
+    () => "native agy or tmux unavailable",
+  );
+  return { ...checks, agySandbox: "supported", tmux };
 }

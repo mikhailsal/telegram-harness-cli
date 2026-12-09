@@ -17,6 +17,7 @@ import {
   type Config,
 } from "../core/config.js";
 import { assertAgyProcessExited } from "./agy.js";
+import type { Store } from "../store/index.js";
 import type { HarnessContext, HarnessDefinition } from "./contract.js";
 
 const exec = promisify(execFile);
@@ -85,21 +86,7 @@ async function adapter(
     throw new Error(
       "Saved Antigravity tmux descriptor does not match this project",
     );
-  const pending =
-    saved &&
-    store.listTurns(["submitting", "active", "uncertain"]).flatMap((turn) => {
-      const raw = store.getCursor(`agy-tmux-submission/${turn.id}`);
-      if (!raw) return [];
-      const submission = submissionSchema.parse(JSON.parse(raw) as unknown);
-      if (
-        submission.sessionId !== saved.sessionId ||
-        submission.correlationId !== turn.id
-      )
-        throw new Error("Saved Antigravity submission identity does not match");
-      return [submission];
-    });
-  if (pending && pending.length > 1)
-    throw new Error("Multiple pending Antigravity tmux submissions");
+  const pending = loadPending(store, saved);
   const home = env.HOME ?? homedir();
   const gemini = join(
     await realpath(home),
@@ -118,17 +105,37 @@ async function adapter(
         ["submitting", "active", "uncertain"].includes(
           store.getTurn(id)?.status ?? "",
         ),
-      saveDescriptor: (next) =>
-        store.setCursor("adapter-descriptor", JSON.stringify(next)),
-      saveSubmission: (sent) =>
+      saveDescriptor: (next) => {
+        store.setCursor("adapter-descriptor", JSON.stringify(next));
+      },
+      saveSubmission: (sent) => {
         store.setCursor(
           `agy-tmux-submission/${sent.correlationId}`,
           JSON.stringify(sent),
-        ),
+        );
+      },
     },
     saved,
-    pending ? pending[0] : undefined,
+    pending,
   );
+}
+function loadPending(store: Store, saved?: AgyTmuxDescriptor) {
+  const pending =
+    saved &&
+    store.listTurns(["submitting", "active", "uncertain"]).flatMap((turn) => {
+      const raw = store.getCursor(`agy-tmux-submission/${turn.id}`);
+      if (!raw) return [];
+      const submission = submissionSchema.parse(JSON.parse(raw) as unknown);
+      if (
+        submission.sessionId !== saved.sessionId ||
+        submission.correlationId !== turn.id
+      )
+        throw new Error("Saved Antigravity submission identity does not match");
+      return [submission];
+    });
+  if (pending && pending.length > 1)
+    throw new Error("Multiple pending Antigravity tmux submissions");
+  return pending?.[0];
 }
 export const agyTmuxHarness: HarnessDefinition = {
   id: "agy",
@@ -145,11 +152,12 @@ export const agyTmuxHarness: HarnessDefinition = {
   },
   fresh: (context) => adapter(context),
   describe: (value) => JSON.stringify(requireAdapter(value).snapshot()),
-  persist: (value, store) =>
+  persist: (value, store) => {
     store.setCursor(
       "adapter-descriptor",
       JSON.stringify(requireAdapter(value).snapshot()),
-    ),
+    );
+  },
   externalId: (raw) => parse(raw).sessionId,
   sessionLost: () => false,
   mayStartService: () => false,

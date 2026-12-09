@@ -145,11 +145,9 @@ export function requestedAgyMode(
 export function changesHarness(args: Arguments, prior?: Config): boolean {
   const target = requestedHarness(args);
   const mode = requestedAgyMode(args, target ?? prior?.harness);
-  return Boolean(
-    prior &&
-    ((target && target !== prior.harness) ||
-      (mode && mode !== prior.agy.adapter)),
-  );
+  if (!prior) return false;
+  if (target !== undefined && target !== prior.harness) return true;
+  return mode !== undefined && mode !== prior.agy.adapter;
 }
 export async function chooseHarness(
   requested: HarnessId | undefined,
