@@ -353,15 +353,16 @@ export class AgyTmuxAdapter implements HarnessAdapter {
     this.current = undefined;
     return events;
   }
+  private async observePane(): Promise<AdapterEvent[]> {
+    const live = await liveProcess(this.snapshot().pane);
+    // Submission may have started while the process probe was in flight.
+    if (this.sending || this.closed) return [];
+    if (!live) throw new Error("Antigravity pane exited");
+    return this.inspectLive();
+  }
   async *observe(): AsyncIterable<AdapterEvent> {
     while (!this.closed) {
-      if (!this.sending) {
-        const live = await liveProcess(this.snapshot().pane);
-        if (!this.sending) {
-          if (!live) throw new Error("Antigravity pane exited");
-          yield* await this.inspectLive();
-        }
-      }
+      if (!this.sending) yield* await this.observePane();
       await sleep(this.pollMs);
     }
   }
