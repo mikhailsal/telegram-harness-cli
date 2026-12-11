@@ -18,6 +18,13 @@ export const descriptorSchema = z.strictObject({
   conversation: conversationId.optional(),
   checkpoint: pointSchema.optional(),
   existing: z.array(conversationId).optional(),
+  draft: z
+    .strictObject({
+      envelope: z.string().min(1),
+      phase: z.enum(["paste", "enter"]),
+    })
+    .optional(),
+  replacement: z.enum(["resume", "fresh"]).optional(),
 });
 export type AgyTmuxDescriptor = z.infer<typeof descriptorSchema>;
 

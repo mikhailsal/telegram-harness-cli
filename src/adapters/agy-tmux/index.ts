@@ -8,11 +8,7 @@ import {
   type HarnessAdapter,
 } from "../contract.ts";
 import { TmuxRunner } from "../tmux-runner.ts";
-import {
-  guardLaunch,
-  liveProcess,
-  type AgyTmuxDescriptor,
-} from "./identity.ts";
+import { liveProcess, type AgyTmuxDescriptor } from "./identity.ts";
 import { idle, pasted } from "./pane.ts";
 import {
   findReceipt,
@@ -21,7 +17,18 @@ import {
   type Receipt,
   type Submission,
 } from "./submission.ts";
-import { checkPoint, conversations, point, transcript } from "./transcript.ts";
+import {
+  launchPane,
+  ownedRunner,
+  hasWritableClient,
+  replacePane,
+} from "./native.ts";
+import {
+  checkPoint,
+  point,
+  transcript,
+  TranscriptDivergedError,
+} from "./transcript.ts";
 
 export interface AgyTmuxOptions {
   cwd: string;
@@ -72,49 +79,16 @@ export class AgyTmuxAdapter implements HarnessAdapter {
     return this.options.pollMs ?? 500;
   }
 
-  private async launch(
-    sessionId: string,
-    conversation?: string,
-  ): Promise<void> {
-    const server = `thc-agy-${randomUUID()}` as const;
-    const runner = new TmuxRunner(server, this.options.env);
-    const { cwd, executable } = this.options;
-    const existing = conversation
-      ? undefined
-      : await conversations(this.options.root);
-    try {
-      const pane = await runner.start({
-        cwd,
-        session: "agy",
-        argv: [
-          executable,
-          "--mode",
-          "auto",
-          ...(conversation ? ["--conversation", conversation] : []),
-        ],
-        sessionEnv: { THC_AGY_TMUX_OWNER: server },
-        ignoreUserConfig: true,
-      });
-      this.descriptor = {
-        ...this.descriptor,
-        kind: "agy-tmux",
-        sessionId,
-        server,
-        cwd,
-        pane,
-        ...(conversation ? { conversation } : { existing }),
-      };
-    } catch (error) {
-      // The socket name was generated here and has never been used before.
-      await runner.run("kill-server").catch(() => undefined);
-      throw error;
-    }
+  private save(next: AgyTmuxDescriptor): void {
+    this.options.saveDescriptor(next);
+    this.descriptor = next;
   }
+
   async newSession() {
     if (this.descriptor)
       throw new Error("Antigravity pane is already initialized");
     const id = randomUUID();
-    await this.launch(id);
+    this.descriptor = await launchPane(this.options, id);
     return { id };
   }
 
@@ -122,16 +96,7 @@ export class AgyTmuxAdapter implements HarnessAdapter {
     const saved = this.snapshot();
     const runner = this.runner();
     await runner.guardWorkspace(saved.pane, this.options.cwd);
-    const clients = (
-      await runner.run("list-clients", "-F", "#{client_flags}")
-    ).trim();
-    if (
-      clients
-        .split("\n")
-        .some((flags) => flags && !flags.split(",").includes("read-only"))
-    )
-      return "";
-    return runner.capture(saved.pane);
+    return (await hasWritableClient(runner)) ? "" : runner.capture(saved.pane);
   }
   private async waitScreen(
     predicate: (screen: string) => boolean,
@@ -183,6 +148,7 @@ export class AgyTmuxAdapter implements HarnessAdapter {
     this.sending = true;
     try {
       await this.waitScreen(idle);
+      this.requireAvailablePane();
       const sent = await this.makeSubmission(input);
       const runner = this.runner();
       const { pane } = this.snapshot();
@@ -192,11 +158,23 @@ export class AgyTmuxAdapter implements HarnessAdapter {
       this.emittedInput = false;
       if (!idle(await this.guardedScreen()))
         throw new Error("Antigravity composer changed before paste");
+      this.save({
+        ...this.snapshot(),
+        draft: { envelope: sent.envelope, phase: "paste" },
+      });
       await runner.paste(pane, sent.envelope);
       await this.waitScreen((screen) => pasted(screen, sent.envelope));
+      this.save({
+        ...this.snapshot(),
+        draft: { envelope: sent.envelope, phase: "enter" },
+      });
       await runner.key(pane, "Enter");
       await this.waitReceipt(sent);
       return { turnId: sent.correlationId };
+    } catch (error) {
+      if (error instanceof TranscriptDivergedError)
+        this.markReplacement("fresh");
+      throw error;
     } finally {
       this.sending = false;
     }
@@ -221,13 +199,13 @@ export class AgyTmuxAdapter implements HarnessAdapter {
       saved.conversation,
       saved.checkpoint,
     );
-    if (seen && !saved.conversation) {
-      this.descriptor = {
+    if (seen && (!saved.conversation || saved.draft)) {
+      this.save({
         ...saved,
+        draft: undefined,
         conversation: seen.id,
-        checkpoint: point(seen.input),
-      };
-      this.options.saveDescriptor(this.descriptor);
+        checkpoint: saved.checkpoint ?? point(seen.input),
+      });
     }
     return seen;
   }
@@ -252,7 +230,7 @@ export class AgyTmuxAdapter implements HarnessAdapter {
   ): Promise<AdapterEvent[]> {
     const confirmed = this.confirmedEvents(sent, seen);
     if (confirmed.length) return confirmed;
-    if (dead) return finishEvents(sent, seen, false, true);
+    if (dead) return this.interruption(sent);
     const ready = idle(await this.guardedScreen());
     const result = finishEvents(sent, seen, ready, false);
     const tail = seen?.tail.at(-1);
@@ -261,18 +239,23 @@ export class AgyTmuxAdapter implements HarnessAdapter {
     if (!tail || !result.length || previous !== tail.digest) return [];
     // A crash after this checkpoint can replay the result even with no pane.
     this.options.saveSubmission({ ...sent, confirmed: point(tail) });
-    this.descriptor = { ...this.snapshot(), checkpoint: point(tail) };
-    this.options.saveDescriptor(this.descriptor);
+    this.save({ ...this.snapshot(), checkpoint: point(tail) });
     return result;
   }
   private async scan(dead: boolean): Promise<AdapterEvent[]> {
     const sent = this.current;
     if (!sent) return [];
+    if (sent.interrupted) {
+      this.current = undefined;
+      return this.interruption(sent);
+    }
     let seen: Receipt | undefined;
     try {
       seen = await this.receipt(sent);
     } catch (error) {
       if (!dead) throw error;
+      if (error instanceof TranscriptDivergedError)
+        this.markReplacement("fresh");
     }
     const events = seen && !this.emittedInput ? [inputEvent(sent, seen)] : [];
     if (seen) this.emittedInput = true;
@@ -280,23 +263,76 @@ export class AgyTmuxAdapter implements HarnessAdapter {
     if (completed.length) this.current = undefined;
     return [...events, ...completed];
   }
+  private interruption(sent: Submission): AdapterEvent[] {
+    if (!sent.interrupted)
+      this.options.saveSubmission({ ...sent, interrupted: true });
+    return finishEvents(sent, undefined, false, true);
+  }
+  private markReplacement(kind: "resume" | "fresh"): void {
+    this.save({ ...this.snapshot(), replacement: kind });
+  }
+  private requireAvailablePane(): void {
+    if (this.snapshot().replacement)
+      throw new Error("Antigravity pane needs replacement");
+  }
+  private async detectReplacement(): Promise<void> {
+    const draft = this.snapshot().draft;
+    if (!draft) return;
+    if (draft.phase === "paste" || (await this.hasStuckDraft(draft.envelope)))
+      this.markReplacement("resume");
+  }
+  private async hasStuckDraft(envelope: string): Promise<boolean> {
+    if (!pasted(await this.guardedScreen(), envelope)) return false;
+    // An Enter on the old bridge may still be reaching the pane.
+    await sleep(this.pollMs);
+    const screen = await this.guardedScreen();
+    return (
+      !this.sending &&
+      this.snapshot().draft?.envelope === envelope &&
+      pasted(screen, envelope)
+    );
+  }
+  private async inspectLive(): Promise<AdapterEvent[]> {
+    await this.detectReplacement();
+    this.requireAvailablePane();
+    try {
+      return await this.scan(false);
+    } catch (error) {
+      if (error instanceof TranscriptDivergedError)
+        this.markReplacement("fresh");
+      throw error;
+    }
+  }
   async reconcile(): Promise<AdapterEvent[]> {
     const saved = this.snapshot();
-    if (await liveProcess(saved.pane)) {
-      await guardLaunch(saved, this.options.executable);
-      await this.runner().guardWorkspace(saved.pane, this.options.cwd);
-      return this.scan(false);
+    const live = await liveProcess(saved.pane);
+    if (live && !saved.replacement) {
+      await ownedRunner(this.options, saved);
+      try {
+        return await this.inspectLive();
+      } catch (error) {
+        if (!this.snapshot().replacement) throw error;
+      }
     }
-    const events = await this.scan(true);
-    await this.launch(saved.sessionId, this.snapshot().conversation);
-    this.options.saveDescriptor(this.snapshot());
+    return this.recoverPane(live);
+  }
+  private async recoverPane(live: boolean): Promise<AdapterEvent[]> {
+    const { replacement } = this.snapshot();
+    const sent = this.current;
+    const events = replacement
+      ? sent
+        ? this.interruption(sent)
+        : []
+      : await this.scan(true);
+    this.save(await replacePane(this.options, this.snapshot(), live));
+    this.current = undefined;
     return events;
   }
   async *observe(): AsyncIterable<AdapterEvent> {
     while (!this.closed) {
       if (!(await liveProcess(this.snapshot().pane)))
         throw new Error("Antigravity pane exited");
-      if (!this.sending) yield* await this.scan(false);
+      if (!this.sending) yield* await this.inspectLive();
       await sleep(this.pollMs);
     }
   }
@@ -306,8 +342,7 @@ export class AgyTmuxAdapter implements HarnessAdapter {
   }
   async attach() {
     const saved = this.snapshot();
-    await guardLaunch(saved, this.options.executable);
-    await this.runner().guardWorkspace(saved.pane, this.options.cwd);
+    await ownedRunner(this.options, saved);
     // A writable client could switch conversations behind the bridge.
     return {
       command: "tmux",
@@ -317,9 +352,8 @@ export class AgyTmuxAdapter implements HarnessAdapter {
   async terminate(): Promise<void> {
     const saved = this.descriptor;
     if (!saved || !(await liveProcess(saved.pane))) return;
-    await guardLaunch(saved, this.options.executable);
-    await this.runner().guardWorkspace(saved.pane, this.options.cwd);
-    await this.runner().run("kill-server");
+    const runner = await ownedRunner(this.options, saved);
+    await runner.run("kill-server");
   }
   close(): Promise<void> {
     this.closed = true;

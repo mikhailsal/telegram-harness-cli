@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -52,19 +52,22 @@ const results = {
     { step_index: 1, type: "GENERIC", source: "MODEL", status: "CANCELED" },
   ],
 };
-async function writeTranscript(
-  saved: Submission | undefined,
-  status: FixtureOutcome,
-): Promise<void> {
-  if (!saved)
-    throw new Error("Submission was not made durable before native input");
-  const path = join(
+function transcriptPath(): string {
+  return join(
     root,
     conversation,
     ".system_generated",
     "logs",
     "transcript_full.jsonl",
   );
+}
+async function writeTranscript(
+  saved: Submission | undefined,
+  status: FixtureOutcome,
+): Promise<void> {
+  if (!saved)
+    throw new Error("Submission was not made durable before native input");
+  const path = transcriptPath();
   await mkdir(dirname(path), { recursive: true });
   const input = {
     step_index: 0,
@@ -262,7 +265,10 @@ it("submits a follow-up against a bound transcript and refuses to replay an unco
   await expect(
     adapter.submit({ correlationId: "control", text: "control\u0007" }),
   ).rejects.toThrow("control characters");
-  fixture.key.mockResolvedValueOnce();
+  fixture.key.mockImplementationOnce(() => {
+    fixture.screen(frame("? for shortcuts"));
+    return Promise.resolve();
+  });
   await expect(
     adapter.submit({ correlationId: "unconfirmed", text: "second" }),
   ).rejects.toThrow("will not be replayed");
@@ -289,5 +295,97 @@ it("streams transcript events from a surviving pane without new native input", a
     "output",
     "turn-completed",
   ]);
+  expect(fixture.key).toHaveBeenCalledTimes(1);
+});
+
+it("replays interruption if a second crash follows persistence of the replacement pane", async () => {
+  const fixture = fakePane();
+  const original = new AgyTmuxAdapter(fixture.options);
+  await original.newSession();
+  await original.submit({ correlationId: "crashed", text: "run a tool" });
+  fixture.currentProcess.mockResolvedValueOnce(false);
+  const restarting = new AgyTmuxAdapter(
+    fixture.options,
+    original.snapshot(),
+    fixture.saved(),
+  );
+  const events = await restarting.reconcile();
+  expect(events).toContainEqual(
+    expect.objectContaining({ kind: "turn-completed", outcome: "interrupted" }),
+  );
+  expect(fixture.saved()?.interrupted).toBe(true);
+  // The replacement descriptor was persisted, but the caller did not apply events.
+  const retry = new AgyTmuxAdapter(
+    fixture.options,
+    restarting.snapshot(),
+    fixture.saved(),
+  );
+  expect(await retry.reconcile()).toEqual(
+    events.filter((event) => event.kind !== "input"),
+  );
+  expect(fixture.start).toHaveBeenCalledTimes(2);
+  expect(fixture.key).toHaveBeenCalledTimes(1);
+});
+
+it.each(["paste", "enter"] as const)(
+  "discards an owned draft left at %s without submitting it",
+  async (phase) => {
+    const fixture = fakePane();
+    const adapter = new AgyTmuxAdapter(fixture.options);
+    const { id } = await adapter.newSession();
+    const envelope = "[THC message marker]\n\nmultiline draft";
+    const saved = { ...adapter.snapshot(), draft: { phase, envelope } };
+    const sent = { sessionId: id, correlationId: "draft", envelope };
+    fixture.screen(
+      phase === "paste" ? "partial and clipped frame" : frame("", envelope),
+    );
+    fixture.currentProcess
+      .mockResolvedValueOnce(true)
+      .mockResolvedValueOnce(false);
+    const reopened = new AgyTmuxAdapter(fixture.options, saved, sent);
+    expect(await reopened.reconcile()).toMatchObject([
+      { outcome: "interrupted", correlationId: "draft" },
+    ]);
+    expect(fixture.run).toHaveBeenCalledWith("kill-server");
+    expect(fixture.key).not.toHaveBeenCalled();
+    expect(reopened.snapshot()).not.toHaveProperty("draft");
+    fixture.screen(frame("? for shortcuts"));
+    await expect(
+      reopened.submit({ correlationId: "next", text: "new request" }),
+    ).resolves.toEqual({ turnId: "next" });
+    expect(fixture.key).toHaveBeenCalledTimes(1);
+  },
+);
+
+it("interrupts a turn after stable transcript divergence and does not reuse that history", async () => {
+  const fixture = fakePane();
+  const adapter = new AgyTmuxAdapter(fixture.options);
+  await adapter.newSession();
+  await adapter.submit({ correlationId: "compacted", text: "do work" });
+  const oldSession = adapter.snapshot().sessionId;
+  const original = await readFile(transcriptPath(), "utf8");
+  await writeFile(
+    transcriptPath(),
+    original.replace("do work", "compacted tail"),
+  );
+  fixture.currentProcess
+    .mockResolvedValueOnce(true)
+    .mockResolvedValueOnce(false);
+  expect(await adapter.reconcile()).toMatchObject([
+    {
+      kind: "turn-completed",
+      outcome: "interrupted",
+      correlationId: "compacted",
+    },
+  ]);
+  expect(fixture.saved()?.interrupted).toBe(true);
+  expect(adapter.snapshot()).toMatchObject({
+    sessionId: oldSession,
+    existing: [conversation],
+  });
+  expect(adapter.snapshot()).not.toHaveProperty("conversation");
+  expect(fixture.start).toHaveBeenLastCalledWith(
+    expect.objectContaining({ argv: [native, "--mode", "auto"] }),
+  );
   expect(fixture.key).toHaveBeenCalledTimes(1);
 });

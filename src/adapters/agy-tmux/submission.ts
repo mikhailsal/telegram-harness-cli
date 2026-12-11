@@ -17,6 +17,7 @@ export const submissionSchema = z.strictObject({
   envelope: z.string().min(1),
   before: pointSchema.optional(),
   confirmed: pointSchema.optional(),
+  interrupted: z.literal(true).optional(),
   existing: z.array(z.uuid()).optional(),
 });
 export type Submission = z.infer<typeof submissionSchema>;

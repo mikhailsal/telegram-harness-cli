@@ -341,7 +341,10 @@ async function installForInit(
         // Older builds reject this key even when another harness is active.
         ...(config.claudecode ? (["claudecode"] as const) : []),
       ],
-      requireAgyTmux: config.harness === "agy" && config.agy.adapter === "tmux",
+      // A switch pins the build before replacing the project configuration.
+      requireAgyTmux: [prior, config].some(
+        (value) => value?.agy.adapter === "tmux",
+      ),
       requireCurrentSchema: args.flags.has("require-first-answer"),
     },
     await packageVersion(deps.packageRoot),

@@ -59,6 +59,11 @@ answers from Antigravity's local full JSONL transcript without invoking ACP.
 It never resends an ambiguous input after a restart. The adapter was designed
 against the [Antigravity 1.5.27 TUI probe](spikes/agy-tmux.md). A changed or
 missing transcript is not replaced with a guessed answer from the screen.
+If the bridge leaves an unfinished paste, it replaces its own pane without
+submitting the draft. If Antigravity rewrites the transcript so the bridge can
+no longer verify its history, the active turn is interrupted and the next task
+starts in a fresh Antigravity conversation. For a harness or adapter switch,
+the chosen CLI build must read both the old and new project configurations.
 
 This mode only supports `danger-full-access`. Antigravity's terminal settings
 apply; the bridge cannot answer tool prompts. `thc attach` is read-only for

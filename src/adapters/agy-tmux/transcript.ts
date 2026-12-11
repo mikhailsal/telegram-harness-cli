@@ -102,13 +102,15 @@ export async function conversations(root: string): Promise<string[]> {
   }
 }
 
+export class TranscriptDivergedError extends Error {}
+
 export function checkPoint(rows: readonly Step[], before?: Point): void {
   if (
     before &&
     rows.find((row) => row.step_index === before.index)?.digest !==
       before.digest
   )
-    throw new Error(
+    throw new TranscriptDivergedError(
       "Antigravity transcript history changed; input will not be replayed",
     );
 }
