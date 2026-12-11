@@ -84,6 +84,28 @@ it("guards captured composer frames without reading the answer from the screen",
   );
 });
 
+it("accepts minimal readiness and paste frames without treating an unknown footer as idle", () => {
+  const [draft, busy] = frames.map((frame) => frame.pane);
+  const rule = "─".repeat(160);
+  const minimal = [rule, ">", rule, "? for shortcuts"].join("\n");
+  expect(idle(minimal)).toBe(true);
+  expect(idle(minimal.replace("? for shortcuts", "esc to cancel"))).toBe(false);
+  expect(composer(busy?.replace(/ +auto · [^\n]+/u, "") ?? "")?.hint).toBe(
+    "esc to cancel",
+  );
+  expect(
+    idle(minimal.replace("? for shortcuts", "Waiting for confirmation")),
+  ).toBe(false);
+  expect(idle(minimal.replace("? for shortcuts", ""))).toBe(false);
+  expect(idle(minimal.replace(">", "> unsubmitted draft"))).toBe(false);
+  const pastedFrame = draft?.replace(/ +auto · [^\n]+/u, "") ?? "";
+  expect(pasted(pastedFrame, sent.envelope)).toBe(true);
+  expect(pasted(pastedFrame, sent.envelope + " extra text")).toBe(false);
+  expect(
+    pasted(pastedFrame + "\nWaiting for confirmation", sent.envelope),
+  ).toBe(false);
+});
+
 it("binds the exact wrapped request and ignores progress and manual input", async () => {
   await save(unrelated, 8, records.replaceAll("owned00002", "notours02"));
   await save(conversation, 4);
