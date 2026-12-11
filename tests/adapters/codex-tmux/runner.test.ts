@@ -246,3 +246,21 @@ it("loads bracketed paste via stdin and checks tmux exit status", async () => {
   state.failure = true;
   await expect(runner.run("capture-pane")).rejects.toThrow("tmux failed");
 });
+
+it("does not mutate the pane when the caller closes during the asynchronous guard", async () => {
+  const runner = new TmuxRunner("thc-owned");
+  const closed = new Error("closed");
+  const requireOpen = vi
+    .fn()
+    .mockImplementationOnce(() => undefined)
+    .mockImplementation(() => {
+      throw closed;
+    });
+  await expect(
+    runner.paste(identity, "abandoned draft", requireOpen),
+  ).rejects.toBe(closed);
+  expect(state.calls.some((args) => args.includes("load-buffer"))).toBe(true);
+  expect(state.calls.some((args) => args.includes("paste-buffer"))).toBe(false);
+  await expect(runner.key(identity, "Enter", requireOpen)).rejects.toBe(closed);
+  expect(state.calls.some((args) => args.includes("send-keys"))).toBe(false);
+});

@@ -19,7 +19,11 @@ it("reattaches to a live pane, waits for final stability and delivers the persis
     await first.submit({ correlationId: "initial", text: "hello\nworld" }),
   ).toEqual({ turnId: "initial" });
   expect(first.snapshot()).toMatchObject({ sessionId: id, conversation });
-  expect(fixture.key).toHaveBeenCalledExactlyOnceWith(pane, "Enter");
+  expect(fixture.key).toHaveBeenCalledExactlyOnceWith(
+    pane,
+    "Enter",
+    expect.any(Function),
+  );
   expect(fixture.start).toHaveBeenCalledExactlyOnceWith(
     expect.objectContaining({
       argv: [native, "--mode", "auto"],

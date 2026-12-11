@@ -178,14 +178,18 @@ export class AgyTmuxAdapter implements HarnessAdapter {
         ...this.snapshot(),
         draft: { envelope: sent.envelope, phase: "paste" },
       });
-      await runner.paste(pane, sent.envelope);
+      await runner.paste(pane, sent.envelope, () => {
+        this.requireOpen();
+      });
       await this.waitScreen((screen) => pasted(screen, sent.envelope));
       this.requireOpen();
       this.save({
         ...this.snapshot(),
         draft: { envelope: sent.envelope, phase: "enter" },
       });
-      await runner.key(pane, "Enter");
+      await runner.key(pane, "Enter", () => {
+        this.requireOpen();
+      });
       await this.waitReceipt(sent);
       return { turnId: sent.correlationId };
     } catch (error) {

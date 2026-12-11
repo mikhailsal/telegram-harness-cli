@@ -113,14 +113,25 @@ export class TmuxRunner {
     if ((await realpath(`/proc/${identity.pid}/cwd`)) !== cwd)
       throw new Error("tmux pane workspace changed");
   }
-  async paste(identity: PaneIdentity, text: string): Promise<void> {
+  async paste(
+    identity: PaneIdentity,
+    text: string,
+    requireOpen?: () => void,
+  ): Promise<void> {
     await this.guard(identity);
+    requireOpen?.();
     await this.load(text);
     await this.guard(identity);
+    requireOpen?.();
     await this.run("paste-buffer", "-d", "-p", "-t", identity.paneId);
   }
-  async key(identity: PaneIdentity, key: string): Promise<void> {
+  async key(
+    identity: PaneIdentity,
+    key: string,
+    requireOpen?: () => void,
+  ): Promise<void> {
     await this.guard(identity);
+    requireOpen?.();
     await this.run("send-keys", "-t", identity.paneId, key);
   }
   async load(text: string): Promise<void> {
