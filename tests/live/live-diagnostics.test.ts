@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { expect, it } from "vitest";
 import { saveFailure } from "./live-diagnostics.ts";
-import { TmuxRunner } from "../../src/adapters/codex-tmux/runner.ts";
+import { TmuxRunner } from "../../src/adapters/tmux-runner.ts";
 import type { CodexTmuxAdapter } from "../../src/adapters/codex-tmux/index.ts";
 import { vi } from "vitest";
 

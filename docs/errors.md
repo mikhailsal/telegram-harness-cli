@@ -23,8 +23,8 @@ No `.thc` directory was found. Change to the agent folder or run `thc init`.
 
 The configuration or token is invalid. Run `thc doctor` and fix the reported
 configuration before restarting. `thc init` also reports it when `--user-id`,
-`--token-file` or, on the same harness, `--sandbox` contradicts the saved
-configuration. Edit `.thc/config.json`, then run `thc stop` and `thc init` so
+`--token-file`, or `--sandbox` when keeping the same harness and adapter,
+contradicts the saved configuration. Edit `.thc/config.json`, then run `thc stop` and `thc init` so
 the running bridge restarts with the edit.
 
 ## E_TIME_FORMAT

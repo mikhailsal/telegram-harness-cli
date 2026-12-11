@@ -2,7 +2,12 @@ import { readFile, realpath } from "node:fs/promises";
 import { isAbsolute, join, resolve } from "node:path";
 import { loadConfig, parseConfig, type Config } from "../core/config.js";
 import { hasTrustedClaudeOnPath } from "../harnesses/claude-policy.js";
-import { harnessIds, type HarnessId } from "../harnesses/ids.js";
+import {
+  agyModes,
+  harnessIds,
+  type AgyMode,
+  type HarnessId,
+} from "../harnesses/ids.js";
 import { openStore, readStoreIdentity } from "../store/index.js";
 import type { Arguments } from "./arguments.js";
 import { flag } from "./arguments.js";
@@ -122,6 +127,28 @@ export function requestedHarness(args: Arguments): HarnessId | undefined {
   return harness === undefined ? undefined : harnessByName(harness);
 }
 
+export function requestedAgyMode(
+  args: Arguments,
+  harness: HarnessId | undefined,
+): AgyMode | undefined {
+  const mode = flag(args, "agy-adapter");
+  if (mode === undefined) return;
+  const valid = agyModes.find((value) => value === mode);
+  if (harness === "agy" && valid) return valid;
+  throw new CliError(
+    "E_USAGE",
+    "Use --agy-adapter acp | tmux with --harness agy",
+    "thc init --help",
+    2,
+  );
+}
+export function changesHarness(args: Arguments, prior?: Config): boolean {
+  const target = requestedHarness(args);
+  const mode = requestedAgyMode(args, target ?? prior?.harness);
+  if (!prior) return false;
+  if (target !== undefined && target !== prior.harness) return true;
+  return mode !== undefined && mode !== prior.agy.adapter;
+}
 export async function chooseHarness(
   requested: HarnessId | undefined,
   directory: string,
@@ -150,12 +177,14 @@ export function switchedConfig(
   args: Arguments,
   prior?: Config,
 ): Config | undefined {
-  const harness = requestedHarness(args);
-  if (!prior || !harness || prior.harness === harness) return;
+  if (!prior || !changesHarness(args, prior)) return;
+  const harness = requestedHarness(args) ?? prior.harness;
+  const mode = requestedAgyMode(args, harness);
   const config = parseConfig({
     ...prior,
     harness,
     sandbox: flag(args, "sandbox") ?? prior.sandbox,
+    agy: { ...prior.agy, adapter: mode ?? prior.agy.adapter },
   });
   // Older compatible releases reject the Claude-specific config key.
   if (prior.harness === "claudecode") delete config.claudecode;

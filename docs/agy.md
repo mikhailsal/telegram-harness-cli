@@ -41,7 +41,39 @@ installed version, the ACP handshake result, and the configured tool
 permission setting. The bridge uses your default Antigravity conversation
 store.
 
-## Sandbox modes
+## Use the tmux adapter
+
+Install `tmux` and open `agy` once in the project to sign in, finish onboarding,
+trust the project, and clear any first-run prompts. Exit that terminal, then run:
+
+```bash
+thc init --harness agy --agy-adapter tmux --sandbox danger-full-access
+```
+
+On an existing idle project this starts a new conversation and preserves
+Telegram history. Switch back with `thc init --harness agy --agy-adapter acp`;
+add `--sandbox` to change the policy while switching. ACP remains the default.
+
+The native terminal receives Telegram input through tmux. The bridge reads
+answers from Antigravity's local full JSONL transcript without invoking ACP.
+It never resends an ambiguous input after a restart. The adapter was designed
+against the [Antigravity 1.5.27 TUI probe](spikes/agy-tmux.md). A changed or
+missing transcript is not replaced with a guessed answer from the screen.
+If the bridge leaves an unfinished paste, it replaces its own pane without
+submitting the draft. If Antigravity rewrites the transcript so the bridge can
+no longer verify its history, the active turn is interrupted and the next task
+starts in a fresh Antigravity conversation. If the rewrite happens between
+turns, the bridge opens that fresh conversation before sending the queued
+request. For a harness or adapter switch,
+the chosen CLI build must read both the old and new project configurations.
+
+This mode only supports `danger-full-access`. Antigravity's terminal settings
+apply; the bridge cannot answer tool prompts. `thc attach` is read-only for
+this adapter. Telegram approvals, `/stop`, `/model`, `/effort`, `/usage`,
+`/fast`, `/compact` and steering are unavailable in tmux. Use ACP if you need
+restricted tool policies, interactive attach, or Telegram approvals.
+
+## ACP sandbox modes
 
 Antigravity can reach the network in all three modes. The bridge reports this
 during setup and in Telegram's `/status`.
@@ -61,7 +93,7 @@ restricted modes and `auto` for `danger-full-access` as it opens or resumes a
 conversation.
 See [Antigravity CLI permissions](https://antigravity.google/docs/cli-permissions).
 
-## Work in the terminal
+## Work in the terminal with ACP
 
 Once the running bridge opens a conversation, use `thc attach` to wait for the
 current turn to finish and open the same conversation in the Antigravity

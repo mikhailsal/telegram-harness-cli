@@ -242,7 +242,7 @@ async function serve(
   });
   ctx.rotateSession = (updateId) => supervisor.rotate(updateId);
   const handoff =
-    ctx.config.harness === "agy"
+    ctx.config.harness === "agy" && ctx.config.agy.adapter === "acp"
       ? new AgyAttachHandoff(ctx.directory, {
           park: (now) => supervisor.parkForAttach(now),
           resume: () => supervisor.resumeAfterAttach(),

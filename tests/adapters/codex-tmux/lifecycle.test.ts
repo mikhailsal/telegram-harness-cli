@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
 import { CodexTmuxAdapter } from "../../../src/adapters/codex-tmux/index.ts";
-import { TmuxRunner } from "../../../src/adapters/codex-tmux/runner.ts";
+import { TmuxRunner } from "../../../src/adapters/tmux-runner.ts";
 import * as restore from "../../../src/adapters/codex-tmux/restore.ts";
 
 afterEach(() => {

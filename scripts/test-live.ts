@@ -11,6 +11,7 @@ import {
   worktreeFingerprint,
 } from "./release.ts";
 import type { BuildResult, LiveRecord } from "./release.ts";
+import { runAgyTmuxLive } from "./live-agy-tmux.ts";
 import { runAgyLive } from "./live-agy.ts";
 import { codexModes, type CodexMode } from "../src/harnesses/ids.ts";
 
@@ -127,9 +128,9 @@ function operations(): AcceptanceOperations {
   };
 }
 const usage =
-  "Usage: npm run test:live -- [--harness codex|agy] [--offline] [--allow-dirty] [--model <id>] [--effort <level>]";
+  "Usage: npm run test:live -- [--harness codex|agy|agy-tmux] [--offline] [--allow-dirty] [--model <id>] [--effort <level>]";
 export function liveHarness(args: string[]): {
-  harness: "codex" | "agy";
+  harness: "codex" | "agy" | "agy-tmux";
   offline: boolean;
   args: string[];
 } {
@@ -140,12 +141,15 @@ export function liveHarness(args: string[]): {
   const offline = rest.includes("--offline");
   if (index === -1 && inline === -1) return { harness: "codex", offline, args };
   const value = index !== -1 ? rest[index + 1] : rest[inline]?.slice(10);
-  if (value !== "codex" && value !== "agy") throw new Error(usage);
+  const harness = (["codex", "agy", "agy-tmux"] as const).find(
+    (mode) => mode === value,
+  );
+  if (!harness) throw new Error(usage);
   const kept = rest.slice();
   if (index !== -1) kept.splice(index, 2);
   else kept.splice(inline, 1);
   if (offline) kept.splice(kept.indexOf("--offline"), 1);
-  return { harness: value, offline, args: [...args.slice(0, 2), ...kept] };
+  return { harness, offline, args: [...args.slice(0, 2), ...kept] };
 }
 /** Offline ACP acceptance: no model, login, Telegram, or release receipt. */
 export function runAgyAcceptance(
@@ -276,6 +280,11 @@ export async function runLive(
   ops: AcceptanceOperations = operations(),
 ): Promise<boolean> {
   const selected = liveHarness(args);
+  if (selected.harness === "agy-tmux") {
+    if (selected.offline || selected.args.length !== 2) throw new Error(usage);
+    await runAgyTmuxLive();
+    return true;
+  }
   if (selected.harness === "agy") {
     try {
       if (selected.offline) runAgyAcceptance(args);
@@ -289,6 +298,13 @@ export async function runLive(
     }
   }
   if (selected.offline) throw new Error(usage);
+  return runCodexLive(selected.args, ops);
+}
+
+async function runCodexLive(
+  args: string[],
+  ops: AcceptanceOperations,
+): Promise<boolean> {
   const record = newRecord(),
     state: { build?: BuildResult } = {};
   await mkdir(".quality", { recursive: true });
@@ -297,7 +313,7 @@ export async function runLive(
   });
   let passed = false;
   try {
-    await runAcceptance(record, state, selected.args, ops);
+    await runAcceptance(record, state, args, ops);
     passed = true;
   } catch (error) {
     console.error(

@@ -23,6 +23,8 @@ export const catalog = {
     agyReconnecting: "🔌 Antigravity unavailable, reconnecting",
     interrupted: "⚠️ Codex interrupted the task",
     agyInterrupted: "⚠️ The Antigravity task was interrupted",
+    agyTmuxStopUnsupported:
+      "Antigravity tmux cannot interrupt a turn from Telegram.",
     interruptedRestart: "⚠️ Task interrupted when the bridge restarted",
     failed: "⚠️ Task failed. Details: thc doctor",
     down: "⚠️ Bridge is not working",
@@ -58,6 +60,9 @@ export const catalog = {
     agyCompactUnsupported: "Antigravity ACP does not support /compact.",
     agyFastUnsupported: "Antigravity ACP does not support /fast.",
     agyNetwork: "Network: open (agy)",
+    agyTmuxWelcome:
+      "Connected to Antigravity tmux. Send a task or file. Messages wait in the queue. Use /status to check the bridge or /new to start a conversation.",
+    agyTmuxQueueOnly: "Antigravity tmux queues follow-up messages.",
     agyWelcome:
       "Connected to Antigravity. Send a task or file. Use /mode for follow-ups and /model or /effort to change agent settings.",
     claudeWelcome:
@@ -141,6 +146,8 @@ export const catalog = {
     agyReconnecting: "🔌 Antigravity недоступен, переподключаюсь",
     interrupted: "⚠️ Codex прервал задачу",
     agyInterrupted: "⚠️ Задача Antigravity прервана",
+    agyTmuxStopUnsupported:
+      "В режиме Antigravity tmux нельзя прервать ход из Telegram.",
     interruptedRestart: "⚠️ Задача прервалась при перезапуске моста",
     failed: "⚠️ Задача не завершилась. Подробности: thc doctor",
     down: "⚠️ Мост не работает",
@@ -175,6 +182,9 @@ export const catalog = {
     agyCompactUnsupported: "Antigravity ACP не поддерживает /compact.",
     agyFastUnsupported: "Antigravity ACP не поддерживает /fast.",
     agyNetwork: "Сеть: открыта (agy)",
+    agyTmuxWelcome:
+      "Подключён к Antigravity tmux. Пришли задачу или файл. Сообщения ждут в очереди. /status показывает состояние моста, /new начинает новый разговор.",
+    agyTmuxQueueOnly: "Antigravity tmux ставит дополнения в очередь.",
     agyWelcome:
       "Подключён к Antigravity. Пришли задачу или файл. Режим дополнений меняет /mode, настройки агента — /model и /effort.",
     claudeWelcome:

@@ -38,12 +38,14 @@ import {
 import {
   alreadyRunning,
   assertSettingsMatch,
+  changesHarness,
   chooseHarness,
   configuredDirectory,
   installedTarget,
   loadPriorConfig,
   markFirstRun,
   onboardingFor,
+  requestedAgyMode,
   requestedHarness,
   switchedConfig,
   type Onboarding,
@@ -119,11 +121,14 @@ async function configForInit(
     deps,
     "Sandbox (read-only, workspace-write, or danger-full-access): ",
   );
+  const harness = await chooseHarness(requestedHarness(args), directory, deps);
+  const agyMode = requestedAgyMode(args, harness);
   const parsed = configSchema.safeParse({
     token: { file: token },
     allowlist: [userId],
     sandbox,
-    harness: await chooseHarness(requestedHarness(args), directory, deps),
+    harness,
+    ...(agyMode ? { agy: { adapter: agyMode } } : {}),
   });
   if (!parsed.success)
     throw new CliError(
@@ -217,6 +222,7 @@ export async function init(
     "user-id",
     "sandbox",
     "harness",
+    "agy-adapter",
     "yes",
     "no-start",
     "update",
@@ -253,8 +259,7 @@ async function initialize(
   directory: string,
 ): Promise<void> {
   const prior = await loadPriorConfig(args, directory);
-  const target = requestedHarness(args);
-  const switching = Boolean(prior && target && target !== prior.harness);
+  const switching = changesHarness(args, prior);
   if (prior) assertSettingsMatch(args, prior, directory, switching);
   if (
     prior &&
@@ -322,7 +327,7 @@ async function installForInit(
   config: Awaited<ReturnType<typeof loadConfig>>,
   prior: Awaited<ReturnType<typeof loadConfig>> | undefined,
 ): Promise<string> {
-  const switching = prior !== undefined && prior.harness !== config.harness;
+  const switching = changesHarness(args, prior);
   const installer = switching ? prepareInstall : install;
   const version = await installer(
     {
@@ -336,12 +341,17 @@ async function installForInit(
         // Older builds reject this key even when another harness is active.
         ...(config.claudecode ? (["claudecode"] as const) : []),
       ],
+      // A switch pins the build before replacing the project configuration.
+      requireAgyTmux: [prior, config].some(
+        (value) => value?.agy.adapter === "tmux",
+      ),
       requireCurrentSchema: args.flags.has("require-first-answer"),
     },
     await packageVersion(deps.packageRoot),
     await installedTarget(args, directory, prior !== undefined),
   );
-  if (switching) await switchHarness(directory, prior, config, version, deps);
+  if (switching && prior)
+    await switchHarness(directory, prior, config, version, deps);
   return version;
 }
 

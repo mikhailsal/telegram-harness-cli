@@ -16,6 +16,7 @@ export interface InstallPaths {
   packageRoot: string;
   exec?: CliDependencies["exec"];
   requiredHarnesses?: readonly HarnessId[];
+  requireAgyTmux?: boolean;
   requireCurrentSchema?: boolean;
   /** The Node the managed command runs on; defaults to the current one. */
   execPath?: string;
@@ -108,7 +109,7 @@ async function writeShim(home: string, execPath: string): Promise<void> {
 }
 async function verifyPackage(
   root: string,
-  requiredHarnesses: readonly HarnessId[] = [],
+  { requiredHarnesses = [], requireAgyTmux }: InstallPaths,
 ): Promise<void> {
   for (const path of ["dist/cli/main.js", "package.json"]) {
     if (!(await exists(join(root, path))))
@@ -119,6 +120,16 @@ async function verifyPackage(
         4,
       );
   }
+  if (
+    requireAgyTmux &&
+    !(await exists(join(root, "dist/harnesses/agy-tmux.js")))
+  )
+    throw new CliError(
+      "E_DEPENDENCY",
+      "The selected CLI package does not support Antigravity tmux",
+      "Install a build with Antigravity tmux support and run thc init --update",
+      4,
+    );
   // A cached build with the same version may predate a new harness.
   for (const harness of new Set(requiredHarnesses)) {
     if (
@@ -175,10 +186,10 @@ async function installCurrent(
         "thc init --update",
         4,
       );
-    await verifyPackage(destination, paths.requiredHarnesses);
+    await verifyPackage(destination, paths);
     return;
   }
-  await verifyPackage(paths.packageRoot, paths.requiredHarnesses);
+  await verifyPackage(paths.packageRoot, paths);
   await mkdir(root, { recursive: true });
   const temp = join(root, `.install-${randomUUID()}`);
   await mkdir(temp, { mode: 0o700 });
@@ -249,7 +260,7 @@ export async function prepareInstall(
         "thc init --update",
         4,
       );
-    await verifyPackage(join(root, version), paths.requiredHarnesses);
+    await verifyPackage(join(root, version), paths);
   } else
     await withSetupLock(paths.home, "installation", () =>
       installCurrent(paths, version),

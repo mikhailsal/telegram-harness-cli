@@ -3,6 +3,16 @@
 All notable changes to `thc` are listed here. Versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- Use Antigravity's native terminal from Telegram with
+  `thc init --harness agy --agy-adapter tmux --sandbox danger-full-access`.
+  The bridge reads responses from the local transcript without ACP and does
+  not resend ambiguous input after a restart. ACP remains the default.
+  See [Antigravity setup](docs/agy.md#use-the-tmux-adapter).
+
 ## [0.5.0] - 2026-12-09
 
 ### Added

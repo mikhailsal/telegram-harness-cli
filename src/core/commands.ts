@@ -33,6 +33,12 @@ export class Commands {
   }
   private readonly ctx: RuntimeContext;
   private readonly delivery: CommandDelivery;
+  private get agyTmux(): boolean {
+    return (
+      this.ctx.config.harness === "agy" &&
+      this.ctx.config.agy.adapter === "tmux"
+    );
+  }
   async run(event: Command): Promise<void> {
     const active = this.ctx.store.listTurns([
       "submitting",
@@ -40,7 +46,7 @@ export class Commands {
       "uncertain",
     ]);
     if (event.command === "stop") {
-      this.stop(active);
+      await this.handleStop(event, active);
       return;
     }
     if (event.command === "new") {
@@ -86,6 +92,7 @@ export class Commands {
   private welcome(event: Command): string {
     const strings = catalog[event.language];
     if (this.ctx.config.harness === "claudecode") return strings.claudeWelcome;
+    if (this.agyTmux) return strings.agyTmuxWelcome;
     return this.ctx.config.harness === "agy"
       ? strings.agyWelcome
       : strings.welcome;
@@ -98,7 +105,10 @@ export class Commands {
       await this.reply(event, catalog[event.language].claudeUnsupported);
     else if (event.command === "format") await showFormat(this.ctx, event);
     else if (event.command === "fast" && this.ctx.config.harness === "agy")
-      await this.reply(event, catalog[event.language].agyFastUnsupported);
+      await this.reply(
+        event,
+        this.agyLabel(catalog[event.language].agyFastUnsupported),
+      );
     else if (["model", "effort", "fast"].includes(event.command))
       await runSettingsCommand(this.ctx, this.delivery.serialize, event);
     else return false;
@@ -131,7 +141,7 @@ export class Commands {
       await this.reply(
         event,
         this.ctx.config.harness === "agy"
-          ? strings.agyCompactUnsupported
+          ? this.agyLabel(strings.agyCompactUnsupported)
           : this.ctx.config.harness === "claudecode"
             ? strings.claudeUnsupported
             : strings.compactRejected,
@@ -190,12 +200,17 @@ export class Commands {
     ]);
     const mode = effectiveSettings(this.ctx, event.chatId).mode;
     const modeLabel =
-      mode === "steer" ? strings.chooseSteer : strings.chooseQueue;
+      !this.agyTmux && mode === "steer"
+        ? strings.chooseSteer
+        : strings.chooseQueue;
     const session = this.ctx.store.getSession(this.ctx.sessionId);
     const update = await this.availableUpdate();
     const { harness, codex } = this.ctx.config;
     const label = {
-      agy: "Antigravity ACP",
+      agy:
+        this.ctx.config.agy.adapter === "tmux"
+          ? "Antigravity tmux"
+          : "Antigravity ACP",
       codex: codex.adapter,
       claudecode: "Claude Code",
     }[harness];
@@ -230,6 +245,16 @@ export class Commands {
       return;
     }
   }
+  private async handleStop(event: Command, active: Turn[]): Promise<void> {
+    if (this.agyTmux)
+      await this.reply(event, catalog[event.language].agyTmuxStopUnsupported);
+    else this.stop(active);
+  }
+  private agyLabel(text: string): string {
+    return this.agyTmux
+      ? text.replace("Antigravity ACP", "Antigravity tmux")
+      : text;
+  }
   private stop(active: Turn[]): void {
     for (const turn of this.ctx.store.listTurns(["queued"])) {
       if (turn.entityId !== this.ctx.entityId) continue;
@@ -247,6 +272,10 @@ export class Commands {
     const strings = catalog[event.language];
     if (this.ctx.config.harness === "claudecode") {
       await this.reply(event, strings.claudeQueueOnly);
+      return;
+    }
+    if (this.agyTmux) {
+      await this.reply(event, strings.agyTmuxQueueOnly);
       return;
     }
     if (mode !== "queue" && mode !== "steer") {
@@ -307,7 +336,7 @@ export class Commands {
           row.chatId === event.chatId &&
           row.messageId === event.messageId,
       );
-    if (!card) {
+    if (!card || this.agyTmux) {
       await this.ctx.channel.answerCallback(
         event.callbackId,
         catalog[event.language].stale,

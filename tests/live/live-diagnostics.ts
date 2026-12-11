@@ -2,7 +2,7 @@ import { existsSync } from "node:fs";
 import { chmod, mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { backup, DatabaseSync } from "node:sqlite";
-import { TmuxRunner } from "../../src/adapters/codex-tmux/runner.ts";
+import { TmuxRunner } from "../../src/adapters/tmux-runner.ts";
 import { inspect } from "./live-runtime.ts";
 import type { Resources } from "./live-setup.ts";
 

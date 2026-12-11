@@ -263,6 +263,11 @@ export class TurnEngine {
   private async stopActive(
     event: Extract<ChannelEvent, { kind: "generation-stopped" }>,
   ): Promise<void> {
+    if (
+      this.ctx.config.harness === "agy" &&
+      this.ctx.config.agy.adapter === "tmux"
+    )
+      return;
     const turn = activeTurn(this.ctx);
     if (
       !turn ||

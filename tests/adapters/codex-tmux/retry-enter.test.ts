@@ -13,7 +13,7 @@ import {
   CodexTmuxAdapter,
   SubmitUncertainError,
 } from "../../../src/adapters/codex-tmux/index.ts";
-import { TmuxRunner } from "../../../src/adapters/codex-tmux/runner.ts";
+import { TmuxRunner } from "../../../src/adapters/tmux-runner.ts";
 afterEach(() => vi.restoreAllMocks());
 type Scenario = "dropped" | "empty" | "busy" | "edited" | "late";
 async function setupAdapter(home: string) {

@@ -1,33 +1,21 @@
 import { execFile as execFileCallback, spawn } from "node:child_process";
 import { readFile, realpath } from "node:fs/promises";
 import { promisify } from "node:util";
-import type { HarnessSettings } from "../contract.ts";
 
 const execFile = promisify(execFileCallback);
-/** Launch-time `-c` overrides; a JSON string is also a valid TOML string. */
-function settingsArguments(settings: HarnessSettings): string[] {
-  return [
-    ...(settings.model
-      ? ["-c", `model=${JSON.stringify(settings.model)}`]
-      : []),
-    ...(settings.effort
-      ? ["-c", `model_reasoning_effort=${JSON.stringify(settings.effort)}`]
-      : []),
-  ];
-}
+
 export interface PaneIdentity {
   paneId: string;
   pid: string;
   executable: string;
   startTime: string;
 }
-export interface Launch {
+export interface TmuxLaunch {
+  session: string;
   cwd: string;
-  home: string;
-  executable: string;
-  sandbox: string;
-  originator: string;
-  settings?: HarnessSettings | undefined;
+  argv: readonly [executable: string, ...args: string[]];
+  sessionEnv?: Readonly<Record<string, string>>;
+  ignoreUserConfig?: boolean;
 }
 export class TmuxRunner {
   readonly server: string;
@@ -43,48 +31,44 @@ export class TmuxRunner {
     });
     return stdout;
   }
-  async start(launch: Launch): Promise<PaneIdentity> {
-    const { cwd, home, executable, sandbox, originator } = launch;
+  async start(launch: TmuxLaunch): Promise<PaneIdentity> {
+    const { session, cwd, argv, sessionEnv } = launch;
     await this.run(
+      ...(launch.ignoreUserConfig ? ["-f", "/dev/null"] : []),
       "new-session",
       "-d",
       "-s",
-      "codex",
+      session,
       "-x",
       "160",
       "-y",
       "40",
       "-c",
       cwd,
-      "-e",
-      `CODEX_HOME=${home}`,
-      "-e",
-      `CODEX_INTERNAL_ORIGINATOR_OVERRIDE=${originator}`,
-      executable,
-      "--no-daemon",
-      "-c",
-      "check_for_update_on_startup=false",
-      "-a",
-      "never",
-      "-s",
-      sandbox,
-      ...settingsArguments(launch.settings ?? {}),
+      ...Object.entries(sessionEnv ?? {}).flatMap(([key, value]) => [
+        "-e",
+        `${key}=${value}`,
+      ]),
+      ...argv,
     );
-    return this.identify(executable);
+    return this.identify(session, argv[0]);
   }
-  private async identify(executable: string): Promise<PaneIdentity> {
+  private async identify(
+    session: string,
+    executable: string,
+  ): Promise<PaneIdentity> {
     const [paneId, pid] = (
       await this.run(
         "display-message",
         "-p",
         "-t",
-        "codex",
+        session,
         "#{pane_id} #{pane_pid}",
       )
     )
       .trim()
       .split(" ");
-    if (!paneId || !pid) throw new Error("Unable to identify Codex pane");
+    if (!paneId || !pid) throw new Error("Unable to identify tmux pane");
     const expected = await realpath(executable);
     for (let attempt = 0; attempt < 100; attempt++) {
       try {
@@ -101,9 +85,7 @@ export class TmuxRunner {
       }
       await new Promise((resolve) => setTimeout(resolve, 50));
     }
-    throw new Error(
-      "Pane is not running the requested native Codex executable",
-    );
+    throw new Error("Pane is not running the requested native executable");
   }
   async guard(identity: PaneIdentity): Promise<void> {
     const value = (
@@ -120,7 +102,7 @@ export class TmuxRunner {
       (await realpath(`/proc/${identity.pid}/exe`)) !== identity.executable ||
       (await processStart(identity.pid)) !== identity.startTime
     )
-      throw new Error("Codex pane identity changed");
+      throw new Error("tmux pane identity changed");
   }
   async capture(identity: PaneIdentity): Promise<string> {
     await this.guard(identity);
@@ -129,16 +111,27 @@ export class TmuxRunner {
   async guardWorkspace(identity: PaneIdentity, cwd: string): Promise<void> {
     await this.guard(identity);
     if ((await realpath(`/proc/${identity.pid}/cwd`)) !== cwd)
-      throw new Error("Codex pane workspace changed");
+      throw new Error("tmux pane workspace changed");
   }
-  async paste(identity: PaneIdentity, text: string): Promise<void> {
+  async paste(
+    identity: PaneIdentity,
+    text: string,
+    requireOpen?: () => void,
+  ): Promise<void> {
     await this.guard(identity);
+    requireOpen?.();
     await this.load(text);
     await this.guard(identity);
+    requireOpen?.();
     await this.run("paste-buffer", "-d", "-p", "-t", identity.paneId);
   }
-  async key(identity: PaneIdentity, key: string): Promise<void> {
+  async key(
+    identity: PaneIdentity,
+    key: string,
+    requireOpen?: () => void,
+  ): Promise<void> {
     await this.guard(identity);
+    requireOpen?.();
     await this.run("send-keys", "-t", identity.paneId, key);
   }
   async load(text: string): Promise<void> {

@@ -44,8 +44,8 @@ compatible installed version. While idle, switch with `--harness codex`,
 `--harness agy`, or `--harness claudecode`, optionally setting `--sandbox`.
 For older installations, see [Antigravity setup](agy.md#switch-an-existing-project)
 and [Claude Code setup](claudecode.md#switch-an-existing-bot).
-Conflicting `--user-id`, `--token-file`, or same-harness `--sandbox` values
-return `E_CONFIG`. Edit `.thc/config.json`, then run `thc stop` and `thc init`
+Conflicting `--user-id` or `--token-file` values return `E_CONFIG`, as does a
+conflicting `--sandbox` when keeping the same harness and adapter. Edit `.thc/config.json`, then run `thc stop` and `thc init`
 to reload. `--dir PATH` selects or creates a project folder. Concurrent setups
 serialize installation and registration.
 
@@ -91,26 +91,27 @@ authorization policy if it requires administrator approval.
 ### Foreground use and preparation only
 
 `--no-start` installs the CLI and unit without enabling or starting the service.
-Setup verifies Antigravity's ACP handshake or Claude Code's version, SDK,
-and login status. For foreground use, run the following commands.
+Antigravity ACP setup checks the handshake. Tmux setup checks native `agy`,
+`tmux`, and the sandbox. Claude Code setup checks its version, SDK, and login.
 
 ```sh
 thc init --no-start
 thc start
 ```
 
-`thc start` occupies the terminal. Inspect from a second terminal and press
-Ctrl+C to stop. Claude Code in `danger-full-access` still needs a systemd user
-manager with cgroup v2 for its worker scope. To enable the background service,
-run `thc init` from the project in a working systemd user session.
+Press Ctrl+C to stop foreground mode. Claude Code in `danger-full-access`
+still needs a systemd user manager with cgroup v2. Run `thc init` in a working
+systemd user session to start the background service.
 
 ### Choosing tmux
 
-For tmux, initialize with `--no-start`, install tmux, then edit the existing
+For Codex tmux, initialize with `--no-start`, install tmux, then edit the existing
 `.thc/config.json` and change `codex.adapter` from `"protocol"` to `"tmux"`.
-Run `thc start` in the foreground, or `thc init` to start the user
-service. There is no `--adapter` initialization flag. The measured baseline
-for both adapters is documented in the [README](../README.md).
+Run `thc start` in the foreground or `thc init` for the user service.
+
+For Antigravity tmux, use
+`thc init --harness agy --agy-adapter tmux --sandbox danger-full-access`.
+See [Antigravity setup](agy.md#use-the-tmux-adapter) for preparation and switching.
 
 ### Troubleshooting
 
@@ -145,9 +146,10 @@ task itself, send `/stop` in Telegram. A daemon started by an older bridge
 still belongs to the bridge unit. Once no task is running in any Codex client
 that shares `CODEX_HOME`, run `systemctl --user stop <unit>` (find it with
 `systemctl --user list-units 'thc-*'`), `codex app-server daemon stop`, then
-`thc init`. For Codex and Antigravity, `thc attach` waits for the active turn.
-`thc attach --now` requests an interrupt when the turn is known. Continue
-Claude Code conversations in Telegram.
+`thc init`. For Codex and Antigravity ACP, `thc attach` waits for the active
+turn; `thc attach --now` requests an interrupt when the turn is known. In
+Antigravity tmux, `thc attach` is read-only even during an active turn, and
+`--now` is rejected. Continue Claude Code conversations in Telegram.
 
 With the Codex protocol adapter or Antigravity ACP, send `/usage` in Telegram
 to see the percentage used for each subscription quota window. When the
@@ -156,9 +158,9 @@ configured time zone. Codex reads quotas from app-server using its ChatGPT
 sign-in. For Codex in tmux mode, use `/status` in the Codex terminal.
 See [Antigravity setup](agy.md) for its quota support.
 
-`/mode queue|steer` controls Telegram follow-ups for Codex and Antigravity.
-Claude Code queues them. `/format rich|regular` selects the next turn's
-answer format. The mode chooser, confirmations and
+`/mode queue|steer` controls Telegram follow-ups for Codex and Antigravity
+ACP. Antigravity tmux and Claude Code queue follow-ups. `/format rich|regular`
+selects the next turn's answer format. The mode chooser, confirmations and
 Telegram status use the same names: Queue and Steer (send immediately), with
 localized explanations. Without an argument, either command opens
 a chooser. Direct arguments and button selections produce the same temporary

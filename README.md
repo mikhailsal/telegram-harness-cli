@@ -1,7 +1,7 @@
 # telegram-harness-cli
 
 `thc` connects a Telegram private chat to a long-lived console coding agent.
-The bridge supports Codex, [Antigravity over ACP](docs/agy.md), and
+The bridge supports Codex, [Antigravity over ACP or tmux](docs/agy.md), and
 [Claude Code](docs/claudecode.md). It owns the queue, delivered history, and
 recovery state.
 
@@ -98,7 +98,7 @@ See the [CLI guide](docs/cli.md) for noninteractive setup and source development
   queued or active work protects its attachments from retention cleanup.
 - Status, commands and decision cards have durable cleanup state.
 - Send [`/usage`](docs/cli.md#daily-use) in Telegram to check subscription
-  quotas for Codex app-server or Antigravity.
+  quotas for Codex app-server or Antigravity ACP.
 
 State and downloaded files live in the folder's ignored `.thc/` directory.
 Protect that directory and the bot token. A bot can retain unreceived
