@@ -62,7 +62,9 @@ missing transcript is not replaced with a guessed answer from the screen.
 If the bridge leaves an unfinished paste, it replaces its own pane without
 submitting the draft. If Antigravity rewrites the transcript so the bridge can
 no longer verify its history, the active turn is interrupted and the next task
-starts in a fresh Antigravity conversation. For a harness or adapter switch,
+starts in a fresh Antigravity conversation. If the rewrite happens between
+turns, the bridge opens that fresh conversation before sending the queued
+request. For a harness or adapter switch,
 the chosen CLI build must read both the old and new project configurations.
 
 This mode only supports `danger-full-access`. Antigravity's terminal settings

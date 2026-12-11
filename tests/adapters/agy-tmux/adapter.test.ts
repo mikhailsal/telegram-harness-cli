@@ -1,146 +1,14 @@
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { readFile, writeFile } from "node:fs/promises";
+import { expect, it } from "vitest";
+import { AgyTmuxAdapter } from "../../../src/adapters/agy-tmux/index.ts";
 import {
-  AgyTmuxAdapter,
-  type AgyTmuxOptions,
-} from "../../../src/adapters/agy-tmux/index.ts";
-import * as identity from "../../../src/adapters/agy-tmux/identity.ts";
-import type { Submission } from "../../../src/adapters/agy-tmux/submission.ts";
-import { TmuxRunner } from "../../../src/adapters/tmux-runner.ts";
-
-const conversation = "36ef532a-553a-437d-8911-f8aa0298082b";
-const native = "/native/agy";
-const pane = { paneId: "%0", pid: "145", startTime: "999", executable: native };
-const border = "─".repeat(120);
-function frame(hint: string, draft = ""): string {
-  const lines = draft.split("\n");
-  const [first, ...rest] = lines;
-  const suffix = `${hint}      auto · Gemini 4 Neon · high`;
-  return [
-    border,
-    first ? `> ${first}` : ">",
-    ...rest.map((line) => `  ${line}`),
-    border,
-    suffix,
-    "",
-  ].join("\n");
-}
-let root: string;
-beforeEach(async () => {
-  root = await mkdtemp(join(tmpdir(), "thc-agy-tmux-adapter-"));
-});
-afterEach(async () => {
-  vi.restoreAllMocks();
-  await rm(root, { recursive: true, force: true });
-});
-
-type FixtureOutcome = "input" | "answer" | "canceled";
-const results = {
-  input: [],
-  answer: [
-    {
-      step_index: 1,
-      type: "PLANNER_RESPONSE",
-      source: "MODEL",
-      status: "DONE",
-      content: "verified answer",
-    },
-  ],
-  canceled: [
-    { step_index: 1, type: "GENERIC", source: "MODEL", status: "CANCELED" },
-  ],
-};
-function transcriptPath(): string {
-  return join(
-    root,
-    conversation,
-    ".system_generated",
-    "logs",
-    "transcript_full.jsonl",
-  );
-}
-async function writeTranscript(
-  saved: Submission | undefined,
-  status: FixtureOutcome,
-): Promise<void> {
-  if (!saved)
-    throw new Error("Submission was not made durable before native input");
-  const path = transcriptPath();
-  await mkdir(dirname(path), { recursive: true });
-  const input = {
-    step_index: 0,
-    type: "USER_INPUT",
-    source: "USER_EXPLICIT",
-    status: "DONE",
-    content: `<USER_REQUEST>\n${saved.envelope}\n</USER_REQUEST>`,
-  };
-  await writeFile(
-    path,
-    [input, ...results[status]].map((step) => JSON.stringify(step)).join("\n") +
-      "\n",
-  );
-}
-
-function makeOptions(
-  saveSubmission: AgyTmuxOptions["saveSubmission"],
-): AgyTmuxOptions {
-  return {
-    cwd: root,
-    executable: native,
-    root,
-    env: { HOME: root },
-    ackMs: 250,
-    pollMs: 1,
-    saveDescriptor: vi.fn(),
-    saveSubmission,
-  };
-}
-function fakePane() {
-  let currentScreen = frame("? for shortcuts");
-  let saved: Submission | undefined;
-  const start = vi.spyOn(TmuxRunner.prototype, "start").mockResolvedValue(pane);
-  const currentProcess = vi
-    .spyOn(identity, "liveProcess")
-    .mockResolvedValue(true);
-  vi.spyOn(identity, "guardLaunch").mockResolvedValue();
-  vi.spyOn(TmuxRunner.prototype, "guardWorkspace").mockResolvedValue();
-  const run = vi.spyOn(TmuxRunner.prototype, "run").mockResolvedValue("");
-  vi.spyOn(TmuxRunner.prototype, "capture").mockImplementation(() =>
-    Promise.resolve(currentScreen),
-  );
-  const paste = vi
-    .spyOn(TmuxRunner.prototype, "paste")
-    .mockImplementation((_pane, draft) => {
-      expect(saved?.envelope).toBe(draft);
-      currentScreen = frame("", draft);
-      return Promise.resolve();
-    });
-  const options = makeOptions((submission) => {
-    saved = submission;
-  });
-  const write = (status: FixtureOutcome) => writeTranscript(saved, status);
-  const key = vi
-    .spyOn(TmuxRunner.prototype, "key")
-    .mockImplementation(async () => {
-      currentScreen = frame("esc to cancel");
-      await write("input");
-    });
-  return {
-    options,
-    start,
-    key,
-    paste,
-    currentProcess,
-    run,
-    write,
-    screen: (next: string) => {
-      currentScreen = next;
-    },
-    saved: () => saved,
-  };
-}
+  conversation,
+  fakePane,
+  frame,
+  native,
+  pane,
+  transcriptPath,
+} from "./pane.fixture.ts";
 
 it("reattaches to a live pane, waits for final stability and delivers the persisted answer after another restart", async () => {
   const fixture = fakePane();
@@ -388,4 +256,36 @@ it("interrupts a turn after stable transcript divergence and does not reuse that
     expect.objectContaining({ argv: [native, "--mode", "auto"] }),
   );
   expect(fixture.key).toHaveBeenCalledTimes(1);
+});
+
+it("keeps the next request when history is compacted between turns", async () => {
+  const fixture = fakePane();
+  const adapter = new AgyTmuxAdapter(fixture.options);
+  await adapter.newSession();
+  await adapter.submit({ correlationId: "first", text: "original input" });
+  await fixture.write("answer");
+  fixture.screen(frame("? for shortcuts"));
+  await adapter.reconcile();
+  expect(await adapter.reconcile()).toMatchObject([
+    { kind: "output" },
+    { kind: "turn-completed" },
+  ]);
+
+  const oldPath = transcriptPath();
+  const compacted = (await readFile(oldPath, "utf8")).replace(
+    "original input",
+    "summary",
+  );
+  await writeFile(oldPath, compacted);
+  fixture.currentProcess
+    .mockResolvedValueOnce(true)
+    .mockResolvedValueOnce(false);
+  const nextConversation = "4938aefc-42a6-4342-879e-88daff4c2421";
+  fixture.useConversation(nextConversation);
+  await expect(
+    adapter.submit({ correlationId: "second", text: "next request" }),
+  ).resolves.toEqual({ turnId: "second" });
+  expect(adapter.snapshot().conversation).toBe(nextConversation);
+  expect(fixture.key).toHaveBeenCalledTimes(2);
+  expect(await readFile(oldPath, "utf8")).toBe(compacted);
 });

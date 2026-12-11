@@ -137,6 +137,19 @@ export class AgyTmuxAdapter implements HarnessAdapter {
     checkPoint(rows, saved.checkpoint);
     return { ...common, before: point(last) };
   }
+  private async prepareSubmission(input: AdapterInput): Promise<Submission> {
+    try {
+      return await this.makeSubmission(input);
+    } catch (error) {
+      if (!(error instanceof TranscriptDivergedError)) throw error;
+    }
+    // The current request has not been pasted. Keep it in this submission
+    // while retiring the old history, rather than making it uncertain.
+    this.markReplacement("fresh");
+    await this.recoverPane(await liveProcess(this.snapshot().pane));
+    await this.waitScreen(idle);
+    return this.makeSubmission(input);
+  }
   async submit(input: AdapterInput): Promise<{ turnId?: string }> {
     if (
       this.current &&
@@ -149,7 +162,7 @@ export class AgyTmuxAdapter implements HarnessAdapter {
     try {
       await this.waitScreen(idle);
       this.requireAvailablePane();
-      const sent = await this.makeSubmission(input);
+      const sent = await this.prepareSubmission(input);
       const runner = this.runner();
       const { pane } = this.snapshot();
       this.options.saveSubmission(sent);
@@ -294,6 +307,7 @@ export class AgyTmuxAdapter implements HarnessAdapter {
   }
   private async inspectLive(): Promise<AdapterEvent[]> {
     await this.detectReplacement();
+    if (this.sending) return [];
     this.requireAvailablePane();
     try {
       return await this.scan(false);
@@ -330,9 +344,13 @@ export class AgyTmuxAdapter implements HarnessAdapter {
   }
   async *observe(): AsyncIterable<AdapterEvent> {
     while (!this.closed) {
-      if (!(await liveProcess(this.snapshot().pane)))
-        throw new Error("Antigravity pane exited");
-      if (!this.sending) yield* await this.inspectLive();
+      if (!this.sending) {
+        const live = await liveProcess(this.snapshot().pane);
+        if (!this.sending) {
+          if (!live) throw new Error("Antigravity pane exited");
+          yield* await this.inspectLive();
+        }
+      }
       await sleep(this.pollMs);
     }
   }
