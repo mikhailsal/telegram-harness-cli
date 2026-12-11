@@ -329,3 +329,26 @@ it("waits out an unstable snapshot before pasting the next request", async () =>
   expect(fixture.start).toHaveBeenCalledTimes(1);
   expect(fixture.key).toHaveBeenCalledTimes(2);
 });
+
+it("does not paste a queued request when the adapter closes during a snapshot read", async () => {
+  const fixture = fakePane();
+  const adapter = new AgyTmuxAdapter(fixture.options);
+  await adapter.newSession();
+  await adapter.submit({ correlationId: "first", text: "first request" });
+  await fixture.write("answer");
+  fixture.screen(frame("? for shortcuts"));
+  await adapter.reconcile();
+  await adapter.reconcile();
+  const read = history.transcript;
+  vi.spyOn(history, "transcript").mockImplementationOnce(async (...args) => {
+    await adapter.close();
+    return read(...args);
+  });
+  await expect(
+    adapter.submit({ correlationId: "closed", text: "not sent" }),
+  ).rejects.toThrow("adapter closed");
+  expect(fixture.saved()?.correlationId).toBe("first");
+  expect(fixture.paste).toHaveBeenCalledTimes(1);
+  expect(fixture.key).toHaveBeenCalledTimes(1);
+  expect(adapter.snapshot().draft).toBeUndefined();
+});

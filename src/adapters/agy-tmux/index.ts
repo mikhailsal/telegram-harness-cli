@@ -146,6 +146,7 @@ export class AgyTmuxAdapter implements HarnessAdapter {
     }
     // The current request has not been pasted. Keep it in this submission
     // while retiring the old history, rather than making it uncertain.
+    this.requireOpen();
     this.markReplacement("fresh");
     await this.recoverPane(await liveProcess(this.snapshot().pane));
     await this.waitScreen(idle);
@@ -172,12 +173,14 @@ export class AgyTmuxAdapter implements HarnessAdapter {
       this.emittedInput = false;
       if (!idle(await this.guardedScreen()))
         throw new Error("Antigravity composer changed before paste");
+      this.requireOpen();
       this.save({
         ...this.snapshot(),
         draft: { envelope: sent.envelope, phase: "paste" },
       });
       await runner.paste(pane, sent.envelope);
       await this.waitScreen((screen) => pasted(screen, sent.envelope));
+      this.requireOpen();
       this.save({
         ...this.snapshot(),
         draft: { envelope: sent.envelope, phase: "enter" },
@@ -284,6 +287,9 @@ export class AgyTmuxAdapter implements HarnessAdapter {
   }
   private markReplacement(kind: "resume" | "fresh"): void {
     this.save({ ...this.snapshot(), replacement: kind });
+  }
+  private requireOpen(): void {
+    if (this.closed) throw new Error("Antigravity tmux adapter closed");
   }
   private requireAvailablePane(): void {
     if (this.snapshot().replacement)

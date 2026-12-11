@@ -88,6 +88,7 @@ export async function waitForCheckpoint(
   const deadline = performance.now() + timeoutMs;
   do {
     const rows = await transcript(root, conversation);
+    if (closed()) break;
     const last = rows?.at(-1);
     if (rows && last) {
       checkPoint(rows, checkpoint);
