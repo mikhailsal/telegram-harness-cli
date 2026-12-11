@@ -44,8 +44,8 @@ compatible installed version. While idle, switch with `--harness codex`,
 `--harness agy`, or `--harness claudecode`, optionally setting `--sandbox`.
 For older installations, see [Antigravity setup](agy.md#switch-an-existing-project)
 and [Claude Code setup](claudecode.md#switch-an-existing-bot).
-Conflicting `--user-id`, `--token-file`, or same-harness `--sandbox` values
-return `E_CONFIG`. Edit `.thc/config.json`, then run `thc stop` and `thc init`
+Conflicting `--user-id` or `--token-file` values return `E_CONFIG`, as does a
+conflicting `--sandbox` when keeping the same harness and adapter. Edit `.thc/config.json`, then run `thc stop` and `thc init`
 to reload. `--dir PATH` selects or creates a project folder. Concurrent setups
 serialize installation and registration.
 
