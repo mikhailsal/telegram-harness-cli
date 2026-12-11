@@ -14,6 +14,7 @@ import {
   findReceipt,
   finishEvents,
   inputEvent,
+  waitForCheckpoint,
   type Receipt,
   type Submission,
 } from "./submission.ts";
@@ -23,12 +24,7 @@ import {
   hasWritableClient,
   replacePane,
 } from "./native.ts";
-import {
-  checkPoint,
-  point,
-  transcript,
-  TranscriptDivergedError,
-} from "./transcript.ts";
+import { point, TranscriptDivergedError } from "./transcript.ts";
 
 export interface AgyTmuxOptions {
   cwd: string;
@@ -130,12 +126,17 @@ export class AgyTmuxAdapter implements HarnessAdapter {
     };
     if (!saved.conversation)
       return { ...common, existing: saved.existing ?? [] };
-    const rows = await transcript(this.options.root, saved.conversation);
-    const last = rows?.at(-1);
-    if (!rows || !last)
-      throw new Error("Bound Antigravity transcript is unavailable");
-    checkPoint(rows, saved.checkpoint);
-    return { ...common, before: point(last) };
+    const before = await waitForCheckpoint(
+      this.options.root,
+      saved.conversation,
+      saved.checkpoint,
+      {
+        timeoutMs: this.options.ackMs,
+        pollMs: this.pollMs,
+        closed: () => this.closed,
+      },
+    );
+    return { ...common, before };
   }
   private async prepareSubmission(input: AdapterInput): Promise<Submission> {
     try {

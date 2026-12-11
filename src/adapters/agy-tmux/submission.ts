@@ -1,3 +1,4 @@
+import { setTimeout as sleep } from "node:timers/promises";
 import { z } from "zod";
 import type { AdapterEvent } from "../contract.ts";
 import {
@@ -5,6 +6,8 @@ import {
   conversations,
   isUser,
   pointSchema,
+  point,
+  TranscriptDivergedError,
   requestMatches,
   transcript,
   type Step,
@@ -70,6 +73,32 @@ export async function findReceipt(
     found = seen;
   }
   return found;
+}
+
+export async function waitForCheckpoint(
+  root: string,
+  conversation: string,
+  checkpoint: Point | undefined,
+  {
+    timeoutMs,
+    pollMs,
+    closed,
+  }: { timeoutMs: number; pollMs: number; closed: () => boolean },
+): Promise<Point> {
+  const deadline = performance.now() + timeoutMs;
+  do {
+    const rows = await transcript(root, conversation);
+    const last = rows?.at(-1);
+    if (rows && last) {
+      checkPoint(rows, checkpoint);
+      return point(last);
+    }
+    await sleep(pollMs);
+  } while (!closed() && performance.now() < deadline);
+  if (closed()) throw new Error("Antigravity tmux adapter closed");
+  throw new TranscriptDivergedError(
+    "Bound Antigravity transcript is unavailable",
+  );
 }
 
 export function inputEvent(sent: Submission, seen: Receipt): AdapterEvent {

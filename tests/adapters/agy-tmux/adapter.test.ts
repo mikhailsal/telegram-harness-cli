@@ -1,5 +1,6 @@
 import { readFile, writeFile } from "node:fs/promises";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
+import * as history from "../../../src/adapters/agy-tmux/transcript.ts";
 import { AgyTmuxAdapter } from "../../../src/adapters/agy-tmux/index.ts";
 import {
   conversation,
@@ -288,4 +289,43 @@ it("keeps the next request when history is compacted between turns", async () =>
   expect(adapter.snapshot().conversation).toBe(nextConversation);
   expect(fixture.key).toHaveBeenCalledTimes(2);
   expect(await readFile(oldPath, "utf8")).toBe(compacted);
+});
+
+it("waits out an unstable snapshot before pasting the next request", async () => {
+  const fixture = fakePane();
+  const adapter = new AgyTmuxAdapter(fixture.options);
+  await adapter.newSession();
+  await adapter.submit({ correlationId: "first", text: "first request" });
+  await fixture.write("answer");
+  fixture.screen(frame("? for shortcuts"));
+  await adapter.reconcile();
+  await adapter.reconcile();
+
+  // Keep the pre-paste snapshot, then append the next input to the same log.
+  const path = transcriptPath();
+  const prior = await readFile(path, "utf8");
+  const read = vi.spyOn(history, "transcript").mockResolvedValueOnce(undefined);
+  fixture.key.mockImplementationOnce(async () => {
+    const envelope = fixture.saved()?.envelope;
+    if (!envelope) throw new Error("Expected saved input");
+    await writeFile(
+      path,
+      prior +
+        JSON.stringify({
+          step_index: 2,
+          type: "USER_INPUT",
+          source: "USER_EXPLICIT",
+          status: "DONE",
+          content: `<USER_REQUEST>\n${envelope}\n</USER_REQUEST>`,
+        }) +
+        "\n",
+    );
+  });
+  await expect(
+    adapter.submit({ correlationId: "second", text: "next request" }),
+  ).resolves.toEqual({ turnId: "second" });
+  expect(read).toHaveBeenCalledTimes(3);
+  expect(adapter.snapshot().conversation).toBe(conversation);
+  expect(fixture.start).toHaveBeenCalledTimes(1);
+  expect(fixture.key).toHaveBeenCalledTimes(2);
 });
