@@ -13,6 +13,11 @@ All notable changes to `thc` are listed here. Versions follow
   not resend ambiguous input after a restart. ACP remains the default.
   See [Antigravity setup](docs/agy.md#use-the-tmux-adapter).
 
+### Fixed
+
+- Antigravity tmux recognizes an empty editor and verifies pasted input when
+  Antigravity omits the mode and model from its footer.
+
 ## [0.5.0] - 2026-12-09
 
 ### Added

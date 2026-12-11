@@ -2,16 +2,28 @@ const border = /^─{20,}$/u;
 const footer =
   /^(?<hint>.*?) {2,}(?:auto|default|accept.edits|plan) · [^\n]+$/u;
 
+const hints = new Set(["? for shortcuts", "esc to cancel"]);
+
 export interface Composer {
   hint: string;
   draft: string;
 }
 
+function composerHint(lines: string[]): string | undefined {
+  const last = lines.at(-1)?.trimEnd() ?? "";
+  // Without mode/model metadata, a pasted draft can have no footer at all.
+  if (border.test(last)) return "";
+  const match = footer.exec(last);
+  if (!match && !hints.has(last)) return;
+  lines.pop();
+  return match ? (match.groups?.hint?.trim() ?? "") : last;
+}
+
 /** Only the last complete composer frame is eligible for input. */
 export function composer(screen: string): Composer | undefined {
   const lines = screen.trimEnd().split("\n");
-  const match = footer.exec(lines.pop()?.trimEnd() ?? "");
-  if (!match || !border.test(lines.pop()?.trimEnd() ?? "")) return;
+  const hint = composerHint(lines);
+  if (hint === undefined || !border.test(lines.pop()?.trimEnd() ?? "")) return;
   const top = lines.findLastIndex((line) => border.test(line.trimEnd()));
   if (top < 0) return;
   const [first, ...rest] = lines.slice(top + 1);
@@ -22,7 +34,7 @@ export function composer(screen: string): Composer | undefined {
   )
     return;
   return {
-    hint: match.groups?.hint?.trim() ?? "",
+    hint,
     draft: [first.slice(2), ...rest.map((line) => line.slice(2))]
       .join("\n")
       .trimEnd(),
