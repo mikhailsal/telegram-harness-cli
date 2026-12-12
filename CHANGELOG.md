@@ -3,7 +3,7 @@
 All notable changes to `thc` are listed here. Versions follow
 [Semantic Versioning](https://semver.org/).
 
-## [0.6.0] - 2026-12-11
+## [0.6.0] - 2026-12-12
 
 ### Added
 
@@ -17,6 +17,9 @@ All notable changes to `thc` are listed here. Versions follow
 
 - Antigravity tmux recognizes an empty editor and verifies pasted input when
   Antigravity omits the mode and model from its footer.
+- Live Antigravity acceptance verifies recovery even if the owned pane closes
+  before the test can close it, and preserves the original failure if cleanup
+  also fails.
 
 ## [0.5.0] - 2026-12-09
 
