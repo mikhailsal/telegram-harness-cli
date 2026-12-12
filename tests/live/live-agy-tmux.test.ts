@@ -7,17 +7,19 @@ import { expect, it } from "vitest";
 import {
   descriptorSchema,
   guardLaunch,
-  liveProcess,
 } from "../../src/adapters/agy-tmux/identity.ts";
 import { idle } from "../../src/adapters/agy-tmux/pane.ts";
 import {
+  conversations,
   requestMatches,
   transcript,
 } from "../../src/adapters/agy-tmux/transcript.ts";
+import { submissionSchema } from "../../src/adapters/agy-tmux/submission.ts";
 import { TmuxRunner } from "../../src/adapters/tmux-runner.ts";
 import { parseConfig, type Config } from "../../src/core/config.ts";
 import { startBridge } from "../../src/core/runtime.ts";
 import { FakeServices } from "../fakes/servers.ts";
+import { terminatePane, withAgyCleanup } from "./live-agy-tmux-helpers.ts";
 import { inspect, turnFor, waitFor, type RunnerState } from "./live-runtime.ts";
 
 const scratch = process.env.THC_AGY_TMUX_LIVE_DIR;
@@ -91,25 +93,11 @@ async function paneIdle(root: string, run: Bridge) {
     20_000,
   );
 }
-async function terminatePane(root: string): Promise<void> {
-  const saved = descriptor(root);
-  if (!saved || !(await liveProcess(saved.pane))) return;
-  const runner = new TmuxRunner(saved.server);
-  await guardLaunch(saved, saved.pane.executable);
-  await runner.guardWorkspace(saved.pane, root);
-  await runner.run("kill-server");
-  await waitFor(
-    async () => !(await liveProcess(saved.pane)),
-    "owned pane exit",
-    {},
-    10_000,
-  );
-}
-
 async function checkEcho(
   root: string,
   update: number,
   marker: string,
+  interrupted = false,
 ): Promise<void> {
   const saved = descriptor(root);
   const db = inspect(root);
@@ -118,20 +106,22 @@ async function checkEcho(
     throw new Error("Missing conversation binding or turn");
   const stored = db?.cursors[`agy-tmux-submission/${turn.id}`];
   if (!stored) throw new Error("Missing durable input receipt");
-  const submission = JSON.parse(stored) as { envelope: string };
-  const rows = await transcript(
-    join(homedir(), ".gemini", "antigravity-cli", "brain"),
-    saved.conversation,
-  );
+  const submission = submissionSchema.parse(JSON.parse(stored) as unknown);
+  expect(submission.interrupted ?? false).toBe(interrupted);
+  const brain = join(homedir(), ".gemini", "antigravity-cli", "brain");
+  const ids = interrupted ? await conversations(brain) : [saved.conversation];
+  const rows = (
+    await Promise.all(ids.map((id) => transcript(brain, id)))
+  ).flat();
   expect(
-    rows?.filter((row) => requestMatches(row, submission.envelope)),
+    rows.filter((row) => row && requestMatches(row, submission.envelope)),
   ).toHaveLength(1);
   expect(
-    rows?.filter(
+    rows.filter(
       (row) =>
-        row.type === "PLANNER_RESPONSE" && row.content?.trim() === marker,
+        row?.type === "PLANNER_RESPONSE" && row.content?.trim() === marker,
     ),
-  ).toHaveLength(1);
+  ).toHaveLength(interrupted ? 0 : 1);
 }
 
 async function testResume(
@@ -183,6 +173,8 @@ async function testPaneLoss(
   run: Bridge,
 ): Promise<void> {
   const old = await paneIdle(root, run);
+  await guardLaunch(old, old.pane.executable);
+  await new TmuxRunner(old.server).guardWorkspace(old.pane, root);
   const marker = `THC-INTERRUPTED-${randomUUID()}`;
   const barrier = "acceptance-interrupt";
   bot.input(3, prompt(barrier, marker));
@@ -194,7 +186,7 @@ async function testPaneLoss(
     run.state,
     budget,
   );
-  await terminatePane(root);
+  await terminatePane(old);
   await writeFile(join(root, `${barrier}.release`), "release\n", {
     flag: "wx",
   });
@@ -216,6 +208,7 @@ async function testPaneLoss(
   bot.input(4, `Reply with exactly ${followup}. Use no tools.`);
   await delivered(root, 4, followup, bot, run);
   await checkEcho(root, 4, followup);
+  await checkEcho(root, 3, marker, true);
   expect(delivery(bot, marker)).toBe(0);
 }
 
@@ -245,22 +238,17 @@ it.skipIf(!scratch)(
     const bot = new FakeServices();
     await bot.start();
     let running: Bridge | undefined;
-    try {
-      const last = await testResume(root, config, bot, (next) => {
-        running = next;
-      });
-      await testPaneLoss(root, bot, last);
-    } finally {
-      try {
-        await running?.stop();
-      } finally {
-        try {
-          await terminatePane(root);
-        } finally {
-          await bot.close();
-        }
-      }
-    }
+    await withAgyCleanup(
+      async () => {
+        const last = await testResume(root, config, bot, (next) => {
+          running = next;
+        });
+        await testPaneLoss(root, bot, last);
+      },
+      () => running?.stop(),
+      () => terminatePane(descriptor(root)),
+      () => bot.close(),
+    );
   },
   215_000,
 );
