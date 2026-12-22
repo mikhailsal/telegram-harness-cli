@@ -121,7 +121,7 @@ See [Antigravity setup](agy.md#use-the-tmux-adapter) for preparation and switchi
 | No answer after initialization            | Run `thc status`, `thc doctor`, then `thc tail --lines 50` in the configured project. Send a new private message after setup starts the bridge.                               |
 | Codex cannot be found or is not signed in | Check `codex --version` and `codex login status` as the service's Linux user. After moving Node or Codex, rerun initialization with `--update` from the intended environment. |
 | Cannot connect to the systemd user bus    | Use a working systemd user session for background setup, or initialize with `--no-start` and use foreground `thc start`.                                                      |
-| Telegram reports a polling conflict       | Stop the other program using this bot token; one bridge should poll it.                                                                                                       |
+| Telegram reports a polling conflict       | Stop the other program using this bot token; one bridge should poll it. The chat warning comes after a minute; `thc status` shows it at once.                                 |
 
 ## Daily use
 
