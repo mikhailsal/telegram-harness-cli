@@ -16,6 +16,8 @@ export function codexLaunch(
   return {
     cwd,
     session: "codex",
+    // Session-restoring tmux plugins would copy the user's sessions here.
+    ignoreUserConfig: true,
     sessionEnv: {
       CODEX_HOME: options.codexHome,
       CODEX_INTERNAL_ORIGINATOR_OVERRIDE: originator,

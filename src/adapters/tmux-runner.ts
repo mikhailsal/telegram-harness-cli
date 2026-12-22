@@ -1,6 +1,7 @@
 import { execFile as execFileCallback, spawn } from "node:child_process";
 import { readFile, realpath } from "node:fs/promises";
 import { promisify } from "node:util";
+import { processDirectory, processExecutable } from "./pane-process.ts";
 
 const execFile = promisify(execFileCallback);
 
@@ -72,7 +73,7 @@ export class TmuxRunner {
     const expected = await realpath(executable);
     for (let attempt = 0; attempt < 100; attempt++) {
       try {
-        const actual = await realpath(`/proc/${pid}/exe`);
+        const actual = await processExecutable(pid);
         if (actual === expected)
           return {
             paneId,
@@ -99,7 +100,7 @@ export class TmuxRunner {
     ).trim();
     if (
       value !== `${identity.paneId} ${identity.pid}` ||
-      (await realpath(`/proc/${identity.pid}/exe`)) !== identity.executable ||
+      (await processExecutable(identity.pid)) !== identity.executable ||
       (await processStart(identity.pid)) !== identity.startTime
     )
       throw new Error("tmux pane identity changed");
@@ -110,8 +111,31 @@ export class TmuxRunner {
   }
   async guardWorkspace(identity: PaneIdentity, cwd: string): Promise<void> {
     await this.guard(identity);
-    if ((await realpath(`/proc/${identity.pid}/cwd`)) !== cwd)
+    if ((await this.directory(identity)) !== cwd)
       throw new Error("tmux pane workspace changed");
+  }
+  /** When the process hides its directory, the one tmux started it in. */
+  async directory(identity: PaneIdentity): Promise<string> {
+    const actual = await processDirectory(identity.pid);
+    if (actual !== undefined) return actual;
+    const started = await this.run(
+      "display-message",
+      "-p",
+      "-t",
+      identity.paneId,
+      "#{session_path}",
+    );
+    return realpath(started.replace(/\n$/u, ""));
+  }
+  /** When the process hides its environment, the values tmux started it with. */
+  async sessionVariable(identity: PaneIdentity, name: string): Promise<string> {
+    const line = await this.run(
+      "show-environment",
+      "-t",
+      identity.paneId,
+      name,
+    );
+    return line.replace(/\n$/u, "");
   }
   async paste(
     identity: PaneIdentity,

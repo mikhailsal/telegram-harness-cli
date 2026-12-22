@@ -15,6 +15,12 @@ All notable changes to `thc` are listed here. Versions follow
 
 ### Fixed
 
+- Codex in tmux mode works with Codex 0.178, which hides details of its process
+  that the bridge checked before typing. Before, no task started. The bridge now
+  uses the command line and what its own tmux server recorded at the start.
+- Codex in tmux mode no longer loads your `~/.tmux.conf`. A plugin such as
+  tmux-continuum could copy your saved sessions into the bridge's tmux server.
+  `thc attach` therefore shows the default tmux keys and look.
 - A damaged `.thc/down-notice.json`, for example after a power loss, no longer
   stops the bridge from starting. The bridge treats the file as empty. It also
   flushes its small state files to disk before replacing them, so a power loss

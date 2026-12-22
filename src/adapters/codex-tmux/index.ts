@@ -102,9 +102,15 @@ export class CodexTmuxAdapter implements HarnessAdapter {
     this.localId = randomUUID();
     this.originator = `thc-${randomUUID()}`;
     this.startedAt = Date.now();
-    this.identity = await this.runner.start(
-      codexLaunch(this.options, this.cwd, this.originator),
-    );
+    try {
+      this.identity = await this.runner.start(
+        codexLaunch(this.options, this.cwd, this.originator),
+      );
+    } catch (error) {
+      // Nothing else uses this server; a failed start must not leave Codex behind.
+      await this.runner.run("kill-server").catch(() => undefined);
+      throw error;
+    }
     this.running = true;
     return { id: this.localId, cursor: "0" };
   }
