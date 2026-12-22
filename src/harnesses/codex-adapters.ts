@@ -5,6 +5,7 @@ import { CodexTmuxAdapter } from "../adapters/codex-tmux/index.js";
 import type { HarnessAdapter } from "../adapters/contract.js";
 import { nativeCodex } from "../core/codex.js";
 import { codexHome, withoutBotToken } from "../core/config.js";
+import { unsentOutcome } from "../core/pending-answer.js";
 import type { Store } from "../store/index.js";
 import type { HarnessContext } from "./contract.js";
 
@@ -64,6 +65,7 @@ export function protocolAdapter(
       .map((turn) => turn.id),
     uncertainApprovalIds: store
       .listRequests(["answering"])
+      .filter((request) => !unsentOutcome(store, request.id))
       .map(
         (request) =>
           z

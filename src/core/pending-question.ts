@@ -2,6 +2,7 @@ import { z } from "zod";
 import type { AdapterEvent, AdapterQuestion } from "../adapters/contract.ts";
 import type { PendingRequest, RequestStatus, Store } from "../store/index.ts";
 import type { RuntimeContext } from "./context.ts";
+import { soleTurnId } from "./request-owner.ts";
 
 const progressSchema = z.record(
   z.string(),
@@ -106,10 +107,15 @@ export function knownRequest(
   return rows.find((row) => sameRequest(row, event));
 }
 // After a reconnect Codex repeats a request before the engine reads it, so a
-// tap on the saved card can come first. The card must match what Allow grants.
+// tap on the saved card can come first. The card must match what Allow grants:
+// the same text for the same turn.
 export function cardOutdated(ctx: RuntimeContext, data: Payload): boolean {
-  const current = ctx.adapter.requestDetail?.(data.requestId);
-  return current !== undefined && (current || NO_DETAIL) !== data.detail;
+  const current = ctx.adapter.liveRequest?.(data.requestId);
+  if (!current) return false;
+  return (
+    (current.turnId ?? soleTurnId(ctx)) !== data.externalTurnId ||
+    (current.detail || NO_DETAIL) !== data.detail
+  );
 }
 export function requireOwnTurn(
   ctx: RuntimeContext,

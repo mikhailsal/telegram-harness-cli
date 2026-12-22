@@ -71,13 +71,25 @@ export function requestKind(
   params: unknown,
 ): RequestKind | undefined {
   if (method === PERMISSIONS)
-    return parseQuietly(permissionsRequest, params) ? "permissions" : undefined;
+    return writable(permissionsRequest, params) ? "permissions" : undefined;
   if (method.endsWith("/requestApproval")) return "approval";
   if (method === "item/tool/requestUserInput")
     return requestFields(params, "question").questions ? "question" : undefined;
-  if (method === ELICITATION && parseQuietly(consentRequest, params))
+  if (method === ELICITATION && writable(consentRequest, params))
     return "consent";
   return undefined;
+}
+
+// The card and the grant are written as JSON, which fails on deep nesting.
+function writable(schema: z.ZodType, params: unknown): boolean {
+  return !tooDeep(params) && parseQuietly(schema, params) !== undefined;
+}
+const MAX_DEPTH = 100;
+function tooDeep(value: unknown, levels = MAX_DEPTH): boolean {
+  if (typeof value !== "object" || value === null) return false;
+  return (
+    levels === 0 || Object.values(value).some((it) => tooDeep(it, levels - 1))
+  );
 }
 
 // The answer to a request the bridge cannot show. Codex waits for an answer

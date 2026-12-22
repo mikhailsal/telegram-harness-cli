@@ -1,3 +1,4 @@
+import { AnswerNotSentError } from "../adapters/contract.js";
 import type { HarnessAdapter } from "../adapters/contract.js";
 
 export function stopped(signal: AbortSignal): boolean {
@@ -58,7 +59,8 @@ export function offlineAdapter(): HarnessAdapter {
       }),
     }),
     interrupt: () => unavailable(),
-    approve: () => unavailable(),
+    approve: () =>
+      Promise.reject(new AnswerNotSentError("Adapter is disconnected")),
     reconcile: () => unavailable(),
     attach: () => unavailable(),
     close: () => Promise.resolve(),

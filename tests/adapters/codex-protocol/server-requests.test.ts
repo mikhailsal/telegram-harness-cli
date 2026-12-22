@@ -4,8 +4,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { WebSocketServer, type RawData, type WebSocket } from "ws";
 import { expect, it } from "vitest";
+import { AnswerNotSentError } from "../../../src/adapters/contract.ts";
 import type { AdapterEvent } from "../../../src/adapters/contract.ts";
 import { ProtocolAdapter } from "../../../src/adapters/codex-protocol/index.ts";
+import { protocolAdapter } from "../../../src/harnesses/codex-adapters.ts";
+import type { HarnessContext } from "../../../src/harnesses/contract.ts";
 
 interface Message {
   id?: string | number;
@@ -40,7 +43,9 @@ function reply(message: Message): object | undefined {
 async function* emptyEvents(): AsyncGenerator<AdapterEvent> {
   // A client that never reads events, such as `thc attach`.
 }
-async function setup(observing = true) {
+const plainAdapter = (socketPath: string, cwd: string) =>
+  new ProtocolAdapter({ socketPath, cwd, sessionId: "session" });
+async function setup(observing = true, create = plainAdapter) {
   const root = await mkdtemp(join(tmpdir(), "thc-server-requests-"));
   // Keep the socket isolated in TMPDIR while using a short kernel pathname.
   const socketDirectory = await open(root, "r");
@@ -59,11 +64,7 @@ async function setup(observing = true) {
     });
   });
   await new Promise<void>((resolve) => server.listen(path, resolve));
-  const adapter = new ProtocolAdapter({
-    socketPath: path,
-    cwd: root,
-    sessionId: "session",
-  });
+  const adapter = create(path, root);
   await adapter.reconcile();
   return {
     adapter,
@@ -185,10 +186,11 @@ it("sends the requested permissions back when they are allowed", async () => {
     expect((await f.events.next()).value).toMatchObject({
       kind: "approval-requested",
       requestId: "9",
-      approvalDetail: f.adapter.requestDetail("9"),
+      approvalDetail: f.adapter.liveRequest("9")?.detail,
     });
-    expect(f.adapter.requestDetail("9")).toContain("network");
-    expect(f.adapter.requestDetail("8")).toBeUndefined();
+    expect(f.adapter.liveRequest("9")?.detail).toContain("network");
+    expect(f.adapter.liveRequest("9")?.turnId).toBe("turn");
+    expect(f.adapter.liveRequest("8")).toBeUndefined();
     await f.adapter.approve({
       requestId: "9",
       decision: { kind: "approval", approved: true },
@@ -232,6 +234,62 @@ it("leaves an unsupported request to other clients until it reads events", async
       requestId: "2",
     });
     expect(f.answers).toMatchObject([{ id: 2, error: { code: -32601 } }]);
+  } finally {
+    await f.close();
+  }
+});
+
+it("tells an answer that was not sent from one that may have arrived", async () => {
+  // protects=only an answer that never left is sent again; fails_when=a missing connection looks like a missing confirmation, or the other way round; no_claim=a connection lost while the answer is on the way
+  const f = await setup();
+  const allow = (requestId: string) =>
+    f.adapter.approve({
+      requestId,
+      decision: { kind: "approval", approved: true },
+    });
+  try {
+    await expect(allow("5")).rejects.toBeInstanceOf(AnswerNotSentError);
+    await f.adapter.close();
+    await expect(allow("5")).rejects.toBeInstanceOf(AnswerNotSentError);
+  } finally {
+    await f.close();
+  }
+});
+
+it("lets a new connection send only the answers that never left", async () => {
+  // protects=a tap saved without a connection can still be sent after a reconnect; fails_when=the new adapter takes every saved answer for an uncertain one; no_claim=the store, which is a stub here
+  const row = (id: string, requestId: string) => ({
+    id,
+    payload: JSON.stringify({ requestId }),
+  });
+  const store = {
+    listTurns: () => [],
+    listRequests: () => [row("uncertain", "1"), row("unsent", "2")],
+    getCursor: (key: string) =>
+      key === "request-unsent/unsent" ? "answered" : undefined,
+  };
+  const f = await setup(true, (socket, directory) =>
+    protocolAdapter(
+      {
+        directory,
+        config: { codex: { socket } },
+        store,
+      } as unknown as HarnessContext,
+      "session",
+    ),
+  );
+  try {
+    const params = { threadId: "session", turnId: "turn", command: "ls" };
+    const decision = { kind: "approval" as const, approved: true };
+    for (const id of [1, 2])
+      f.send({ id, method: "item/commandExecution/requestApproval", params });
+    await f.events.next();
+    await f.events.next();
+    await expect(
+      f.adapter.approve({ requestId: "1", decision }),
+    ).rejects.toThrow("not pending");
+    await f.adapter.approve({ requestId: "2", decision });
+    expect(f.answers).toEqual([{ id: 2, result: { decision: "accept" } }]);
   } finally {
     await f.close();
   }

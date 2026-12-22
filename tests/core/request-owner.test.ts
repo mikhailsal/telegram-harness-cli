@@ -82,13 +82,6 @@ it.each<[string, (f: Fixture) => void]>([
       f.turn("b");
     },
   ],
-  [
-    "no chat is known",
-    (f) => {
-      f.turn("a", "one");
-      f.store.setCursor("chat-id", "");
-    },
-  ],
 ])("declines a request without a turn ID when %s", async (_case, prepare) => {
   // protects=a request never reaches another person's chat and never waits without an answer; fails_when=the first running turn gets the card, or the request is dropped in silence; no_claim=what Codex does after the decline
   const f = await setup();

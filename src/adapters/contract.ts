@@ -158,6 +158,14 @@ export interface ApprovalDecision {
   requestId: string;
   decision: ApprovalAnswer;
 }
+/** approve() throws this when the answer certainly did not reach the harness. */
+export class AnswerNotSentError extends Error {}
+export interface LiveRequest {
+  /** Absent when the harness did not name the turn. */
+  turnId?: string;
+  /** The card text; "" if the request has none. */
+  detail: string;
+}
 export interface HarnessAdapter {
   readonly capabilities: ReadonlySet<AdapterCapability>;
   newSession(): Promise<AdapterSession>;
@@ -165,8 +173,8 @@ export interface HarnessAdapter {
   observe(): AsyncIterable<AdapterEvent>;
   interrupt(turnId: string): Promise<void>;
   approve(decision: ApprovalDecision): Promise<void>;
-  /** The card text of the request this ID stands for now; "" if it has none. */
-  requestDetail?(requestId: string): string | undefined;
+  /** The request this ID stands for now, if the harness waits on one. */
+  liveRequest?(requestId: string): LiveRequest | undefined;
   reconcile(cursor?: string): Promise<AdapterEvent[]>;
   attach(): Promise<AdapterAttachment>;
   /** Release idle resources before replacing the session. */

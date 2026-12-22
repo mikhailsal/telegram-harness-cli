@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import type { AdapterEvent, ApprovalAnswer } from "../adapters/contract.ts";
+import type { AdapterEvent } from "../adapters/contract.ts";
 import { catalog, sendApproval, transientIntent } from "../channels/index.ts";
 import type { ChannelEvent, Language } from "../channels/types.ts";
 import type { PendingRequest } from "../store/index.ts";
@@ -14,12 +14,17 @@ import {
   live,
   readAnswers,
   readQuestions,
-  cardOutdated,
   knownRequest,
   requestsWithId,
   requireOwnTurn,
 } from "./pending-question.ts";
 import type { Payload } from "./pending-question.ts";
+import {
+  markUnsent,
+  resendAnswer,
+  retire,
+  sendAnswer,
+} from "./pending-answer.ts";
 
 type DecisionEvent = Extract<ChannelEvent, { kind: "decision" }>;
 export class PendingManager {
@@ -41,14 +46,15 @@ export class PendingManager {
     )
       throw new Error("Approval request is incomplete or unsupported");
     const known = knownRequest(this.ctx, event);
-    if (known) {
-      if (known.status === "pending") await this.show(known);
+    if (known?.status === "pending") {
+      await this.show(known);
       return;
     }
+    if (known && (await resendAnswer(this.ctx, known))) return;
     requireOwnTurn(this.ctx, turnId, event);
     // The ID now stands for the new request, so an old card must not answer it.
     for (const row of requestsWithId(this.ctx, event, ["pending"]))
-      await this.retire(row.id, "pending");
+      await retire(this.ctx, row.id, "pending");
     const id = this.createRequest(event, turnId, { chatId, userId, language });
     await this.show(this.ctx.store.getRequest(id));
   }
@@ -94,14 +100,6 @@ export class PendingManager {
       const data = parsePayload(row);
       return data.sessionId === sessionId && data.requestId === requestId;
     });
-  }
-  private async retire(
-    id: string,
-    from: "pending" | "answering",
-  ): Promise<void> {
-    const now = this.ctx.now().toISOString();
-    if (this.ctx.store.resolveRequest(id, from, "stale", now))
-      await this.ctx.transient.remove(`request/${id}`);
   }
   private async show(row: PendingRequest | undefined): Promise<void> {
     if (!row) return;
@@ -177,10 +175,12 @@ export class PendingManager {
       )
     )
       return this.stale(event);
+    // Until the answer goes out below, a new connection may still need it.
+    markUnsent(this.ctx.store, row.id, "answered");
     await this.acknowledge(event.callbackId);
-    await this.answer(
+    await sendAnswer(
+      this.ctx,
       row,
-      data,
       { kind: "approval", approved: decision === "accept" },
       "answered",
     );
@@ -211,36 +211,6 @@ export class PendingManager {
       await this.ctx.channel.answerCallback(id);
     } catch {
       this.ctx.log("callback_ack_failed", { code: "unconfirmed" });
-    }
-  }
-  private async answer(
-    row: PendingRequest,
-    data: Payload,
-    decision: ApprovalAnswer,
-    completed: "answered" | "expired",
-  ): Promise<void> {
-    if (
-      decision.kind === "approval" &&
-      decision.approved &&
-      cardOutdated(this.ctx, data)
-    ) {
-      this.ctx.log("approval_card_outdated", { code: "not_sent" });
-      await this.retire(row.id, "answering");
-      return;
-    }
-    try {
-      await this.ctx.adapter.approve({ requestId: data.requestId, decision });
-      if (
-        this.ctx.store.resolveRequest(
-          row.id,
-          "answering",
-          completed,
-          this.ctx.now().toISOString(),
-        )
-      )
-        await this.ctx.transient.remove(`request/${row.id}`);
-    } catch {
-      this.ctx.log("approval_answer_uncertain", { code: "unconfirmed" });
     }
   }
   async textAnswer(
@@ -289,7 +259,7 @@ export class PendingManager {
     )
       return false;
     if (final)
-      await this.answer(row, data, { kind: "answers", answers }, "answered");
+      await sendAnswer(this.ctx, row, { kind: "answers", answers }, "answered");
     else await this.show(row);
     return true;
   }
@@ -360,9 +330,9 @@ export class PendingManager {
     for (const row of this.ctx.store.listRequests(["pending"])) {
       if (row.expiresAt && row.expiresAt <= now.toISOString()) {
         if (this.ctx.store.answerRequest(row.id, "decline", now.toISOString()))
-          await this.answer(
+          await sendAnswer(
+            this.ctx,
             row,
-            parsePayload(row),
             { kind: "approval", approved: false },
             "expired",
           );
