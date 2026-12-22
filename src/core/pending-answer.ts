@@ -80,10 +80,19 @@ export async function resendAnswer(
   return true;
 }
 
+// A row the bridge cannot read must not stop it from starting.
+function cardUser(row: PendingRequest): string | undefined {
+  try {
+    return parsePayload(row).userId;
+  } catch {
+    return undefined;
+  }
+}
 /** Declines the saved cards of users who are no longer on the allowlist. */
 export function declineRemovedUsers(ctx: RuntimeContext): void {
   for (const row of ctx.store.listRequests(["pending"])) {
-    if (isAllowed(ctx, parsePayload(row).userId)) continue;
+    const user = cardUser(row);
+    if (user === undefined || isAllowed(ctx, user)) continue;
     if (ctx.store.answerRequest(row.id, "decline", ctx.now().toISOString()))
       markUnsent(ctx.store, row.id, "expired");
   }
