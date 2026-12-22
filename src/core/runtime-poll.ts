@@ -8,9 +8,30 @@ function conflict(error: unknown): boolean {
     error instanceof Error && "error_code" in error && error.error_code === 409
   );
 }
-async function notifyConflict(ctx: RuntimeContext): Promise<void> {
+// After a lost connection Telegram can hold the bridge's own old poll for about
+// a minute and report it as a second bot, so only a longer conflict is real.
+const CONFLICT_MIN_MS = 60000;
+// Two bots take turns, so a poll can succeed between their conflicts. A new
+// conflict starts only after a gap longer than one retry delay plus one poll.
+const CONFLICT_GAP_MS = 120000;
+/** Tells a second bot from the bridge's own poll left over at Telegram. */
+export class ConflictWatch {
+  private first = 0;
+  private last = Number.NEGATIVE_INFINITY;
+  /** Records a conflict; true once conflicts have gone on for a minute. */
+  lasts(now: number): boolean {
+    if (now - this.last > CONFLICT_GAP_MS) this.first = now;
+    this.last = now;
+    return now - this.first >= CONFLICT_MIN_MS;
+  }
+}
+async function notifyConflict(
+  ctx: RuntimeContext,
+  watch: ConflictWatch,
+): Promise<void> {
   ctx.store.setCursor("poll-conflict", "1");
   ctx.log("telegram.conflict");
+  if (!watch.lasts(ctx.now().getTime())) return;
   const language = ctx.store.getCursor("language") === "ru" ? "ru" : "en";
   const chat =
     ctx.store.getCursor("chat-id") ?? String(ctx.config.allowlist[0]);
@@ -37,6 +58,7 @@ export async function pollLoop(
   ctx: RuntimeContext,
   engine: TurnEngine,
 ): Promise<void> {
+  const watch = new ConflictWatch();
   let wait = 1000;
   while (!ctx.signal.aborted) {
     try {
@@ -45,7 +67,7 @@ export async function pollLoop(
       if (!gotEvents) await delay(100, ctx.signal);
     } catch (error) {
       if (stopped(ctx.signal)) return;
-      if (conflict(error)) await notifyConflict(ctx);
+      if (conflict(error)) await notifyConflict(ctx, watch);
       else ctx.log("telegram.poll-failed");
       await delay(wait, ctx.signal);
       wait = Math.min(wait * 2, 60000);

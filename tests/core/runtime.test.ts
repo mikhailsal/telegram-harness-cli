@@ -86,7 +86,7 @@ it("continues accepting inbox while the adapter reconnects", async () => {
     await running;
   }
 });
-it("notifies a polling conflict once and clears it after a healthy poll", async () => {
+it("notifies a lasting polling conflict once and clears it after a healthy poll", async () => {
   const fake = new FakeChannel();
   fake.conflicts = 2;
   fake.updates = [event];
@@ -97,6 +97,8 @@ it("notifies a polling conflict once and clears it after a healthy poll", async 
     adapterFactory: () => Promise.resolve(adapter),
     signal: controller.signal,
     tickIntervalMs: 20,
+    // The second conflict comes a minute after the first.
+    now: () => new Date(Date.now() + (fake.conflicts ? 0 : 60000)),
   });
   try {
     await waitFor(() => fake.deliveries.length === 1, 7000);

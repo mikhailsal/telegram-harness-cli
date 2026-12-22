@@ -74,13 +74,15 @@ export function requestKind(
     return writable(permissionsRequest, params) ? "permissions" : undefined;
   if (method.endsWith("/requestApproval")) return "approval";
   if (method === "item/tool/requestUserInput")
-    return requestFields(params, "question").questions ? "question" : undefined;
+    return !tooDeep(params) && requestFields(params, "question").questions
+      ? "question"
+      : undefined;
   if (method === ELICITATION && writable(consentRequest, params))
     return "consent";
   return undefined;
 }
 
-// The card and the grant are written as JSON, which fails on deep nesting.
+// Cards, grants and questions are written as JSON, which fails on deep nesting.
 function writable(schema: z.ZodType, params: unknown): boolean {
   return !tooDeep(params) && parseQuietly(schema, params) !== undefined;
 }

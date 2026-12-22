@@ -7,6 +7,10 @@ All notable changes to `thc` are listed here. Versions follow
 
 ### Fixed
 
+- The warning "Another bot instance is receiving updates" comes only when the
+  conflict lasts longer than a minute. Before, a short network loss could
+  trigger it, because Telegram still held the bridge's own old connection.
+  `thc status` and `bridge.log` still show a conflict at once.
 - Codex requests to run an MCP tool now appear in Telegram as an Allow or
   Decline card with the tool's arguments. Before, the bridge ignored them and
   the task waited without a sign until it was stopped.

@@ -170,7 +170,7 @@ it("grants exactly the permissions the card shows, for one turn", () => {
 });
 
 it("refuses a request nested too deeply to write out", () => {
-  // protects=no request of the agent can crash the bridge while it writes the card; fails_when=JSON.stringify runs on thousands of levels; no_claim=wide requests, or nesting in the other request kinds, which are not written as JSON
+  // protects=no request of the agent can crash the bridge while it writes the card; fails_when=JSON.stringify runs on thousands of levels; no_claim=wide requests, or nesting in command and file approvals, which are not written as JSON
   const nested = (levels: number): unknown =>
     JSON.parse('{"a":'.repeat(levels) + "1" + "}".repeat(levels)) as unknown;
   const consent = (levels: number) => ({
@@ -185,6 +185,12 @@ it("refuses a request nested too deeply to write out", () => {
   expect(requestKind(ELICITATION, consent(20000))).toBeUndefined();
   expect(requestKind(method, permissions(50))).toBe("permissions");
   expect(requestKind(method, permissions(20000))).toBeUndefined();
+  const question = (levels: number) => ({
+    questions: [{ id: "q", question: "Why?", extra: nested(levels) }],
+  });
+  const ask = "item/tool/requestUserInput";
+  expect(requestKind(ask, question(50))).toBe("question");
+  expect(requestKind(ask, question(20000))).toBeUndefined();
 });
 
 it("refuses a question request it cannot read but keeps a secret one", () => {
