@@ -64,12 +64,15 @@ export function detail(event: AdapterEvent): string {
 }
 // Codex may reuse a request ID, and an older bridge may have saved the same
 // request with a shorter card. Only a row that shows the same text stands for
-// the request, unless its answer is already on the way to Codex.
+// the request, unless its answer is already on the way to Codex. A repeat
+// without a text keeps the card; cardOutdated still checks it before Allow.
 function sameRequest(row: PendingRequest, event: AdapterEvent): boolean {
   const data = parsePayload(row);
   return (
     data.externalTurnId === event.turnId &&
-    (row.status === "answering" || data.detail === detail(event))
+    (event.approvalDetail === undefined ||
+      row.status === "answering" ||
+      data.detail === event.approvalDetail)
   );
 }
 export function requestsWithId(

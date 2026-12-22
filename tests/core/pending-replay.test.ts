@@ -8,13 +8,13 @@ import { PendingManager } from "../../src/core/pending.ts";
 import { openStore } from "../../src/store/index.ts";
 
 const at = "2026-10-31T00:00:00.000Z";
-const asks = (approvalDetail?: string): AdapterEvent => ({
+const asks = (approvalDetail: string): AdapterEvent => ({
   kind: "approval-requested",
   sessionId: "session",
   cursor: "approval/1",
   turnId: "remote",
   requestId: "1",
-  ...(approvalDetail === undefined ? {} : { approvalDetail }),
+  approvalDetail,
 });
 const tap = (id: string) => ({
   kind: "decision" as const,
@@ -69,7 +69,7 @@ async function setup() {
     remove,
     approve,
     requestDetail,
-    request: (text?: string) =>
+    request: (text: string) =>
       manager.request(asks(text), "turn", "chat", "user", "en"),
     allow: (id: string) => manager.decision(tap(id)),
     async close() {
@@ -99,9 +99,6 @@ it("replaces a saved card when its request ID now asks for something else", asyn
     const latest = f.store.listRequests(["pending"]);
     expect(latest).toHaveLength(1);
     expect(latest[0]?.payload).not.toContain("network");
-    // A request without a text is a different request too.
-    await f.request();
-    expect(f.store.listRequests(["pending"])[0]?.id).not.toBe(latest[0]?.id);
   } finally {
     await f.close();
   }
@@ -141,8 +138,8 @@ it.each([
       expect(f.approve).toHaveBeenCalledTimes(sent);
       expect(f.store.getRequest(row.id)?.status).toBe(status);
       expect(f.remove).toHaveBeenCalledExactlyOnceWith(`request/${row.id}`);
-      if (sent) return;
-      await f.request(current || undefined);
+      if (!current || sent) return;
+      await f.request(current);
       expect(f.store.listRequests(["pending"])).toHaveLength(1);
     } finally {
       await f.close();
