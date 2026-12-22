@@ -1,4 +1,4 @@
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it, vi } from "vitest";
@@ -66,6 +66,27 @@ it("removes a late notice after recovery during an in-flight send", async () => 
     finish?.(17);
     await pending;
     expect(api.delete).toHaveBeenCalledWith("chat", 17);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+it("starts from a corrupt file and leaves an unchanged one alone", async () => {
+  const root = await mkdtemp(join(tmpdir(), "thc-notice-"));
+  const path = join(root, ".thc", "down-notice.json");
+  const api = { send: vi.fn().mockResolvedValue(7), delete: vi.fn() };
+  try {
+    await mkdir(join(root, ".thc"));
+    await writeFile(path, Buffer.from("ffd8ffe000104a46494600010101", "hex"));
+    const notice = new DownNotice(root, api);
+    expect(await notice.language()).toBeUndefined();
+    await notice.healthy();
+    await notice.rememberLanguage("ru");
+    expect(await notice.language()).toBe("ru");
+    const before = (await stat(path)).ino;
+    await notice.healthy();
+    await notice.rememberLanguage("ru-RU");
+    expect((await stat(path)).ino).toBe(before);
+    expect(api.delete).not.toHaveBeenCalled();
   } finally {
     await rm(root, { recursive: true, force: true });
   }

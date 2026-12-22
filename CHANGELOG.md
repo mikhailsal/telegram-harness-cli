@@ -3,10 +3,22 @@
 All notable changes to `thc` are listed here. Versions follow
 [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [0.6.0] - 2026-12-22
+
+### Added
+
+- Use Antigravity's native terminal from Telegram with
+  `thc init --harness agy --agy-adapter tmux --sandbox danger-full-access`.
+  The bridge reads responses from the local transcript without ACP and does
+  not resend ambiguous input after a restart. ACP remains the default.
+  See [Antigravity setup](docs/agy.md#use-the-tmux-adapter).
 
 ### Fixed
 
+- A damaged `.thc/down-notice.json`, for example after a power loss, no longer
+  stops the bridge from starting. The bridge treats the file as empty. It also
+  flushes its small state files to disk before replacing them, so a power loss
+  should not damage them.
 - The warning "Another bot instance is receiving updates" comes only when the
   conflict lasts longer than a minute. Before, a short network loss could
   trigger it, because Telegram still held the bridge's own old connection.
@@ -30,19 +42,6 @@ All notable changes to `thc` are listed here. Versions follow
   after the first minute and every 20 seconds after ten minutes. Hours of
   updates every second could make Telegram limit the bot and delay the answer.
   `bridge.log` now records how long Telegram asks the bot to wait.
-
-## [0.6.0] - 2026-12-11
-
-### Added
-
-- Use Antigravity's native terminal from Telegram with
-  `thc init --harness agy --agy-adapter tmux --sandbox danger-full-access`.
-  The bridge reads responses from the local transcript without ACP and does
-  not resend ambiguous input after a restart. ACP remains the default.
-  See [Antigravity setup](docs/agy.md#use-the-tmux-adapter).
-
-### Fixed
-
 - Antigravity tmux recognizes an empty editor and verifies pasted input when
   Antigravity omits the mode and model from its footer.
 
