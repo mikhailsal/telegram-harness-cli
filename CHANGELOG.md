@@ -13,8 +13,9 @@ All notable changes to `thc` are listed here. Versions follow
 - Allow on a Codex request for extra permissions now grants them, for the
   current turn only, and the card lists what is requested. Before, Codex could
   not read the bridge's answer and granted nothing.
-- A Codex request that the bridge cannot show is declined and recorded in
-  `bridge.log`, so it no longer holds the task forever.
+- A Codex request that the bridge cannot show, or cannot tie to one running
+  task, is declined and recorded in `bridge.log`, so it no longer holds the
+  task forever.
 - The live status updates less often as a task runs longer: every 5 seconds
   after the first minute and every 20 seconds after ten minutes. Hours of
   updates every second could make Telegram limit the bot and delay the answer.

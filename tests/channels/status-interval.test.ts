@@ -31,7 +31,10 @@ it("updates a long task less often but keeps its draft visible", async () => {
   const { status, draft, run } = setup();
   try {
     expect(await run(60)).toBeGreaterThan(50);
-    expect(await run(540)).toBeLessThan(150);
+    // Every 5 seconds until the tenth minute, plus the heartbeats.
+    const middle = await run(540);
+    expect(middle).toBeGreaterThanOrEqual(100);
+    expect(middle).toBeLessThan(150);
     await run(60);
     const sentAt: number[] = [];
     draft.mockImplementation(() => {
@@ -39,8 +42,11 @@ it("updates a long task less often but keeps its draft visible", async () => {
       return Promise.resolve();
     });
     // Two updates may meet when the heartbeat falls right after a change.
-    expect(await run(3600)).toBeLessThanOrEqual(370);
+    const late = await run(3600);
+    expect(late).toBeGreaterThanOrEqual(170);
+    expect(late).toBeLessThanOrEqual(370);
     const pauses = sentAt.slice(1).map((at, i) => at - (sentAt[i] ?? at));
+    expect(pauses.length).toBeGreaterThanOrEqual(169);
     expect(Math.max(...pauses)).toBeLessThan(30_000);
   } finally {
     await status.stop();

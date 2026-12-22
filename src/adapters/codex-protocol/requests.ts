@@ -73,7 +73,8 @@ export function requestKind(
   if (method === PERMISSIONS)
     return parseQuietly(permissionsRequest, params) ? "permissions" : undefined;
   if (method.endsWith("/requestApproval")) return "approval";
-  if (method === "item/tool/requestUserInput") return "question";
+  if (method === "item/tool/requestUserInput")
+    return requestFields(params, "question").questions ? "question" : undefined;
   if (method === ELICITATION && parseQuietly(consentRequest, params))
     return "consent";
   return undefined;
@@ -102,7 +103,7 @@ function elicitationResult(approved: boolean): Record<string, unknown> {
 // The fields of a Codex approval or requestUserInput request that the bridge
 // shows. A request that asks for a secret is refused as a secret whatever
 // its other fields hold, as the core did before it read typed fields.
-// Malformed questions leave `questions` out, and the bridge refuses them.
+// Malformed questions leave `questions` out, and requestKind refuses them.
 export function requestFields(
   params: unknown,
   kind: RequestKind,

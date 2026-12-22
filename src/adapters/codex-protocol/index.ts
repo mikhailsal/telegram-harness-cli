@@ -19,12 +19,8 @@ import { listModels, readSettings, turnErrorEvent } from "./settings.ts";
 import { readCodexUsage } from "./usage.ts";
 import { itemProgress, ReasoningProgress } from "./progress.ts";
 import type { Notification } from "./schema.ts";
-import {
-  refusal,
-  requestFields,
-  requestKind,
-  requestResult,
-} from "./requests.ts";
+import { requestFields, requestKind, requestResult } from "./requests.ts";
+import { Refusals } from "./refusals.ts";
 import type { RequestKind } from "./requests.ts";
 import {
   commandResult,
@@ -74,6 +70,14 @@ export class ProtocolAdapter implements HarnessAdapter {
     string,
     { id: string | number; kind: RequestKind; params: unknown }
   >();
+  private readonly refusals = new Refusals(
+    (message) => {
+      this.transport.send(message);
+    },
+    (event) => {
+      this.queue.push(event);
+    },
+  );
   private readonly sentApprovals = new Set<string>();
   private readonly approvalWaiters = new Map<
     string,
@@ -178,6 +182,7 @@ export class ProtocolAdapter implements HarnessAdapter {
     }
   }
   observe(): AsyncIterable<AdapterEvent> {
+    this.refusals.start();
     return this.queue;
   }
   async interrupt(turnId: string): Promise<void> {
@@ -295,16 +300,10 @@ export class ProtocolAdapter implements HarnessAdapter {
     const kind = requestKind(message.method, message.params);
     const requestId = String(id);
     if (!kind) {
-      try {
-        this.transport.send(refusal(message.method, id));
-      } catch {
-        return; // The connection is closing; Codex repeats the request.
-      }
-      this.queue.push({
-        kind: "request-refused",
+      this.refusals.add({
         sessionId: this.sessionId,
-        cursor: `request/${requestId}/refused`,
-        text: message.method,
+        method: message.method,
+        id,
       });
       return;
     }
@@ -320,6 +319,7 @@ export class ProtocolAdapter implements HarnessAdapter {
   }
   private approvalResolved(id: string | number): void {
     const requestId = String(id);
+    this.refusals.drop(id);
     this.approvals.delete(requestId);
     this.sentApprovals.delete(requestId);
     this.approvalWaiters.get(requestId)?.resolve();
@@ -381,6 +381,7 @@ export class ProtocolAdapter implements HarnessAdapter {
     this.connected = false;
     this.ready = false;
     this.approvals.clear();
+    this.refusals.clear();
     if (this.sessionId)
       this.queue.push({
         kind: "error",

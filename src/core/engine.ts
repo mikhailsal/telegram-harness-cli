@@ -12,6 +12,7 @@ import { steerTurn, submitTurn } from "./engine-submit.js";
 import { settingsHeld } from "./harness-settings-runner.js";
 import type { CommandDelivery } from "./commands.js";
 import { AdapterEvents, activeTurn, queueRequestSummaries } from "./events.js";
+import { withOwner } from "./request-owner.js";
 import { recordReaction } from "./interactions.js";
 import { answerQuestion } from "./question-answer.js";
 import {
@@ -141,7 +142,9 @@ export class TurnEngine {
     const durable = !transientEvents.has(event.kind);
     const key = `adapter-event/${event.sessionId}/${event.cursor}`;
     if (durable && this.ctx.store.getCursor(key)) return;
-    await this.events.apply(event);
+    const owned = await withOwner(this.ctx, event);
+    if (!owned) return;
+    await this.events.apply(owned);
     if (requestEvents.has(event.kind) && event.requestId)
       this.replayedRequests.add(event.requestId);
     queueRequestSummaries(this.ctx);

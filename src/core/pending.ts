@@ -14,6 +14,7 @@ import {
   live,
   readAnswers,
   readQuestions,
+  knownRequest,
 } from "./pending-question.ts";
 import type { Payload } from "./pending-question.ts";
 
@@ -36,11 +37,7 @@ export class PendingManager {
       !this.ctx.adapter.capabilities.has("approve")
     )
       throw new Error("Approval request is incomplete or unsupported");
-    const known = this.findKnown(
-      event.sessionId,
-      event.requestId,
-      event.turnId,
-    );
+    const known = knownRequest(this.ctx, event);
     if (known) {
       if (known.status === "pending") await this.show(known);
       return;
@@ -50,6 +47,7 @@ export class PendingManager {
       throw new Error("Approval turn is not active");
     if (turn.externalTurnId && turn.externalTurnId !== event.turnId)
       throw new Error("Approval turn does not match");
+    await this.supersede(event);
     const id = this.createRequest(event, turnId, { chatId, userId, language });
     await this.show(this.ctx.store.getRequest(id));
   }
@@ -96,29 +94,22 @@ export class PendingManager {
       return data.sessionId === sessionId && data.requestId === requestId;
     });
   }
-  private findKnown(
-    sessionId: string,
-    requestId: string,
-    turnId: string,
-  ): PendingRequest | undefined {
-    return this.ctx.store
-      .listRequests([
-        "pending",
-        "answering",
-        "answered",
-        "resolved_elsewhere",
-        "stale",
-        "expired",
-        "cancelled",
-      ])
-      .find((row) => {
-        const data = parsePayload(row);
-        return (
-          data.sessionId === sessionId &&
-          data.requestId === requestId &&
-          data.externalTurnId === turnId
-        );
-      });
+  // The ID now stands for the new request, so an old card must not answer it.
+  private async supersede(event: AdapterEvent): Promise<void> {
+    for (const row of this.ctx.store.listRequests(["pending"])) {
+      const data = parsePayload(row);
+      if (
+        data.sessionId === event.sessionId &&
+        data.requestId === event.requestId &&
+        this.ctx.store.resolveRequest(
+          row.id,
+          "pending",
+          "stale",
+          this.ctx.now().toISOString(),
+        )
+      )
+        await this.ctx.transient.remove(`request/${row.id}`);
+    }
   }
   private async show(row: PendingRequest | undefined): Promise<void> {
     if (!row) return;

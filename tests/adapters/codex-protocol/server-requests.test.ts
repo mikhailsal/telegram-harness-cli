@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { WebSocketServer, type RawData, type WebSocket } from "ws";
 import { expect, it } from "vitest";
+import type { AdapterEvent } from "../../../src/adapters/contract.ts";
 import { ProtocolAdapter } from "../../../src/adapters/codex-protocol/index.ts";
 
 interface Message {
@@ -36,7 +37,10 @@ function reply(message: Message): object | undefined {
     params: { threadId: "session", requestId: message.id },
   };
 }
-async function setup() {
+async function* emptyEvents(): AsyncGenerator<AdapterEvent> {
+  // A client that never reads events, such as `thc attach`.
+}
+async function setup(observing = true) {
   const root = await mkdtemp(join(tmpdir(), "thc-server-requests-"));
   // Keep the socket isolated in TMPDIR while using a short kernel pathname.
   const socketDirectory = await open(root, "r");
@@ -64,7 +68,9 @@ async function setup() {
   return {
     adapter,
     answers,
-    events: adapter.observe()[Symbol.asyncIterator](),
+    events: (observing ? adapter.observe() : emptyEvents())[
+      Symbol.asyncIterator
+    ](),
     send: (message: object): void => {
       client?.send(JSON.stringify(message));
     },
@@ -190,6 +196,39 @@ it("sends the requested permissions back when they are allowed", async () => {
         result: { permissions: { network: { enabled: true } }, scope: "turn" },
       },
     ]);
+  } finally {
+    await f.close();
+  }
+});
+
+it("leaves an unsupported request to other clients until it reads events", async () => {
+  // protects=`thc attach` and `thc doctor` do not answer for the terminal, and the bridge still refuses what arrived before it began to read; fails_when=a client that only reconciled sends a refusal, or a request answered elsewhere is refused late; no_claim=the order in which Codex accepts answers
+  const f = await setup(false);
+  try {
+    const params = { threadId: "session" };
+    f.send({ id: 1, method: "item/tool/call", params });
+    f.send({ id: 2, method: "item/tool/call", params });
+    f.send({
+      method: "serverRequest/resolved",
+      params: { ...params, requestId: 1 },
+    });
+    // The reply to this call proves that the messages above were handled.
+    await f.adapter.reconcile();
+    expect(f.answers).toEqual([]);
+    const events = f.adapter.observe()[Symbol.asyncIterator]();
+    expect((await events.next()).value).toMatchObject({
+      kind: "approval-resolved",
+      requestId: "1",
+    });
+    expect((await events.next()).value).toMatchObject({
+      kind: "request-refused",
+      cursor: "request/2/refused",
+    });
+    expect((await events.next()).value).toMatchObject({
+      kind: "approval-resolved",
+      requestId: "2",
+    });
+    expect(f.answers).toMatchObject([{ id: 2, error: { code: -32601 } }]);
   } finally {
     await f.close();
   }

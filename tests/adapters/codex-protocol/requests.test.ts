@@ -168,3 +168,15 @@ it("grants exactly the permissions the card shows, for one turn", () => {
   expect(requestKind(method, { permissions: "all" })).toBeUndefined();
   expect(requestKind("item/fileChange/requestApproval", {})).toBe("approval");
 });
+
+it("refuses a question request it cannot read but keeps a secret one", () => {
+  // protects=a malformed question gets an answer at once, and a secret one still reaches the core, which stops the turn; fails_when=the core receives a question without questions and drops the connection; no_claim=what Codex does with the refusal
+  const method = "item/tool/requestUserInput";
+  const question = { id: "q", question: "Why?" };
+  expect(requestKind(method, { questions: [question] })).toBe("question");
+  expect(requestKind(method, { questions: [{ isSecret: true }] })).toBe(
+    "question",
+  );
+  for (const params of [{}, { questions: [] }, { questions: [{ id: "q" }] }])
+    expect(requestKind(method, params)).toBeUndefined();
+});

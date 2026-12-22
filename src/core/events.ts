@@ -265,9 +265,7 @@ export class AdapterEvents {
       await this.rejectSecret(event, turn, language);
       return;
     }
-    const turnId = event.turnId ?? turn.externalTurnId;
-    const request = turnId ? { ...event, turnId } : event;
-    await this.pending.request(request, turn.id, chat, user, language);
+    await this.pending.request(event, turn.id, chat, user, language);
   }
   private async rejectSecret(
     event: AdapterEvent,

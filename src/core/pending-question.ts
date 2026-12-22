@@ -61,6 +61,36 @@ export function parsePayload(row: PendingRequest): Payload {
 export function detail(event: AdapterEvent): string {
   return event.approvalDetail ?? "Approval requested";
 }
+// Codex may reuse a request ID, and an older bridge may have saved the same
+// request with a shorter card. Only a row that shows the same text stands for
+// the request, unless its answer is already on the way to Codex.
+function sameRequest(row: PendingRequest, event: AdapterEvent): boolean {
+  const data = parsePayload(row);
+  return (
+    data.sessionId === event.sessionId &&
+    data.requestId === event.requestId &&
+    data.externalTurnId === event.turnId &&
+    (event.approvalDetail === undefined ||
+      row.status === "answering" ||
+      data.detail === event.approvalDetail)
+  );
+}
+export function knownRequest(
+  ctx: RuntimeContext,
+  event: AdapterEvent,
+): PendingRequest | undefined {
+  return ctx.store
+    .listRequests([
+      "pending",
+      "answering",
+      "answered",
+      "resolved_elsewhere",
+      "stale",
+      "expired",
+      "cancelled",
+    ])
+    .find((row) => sameRequest(row, event));
+}
 export function live(row: PendingRequest, ctx: RuntimeContext): boolean {
   const turn = ctx.store.getTurn(row.turnId);
   return (
