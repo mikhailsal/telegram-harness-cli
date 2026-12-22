@@ -8,18 +8,25 @@ import type {
   HarnessAdapter,
   HarnessModel,
   HarnessSettings,
+  LiveRequest,
   UsageGroup,
 } from "../contract.ts";
 import { EventQueue } from "../event-queue.ts";
 import { ProtocolTransport, RpcError } from "./transport.ts";
-import { CompactRejectedError, SteerRejectedError } from "../contract.ts";
+import {
+  AnswerNotSentError,
+  CompactRejectedError,
+  SteerRejectedError,
+} from "../contract.ts";
 import { historyEvents, itemEvent } from "./events.ts";
 import { readHistory, readPendingState } from "./thread.ts";
 import { listModels, readSettings, turnErrorEvent } from "./settings.ts";
 import { readCodexUsage } from "./usage.ts";
 import { itemProgress, ReasoningProgress } from "./progress.ts";
 import type { Notification } from "./schema.ts";
-import { requestFields, requestResult } from "./requests.ts";
+import { requestFields, requestKind } from "./requests.ts";
+import { Refusals } from "./refusals.ts";
+import { Approvals } from "./approvals.ts";
 import {
   commandResult,
   notification,
@@ -64,22 +71,18 @@ export class ProtocolAdapter implements HarnessAdapter {
   private readonly submitted = new Set<string>();
   private readonly emitted = new Set<string>();
   private readonly reasoning = new ReasoningProgress();
-  private readonly approvals = new Map<
-    string,
-    { id: string | number; question: boolean }
-  >();
-  private readonly sentApprovals = new Set<string>();
-  private readonly approvalWaiters = new Map<
-    string,
-    { resolve: () => void; reject: (error: Error) => void }
-  >();
+  private readonly approvals: Approvals;
+  private readonly refusals = new Refusals((message) => {
+    this.transport.send(message);
+  }, this.queue);
   constructor(options: ProtocolOptions) {
     this.options = options;
     this.sessionId = options.sessionId;
     for (const id of options.uncertainCorrelationIds ?? [])
       this.submitted.add(id);
-    for (const id of options.uncertainApprovalIds ?? [])
-      this.sentApprovals.add(id);
+    this.approvals = new Approvals((message) => {
+      this.transport.send(message);
+    }, options.uncertainApprovalIds);
     this.transport = new ProtocolTransport(
       (message) => {
         this.handle(message);
@@ -172,6 +175,7 @@ export class ProtocolAdapter implements HarnessAdapter {
     }
   }
   observe(): AsyncIterable<AdapterEvent> {
+    this.refusals.start();
     return this.queue;
   }
   async interrupt(turnId: string): Promise<void> {
@@ -182,22 +186,11 @@ export class ProtocolAdapter implements HarnessAdapter {
     });
   }
   async approve(decision: ApprovalDecision): Promise<void> {
-    if (!this.ready) throw new Error("Session is not ready");
-    const request = this.approvals.get(decision.requestId);
-    if (request === undefined || this.sentApprovals.has(decision.requestId))
-      throw new Error("Approval is not pending");
-    const result = requestResult(request.question, decision.decision);
-    this.sentApprovals.add(decision.requestId);
-    const resolved = new Promise<void>((resolve, reject) =>
-      this.approvalWaiters.set(decision.requestId, { resolve, reject }),
-    );
-    try {
-      this.transport.send({ id: request.id, result });
-    } catch (error) {
-      this.approvalWaiters.delete(decision.requestId);
-      throw error;
-    }
-    return resolved;
+    if (!this.ready) throw new AnswerNotSentError("Session is not ready");
+    return this.approvals.answer(decision);
+  }
+  liveRequest(requestId: string): LiveRequest | undefined {
+    return this.approvals.live(requestId);
   }
   async reconcile(cursor?: string): Promise<AdapterEvent[]> {
     this.ready = false;
@@ -271,12 +264,8 @@ export class ProtocolAdapter implements HarnessAdapter {
     )
       return;
     const message = parsed.data;
-    if (
-      (message.method.endsWith("/requestApproval") ||
-        message.method === "item/tool/requestUserInput") &&
-      message.id !== undefined
-    ) {
-      this.approvalRequested(message, message.id);
+    if (message.id !== undefined) {
+      this.serverRequest(message, message.id);
       return;
     }
     if (
@@ -288,26 +277,31 @@ export class ProtocolAdapter implements HarnessAdapter {
     }
     this.handleTurn(message);
   }
-  private approvalRequested(message: Notification, id: string | number): void {
-    const requestId = String(id);
-    const question = message.method === "item/tool/requestUserInput";
-    this.approvals.set(requestId, { id, question });
+  private serverRequest(message: Notification, id: string | number): void {
     if (!this.sessionId) return;
+    const kind = requestKind(message.method, message.params);
+    const requestId = String(id);
+    if (!kind) {
+      this.refusals.add(this.sessionId, message.method, id);
+      return;
+    }
+    const turn = message.params.turnId ? { turnId: message.params.turnId } : {};
+    const fields = requestFields(message.params, kind);
+    const detail = fields.approvalDetail ?? "";
+    this.approvals.add({ id, kind, params: message.params, detail, ...turn });
     this.queue.push({
-      kind: question ? "question-requested" : "approval-requested",
+      kind: kind === "question" ? "question-requested" : "approval-requested",
       sessionId: this.sessionId,
       cursor: `approval/${requestId}`,
-      ...(message.params.turnId ? { turnId: message.params.turnId } : {}),
+      ...turn,
       requestId,
-      ...requestFields(message.params, question),
+      ...fields,
     });
   }
   private approvalResolved(id: string | number): void {
     const requestId = String(id);
-    this.approvals.delete(requestId);
-    this.sentApprovals.delete(requestId);
-    this.approvalWaiters.get(requestId)?.resolve();
-    this.approvalWaiters.delete(requestId);
+    this.refusals.drop(id);
+    this.approvals.resolve(requestId);
     if (!this.sessionId) return;
     this.queue.push({
       kind: "approval-resolved",
@@ -364,7 +358,7 @@ export class ProtocolAdapter implements HarnessAdapter {
   private disconnected(): void {
     this.connected = false;
     this.ready = false;
-    this.approvals.clear();
+    this.refusals.clear();
     if (this.sessionId)
       this.queue.push({
         kind: "error",
@@ -372,12 +366,6 @@ export class ProtocolAdapter implements HarnessAdapter {
         cursor: "connection/lost",
         text: "Protocol disconnected; reconcile before submitting",
       });
-    for (const waiter of this.approvalWaiters.values())
-      waiter.reject(
-        new Error(
-          "Disconnected before approval acknowledgement; reconcile before retry",
-        ),
-      );
-    this.approvalWaiters.clear();
+    this.approvals.disconnected();
   }
 }

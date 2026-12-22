@@ -20,6 +20,7 @@ import {
 } from "./config.js";
 import type { RuntimeContext } from "./context.js";
 import { Delivery } from "./delivery.js";
+import { declineRemovedUsers } from "./pending-answer.js";
 import { DownNotice } from "./down-notice.js";
 import { TurnEngine } from "./engine.js";
 import { AgyAttachHandoff } from "./agy-attach.js";
@@ -319,6 +320,7 @@ async function runWithStore(
       controller.signal,
       options,
     );
+    declineRemovedUsers(ctx);
     await restoreLanguage(ctx);
     await serve(ctx, options, controller);
   } finally {

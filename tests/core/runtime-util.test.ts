@@ -1,4 +1,5 @@
 import { expect, it } from "vitest";
+import { AnswerNotSentError } from "../../src/adapters/contract.js";
 import {
   delay,
   offlineAdapter,
@@ -11,12 +12,13 @@ it("never submits or approves while the adapter is disconnected", async () => {
   await expect(
     adapter.submit({ correlationId: "x", text: "task" }),
   ).rejects.toThrow(/disconnected/);
+  // protects=a tap before the first connection is kept for the repeated request; fails_when=the error looks like an answer that may have arrived; no_claim=the later delivery
   await expect(
     adapter.approve({
       requestId: "r",
       decision: { kind: "approval", approved: true },
     }),
-  ).rejects.toThrow(/disconnected/);
+  ).rejects.toBeInstanceOf(AnswerNotSentError);
   await expect(adapter.reconcile()).rejects.toThrow(/disconnected/);
   await expect(adapter.interrupt("t")).rejects.toThrow(/disconnected/);
   await expect(adapter.attach()).rejects.toThrow(/disconnected/);

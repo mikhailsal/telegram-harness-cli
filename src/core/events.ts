@@ -6,6 +6,8 @@ import type { RuntimeContext } from "./context.js";
 import type { CommandDelivery } from "./commands.js";
 import { consumeTurnInbox } from "./queue.js";
 import { PendingManager } from "./pending.js";
+import { hasSecretQuestion } from "./pending-question.js";
+import { approvalTarget, declineRequest } from "./request-owner.js";
 import {
   completionStatus,
   completionText,
@@ -22,7 +24,6 @@ import {
   continuedTurnId,
   linkContinuation,
   rootTurnId,
-  routingTurnId,
 } from "./continuation.js";
 import { noticeModelUnavailable } from "./harness-settings-notice.js";
 import { enqueueMidTurn } from "./mid-turn.js";
@@ -250,20 +251,18 @@ export class AdapterEvents {
     });
   }
   private async approval(event: AdapterEvent, turn: Turn): Promise<void> {
-    const owner = routingTurnId(this.ctx.store, turn.id);
-    const inbox = this.ctx.store
-      .listInbox(["assigned", "consumed"])
-      .find((row) => row.turnId === owner);
-    const chat = inbox?.chatId ?? this.ctx.store.getCursor("chat-id");
-    const user = inbox?.userId ?? this.ctx.store.getCursor("user-id");
-    if (!chat || !user)
-      throw new Error("Cannot route approval without an authorized chat");
+    const target = approvalTarget(this.ctx, turn);
+    if (!target) {
+      declineRequest(this.ctx, event);
+      return;
+    }
     const language =
       this.ctx.store.getCursor("language") === "ru" ? "ru" : "en";
     if (event.kind === "question-requested" && hasSecretQuestion(event)) {
       await this.rejectSecret(event, turn, language);
       return;
     }
+    const { chat, user } = target;
     await this.pending.request(event, turn.id, chat, user, language);
   }
   private async rejectSecret(
@@ -393,7 +392,4 @@ export class AdapterEvents {
         consumeTurnInbox(this.ctx, followup.id);
     }
   }
-}
-function hasSecretQuestion(event: AdapterEvent): boolean {
-  return event.questions?.some((question) => question.isSecret) ?? false;
 }

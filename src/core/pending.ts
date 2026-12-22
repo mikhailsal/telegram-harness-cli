@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import type { AdapterEvent, ApprovalAnswer } from "../adapters/contract.ts";
+import type { AdapterEvent } from "../adapters/contract.ts";
 import { catalog, sendApproval, transientIntent } from "../channels/index.ts";
 import type { ChannelEvent, Language } from "../channels/types.ts";
 import type { PendingRequest } from "../store/index.ts";
@@ -14,8 +14,17 @@ import {
   live,
   readAnswers,
   readQuestions,
+  knownRequest,
+  requestsWithId,
+  requireOwnTurn,
 } from "./pending-question.ts";
 import type { Payload } from "./pending-question.ts";
+import {
+  markUnsent,
+  resendAnswer,
+  retire,
+  sendAnswer,
+} from "./pending-answer.ts";
 
 type DecisionEvent = Extract<ChannelEvent, { kind: "decision" }>;
 export class PendingManager {
@@ -36,20 +45,16 @@ export class PendingManager {
       !this.ctx.adapter.capabilities.has("approve")
     )
       throw new Error("Approval request is incomplete or unsupported");
-    const known = this.findKnown(
-      event.sessionId,
-      event.requestId,
-      event.turnId,
-    );
-    if (known) {
-      if (known.status === "pending") await this.show(known);
+    const known = knownRequest(this.ctx, event);
+    if (known?.status === "pending") {
+      await this.show(known);
       return;
     }
-    const turn = this.ctx.store.getTurn(turnId);
-    if (!turn || !["submitting", "active", "uncertain"].includes(turn.status))
-      throw new Error("Approval turn is not active");
-    if (turn.externalTurnId && turn.externalTurnId !== event.turnId)
-      throw new Error("Approval turn does not match");
+    if (known && (await resendAnswer(this.ctx, known))) return;
+    requireOwnTurn(this.ctx, turnId, event);
+    // The ID now stands for the new request, so an old card must not answer it.
+    for (const row of requestsWithId(this.ctx, event, ["pending"]))
+      await retire(this.ctx, row.id, "pending");
     const id = this.createRequest(event, turnId, { chatId, userId, language });
     await this.show(this.ctx.store.getRequest(id));
   }
@@ -95,30 +100,6 @@ export class PendingManager {
       const data = parsePayload(row);
       return data.sessionId === sessionId && data.requestId === requestId;
     });
-  }
-  private findKnown(
-    sessionId: string,
-    requestId: string,
-    turnId: string,
-  ): PendingRequest | undefined {
-    return this.ctx.store
-      .listRequests([
-        "pending",
-        "answering",
-        "answered",
-        "resolved_elsewhere",
-        "stale",
-        "expired",
-        "cancelled",
-      ])
-      .find((row) => {
-        const data = parsePayload(row);
-        return (
-          data.sessionId === sessionId &&
-          data.requestId === requestId &&
-          data.externalTurnId === turnId
-        );
-      });
   }
   private async show(row: PendingRequest | undefined): Promise<void> {
     if (!row) return;
@@ -194,10 +175,12 @@ export class PendingManager {
       )
     )
       return this.stale(event);
+    // Until the answer goes out below, a new connection may still need it.
+    markUnsent(this.ctx.store, row.id, "answered");
     await this.acknowledge(event.callbackId);
-    await this.answer(
+    await sendAnswer(
+      this.ctx,
       row,
-      data,
       { kind: "approval", approved: decision === "accept" },
       "answered",
     );
@@ -228,27 +211,6 @@ export class PendingManager {
       await this.ctx.channel.answerCallback(id);
     } catch {
       this.ctx.log("callback_ack_failed", { code: "unconfirmed" });
-    }
-  }
-  private async answer(
-    row: PendingRequest,
-    data: Payload,
-    decision: ApprovalAnswer,
-    completed: "answered" | "expired",
-  ): Promise<void> {
-    try {
-      await this.ctx.adapter.approve({ requestId: data.requestId, decision });
-      if (
-        this.ctx.store.resolveRequest(
-          row.id,
-          "answering",
-          completed,
-          this.ctx.now().toISOString(),
-        )
-      )
-        await this.ctx.transient.remove(`request/${row.id}`);
-    } catch {
-      this.ctx.log("approval_answer_uncertain", { code: "unconfirmed" });
     }
   }
   async textAnswer(
@@ -297,7 +259,7 @@ export class PendingManager {
     )
       return false;
     if (final)
-      await this.answer(row, data, { kind: "answers", answers }, "answered");
+      await sendAnswer(this.ctx, row, { kind: "answers", answers }, "answered");
     else await this.show(row);
     return true;
   }
@@ -368,9 +330,9 @@ export class PendingManager {
     for (const row of this.ctx.store.listRequests(["pending"])) {
       if (row.expiresAt && row.expiresAt <= now.toISOString()) {
         if (this.ctx.store.answerRequest(row.id, "decline", now.toISOString()))
-          await this.answer(
+          await sendAnswer(
+            this.ctx,
             row,
-            parsePayload(row),
             { kind: "approval", approved: false },
             "expired",
           );

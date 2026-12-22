@@ -12,6 +12,7 @@ import { steerTurn, submitTurn } from "./engine-submit.js";
 import { settingsHeld } from "./harness-settings-runner.js";
 import type { CommandDelivery } from "./commands.js";
 import { AdapterEvents, activeTurn, queueRequestSummaries } from "./events.js";
+import { withOwner } from "./request-owner.js";
 import { recordReaction } from "./interactions.js";
 import { answerQuestion } from "./question-answer.js";
 import {
@@ -124,11 +125,19 @@ export class TurnEngine {
     });
   }
   event(event: AdapterEvent): Promise<void> {
+    if (event.kind === "request-refused") {
+      this.ctx.log("adapter_request_refused", { method: event.text });
+      return Promise.resolve();
+    }
     return this.serial(async () => {
       await this.apply(event);
       await this.pump();
       this.statuses.refresh();
     });
+  }
+  private async applyOwned(event: AdapterEvent): Promise<void> {
+    const owned = withOwner(this.ctx, event);
+    if (owned) await this.events.apply(owned);
   }
   private async apply(event: AdapterEvent): Promise<void> {
     const session = this.ctx.store.getSession(this.ctx.sessionId);
@@ -137,7 +146,7 @@ export class TurnEngine {
     const durable = !transientEvents.has(event.kind);
     const key = `adapter-event/${event.sessionId}/${event.cursor}`;
     if (durable && this.ctx.store.getCursor(key)) return;
-    await this.events.apply(event);
+    await this.applyOwned(event);
     if (requestEvents.has(event.kind) && event.requestId)
       this.replayedRequests.add(event.requestId);
     queueRequestSummaries(this.ctx);

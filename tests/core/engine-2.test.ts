@@ -324,3 +324,41 @@ it("fails visibly and interrupts an unsupported secret question", async () => {
     store.close();
   }
 });
+it("shows a request without a turn ID on the active turn", async () => {
+  // protects=an MCP approval that Codex could not tie to a turn still reaches the user; fails_when=the request is rejected for its missing turn ID; no_claim=the card's text
+  const { engine, store, context } = setup();
+  (context.adapter.capabilities as Set<string>).add("approve");
+  try {
+    await engine.accept([message(1, "task")], 2);
+    await engine.event({
+      kind: "approval-requested",
+      sessionId: "thread",
+      requestId: "mcp",
+      cursor: "approval/mcp",
+      approvalDetail: "Allow the tool?",
+    });
+    const request = store.listRequests(["pending"])[0];
+    expect(request?.turnId).toBe(store.listTurns(["active"])[0]?.id);
+    expect(request?.payload).toContain('"externalTurnId":"turn-1"');
+  } finally {
+    await engine.close();
+    store.close();
+  }
+});
+it("logs the method of a refused request", async () => {
+  const { engine, store, context } = setup();
+  try {
+    await engine.event({
+      kind: "request-refused",
+      sessionId: "thread",
+      cursor: "request/1/refused",
+      text: "item/tool/call",
+    });
+    expect(context.log).toHaveBeenCalledWith("adapter_request_refused", {
+      method: "item/tool/call",
+    });
+  } finally {
+    await engine.close();
+    store.close();
+  }
+});

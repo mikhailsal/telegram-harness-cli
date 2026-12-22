@@ -55,7 +55,12 @@ it("records definitive API rejection separately from an ambiguous transport fail
   const fetcher = vi
     .fn<typeof fetch>()
     .mockResolvedValueOnce(
-      Response.json({ ok: false, error_code: 429, description: "private" }),
+      Response.json({
+        ok: false,
+        error_code: 429,
+        description: "private",
+        parameters: { retry_after: 17101 },
+      }),
     )
     .mockRejectedValueOnce(new Error("private URL with credentials"));
   const channel = new TelegramChannel({
@@ -67,7 +72,7 @@ it("records definitive API rejection separately from an ambiguous transport fail
   await expect(channel.delete("1", 17)).rejects.toThrow();
   await expect(channel.delete("1", 17)).rejects.toThrow();
   expect(log.mock.calls[0]?.[1]).toEqual(
-    expect.objectContaining({ ok: false, code: 429 }),
+    expect.objectContaining({ ok: false, code: 429, retryAfter: 17101 }),
   );
   expect(log.mock.calls[1]?.[1]).toEqual(
     expect.objectContaining({ ok: false, outcome: "unknown" }),

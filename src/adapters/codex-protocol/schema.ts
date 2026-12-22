@@ -40,7 +40,8 @@ export const notification = z
     params: z
       .object({
         threadId: z.string(),
-        turnId: z.string().optional(),
+        // null on an MCP request that Codex could not tie to a turn.
+        turnId: z.string().nullish(),
         turn: turnSchema.optional(),
         item: itemSchema.optional(),
         requestId: idSchema.optional(),
