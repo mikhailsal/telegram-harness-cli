@@ -7,7 +7,7 @@ from quality.discovery.frontend import Evidence, inspect
 from quality.discovery.manifests import MAX_MANIFEST_BYTES, ManifestError
 
 STACK = {"react": "19.2.6", "react-dom": "19.2.6"}
-TOOLS = {"vite": "8.3.5", "@vitejs/plugin-react": "6.1.2"}
+TOOLS = {"vite": "8.3.7", "@vitejs/plugin-react": "6.1.2"}
 
 
 def project(tmp_path: Path, manifest: object, *files: str) -> Path:

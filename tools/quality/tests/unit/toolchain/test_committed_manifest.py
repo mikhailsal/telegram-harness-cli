@@ -59,7 +59,7 @@ def test_the_committed_manifest_pins_the_headless_shell_and_the_browser_packages
     browser = manifest.packages["npm-browser"]
     assert (browser["react"], browser["vite"], browser["@playwright/test"]) == (
         "19.3.1",
-        "8.3.5",
+        "8.3.7",
         "1.64.1",
     )
     assert not set(browser) & set(manifest.packages["npm"])

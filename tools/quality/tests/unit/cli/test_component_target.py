@@ -27,7 +27,7 @@ def project(repo: GitRepo, monkeypatch: pytest.MonkeyPatch) -> GitRepo:
 
 STACK = {
     "dependencies": {"react": "19.3.1", "react-dom": "19.3.1"},
-    "devDependencies": {"vite": "8.3.5", "@vitejs/plugin-react": "6.1.2"},
+    "devDependencies": {"vite": "8.3.7", "@vitejs/plugin-react": "6.1.2"},
 }
 APP_FILES = ("vite.config.ts", "index.html")
 
