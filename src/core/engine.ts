@@ -124,6 +124,10 @@ export class TurnEngine {
     });
   }
   event(event: AdapterEvent): Promise<void> {
+    if (event.kind === "request-refused") {
+      this.ctx.log("adapter_request_refused", { method: event.text });
+      return Promise.resolve();
+    }
     return this.serial(async () => {
       await this.apply(event);
       await this.pump();

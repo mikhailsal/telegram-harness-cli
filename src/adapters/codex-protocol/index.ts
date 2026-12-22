@@ -19,7 +19,13 @@ import { listModels, readSettings, turnErrorEvent } from "./settings.ts";
 import { readCodexUsage } from "./usage.ts";
 import { itemProgress, ReasoningProgress } from "./progress.ts";
 import type { Notification } from "./schema.ts";
-import { requestFields, requestResult } from "./requests.ts";
+import {
+  refusal,
+  requestFields,
+  requestKind,
+  requestResult,
+} from "./requests.ts";
+import type { RequestKind } from "./requests.ts";
 import {
   commandResult,
   notification,
@@ -66,7 +72,7 @@ export class ProtocolAdapter implements HarnessAdapter {
   private readonly reasoning = new ReasoningProgress();
   private readonly approvals = new Map<
     string,
-    { id: string | number; question: boolean }
+    { id: string | number; kind: RequestKind; params: unknown }
   >();
   private readonly sentApprovals = new Set<string>();
   private readonly approvalWaiters = new Map<
@@ -186,7 +192,7 @@ export class ProtocolAdapter implements HarnessAdapter {
     const request = this.approvals.get(decision.requestId);
     if (request === undefined || this.sentApprovals.has(decision.requestId))
       throw new Error("Approval is not pending");
-    const result = requestResult(request.question, decision.decision);
+    const result = requestResult(request, decision.decision);
     this.sentApprovals.add(decision.requestId);
     const resolved = new Promise<void>((resolve, reject) =>
       this.approvalWaiters.set(decision.requestId, { resolve, reject }),
@@ -271,12 +277,8 @@ export class ProtocolAdapter implements HarnessAdapter {
     )
       return;
     const message = parsed.data;
-    if (
-      (message.method.endsWith("/requestApproval") ||
-        message.method === "item/tool/requestUserInput") &&
-      message.id !== undefined
-    ) {
-      this.approvalRequested(message, message.id);
+    if (message.id !== undefined) {
+      this.serverRequest(message, message.id);
       return;
     }
     if (
@@ -288,18 +290,32 @@ export class ProtocolAdapter implements HarnessAdapter {
     }
     this.handleTurn(message);
   }
-  private approvalRequested(message: Notification, id: string | number): void {
-    const requestId = String(id);
-    const question = message.method === "item/tool/requestUserInput";
-    this.approvals.set(requestId, { id, question });
+  private serverRequest(message: Notification, id: string | number): void {
     if (!this.sessionId) return;
+    const kind = requestKind(message.method, message.params);
+    const requestId = String(id);
+    if (!kind) {
+      try {
+        this.transport.send(refusal(message.method, id));
+      } catch {
+        return; // The connection is closing; Codex repeats the request.
+      }
+      this.queue.push({
+        kind: "request-refused",
+        sessionId: this.sessionId,
+        cursor: `request/${requestId}/refused`,
+        text: message.method,
+      });
+      return;
+    }
+    this.approvals.set(requestId, { id, kind, params: message.params });
     this.queue.push({
-      kind: question ? "question-requested" : "approval-requested",
+      kind: kind === "question" ? "question-requested" : "approval-requested",
       sessionId: this.sessionId,
       cursor: `approval/${requestId}`,
       ...(message.params.turnId ? { turnId: message.params.turnId } : {}),
       requestId,
-      ...requestFields(message.params, question),
+      ...requestFields(message.params, kind),
     });
   }
   private approvalResolved(id: string | number): void {

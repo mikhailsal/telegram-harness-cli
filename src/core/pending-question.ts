@@ -17,6 +17,9 @@ export function readQuestions(event: AdapterEvent): Question[] {
     throw new Error("Secret questions cannot be relayed safely");
   return questions;
 }
+export function hasSecretQuestion(event: AdapterEvent): boolean {
+  return event.questions?.some((question) => question.isSecret) ?? false;
+}
 export function readAnswers(store: Store, requestId: string): Answers {
   const raw = store.getCursor(`question/${requestId}`);
   return raw ? progressSchema.parse(JSON.parse(raw) as unknown) : {};

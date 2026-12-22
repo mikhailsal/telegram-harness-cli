@@ -3,6 +3,14 @@ import type { TelegramChannel } from "./telegram.js";
 import type { TransientManager } from "./transient.js";
 import type { TelegramMessageFormat } from "./types.js";
 
+// Telegram limits how often a bot writes to a chat. A status that changes every
+// second for hours can use that limit up and hold back the answer itself, so a
+// long task updates less often. A draft disappears after 30 seconds without an
+// update, which bounds the longest pause.
+function updateInterval(ageMs: number): number {
+  if (ageMs < 60_000) return 1000;
+  return ageMs < 600_000 ? 5000 : 20_000;
+}
 export class ChannelStatus {
   private readonly channel: TelegramChannel;
   private readonly chatId: number;
@@ -15,6 +23,8 @@ export class ChannelStatus {
   private heartbeat: ReturnType<typeof setInterval> | undefined;
   private text = "";
   private last = 0;
+  private readonly startedAt: number;
+  private resumed = false;
   private messageId: number | undefined;
   private draftEnabled = true;
   private busy = false;
@@ -42,6 +52,7 @@ export class ChannelStatus {
     this.transientId = transientId;
     this.draftEnabled = mode === "draft";
     this.now = now;
+    this.startedAt = now().getTime();
     this.format = format;
   }
   update(text: string, force = false): void {
@@ -62,7 +73,7 @@ export class ChannelStatus {
     this.revision++;
     this.stopped = false;
     this.heartbeat ??= setInterval(() => {
-      void this.flush();
+      if (!this.timer) void this.flush();
     }, 20_000);
     this.timer ??= setTimeout(
       () => {
@@ -71,10 +82,16 @@ export class ChannelStatus {
       },
       Math.max(
         0,
-        1000 - (this.now().getTime() - this.last),
+        this.interval() - (this.now().getTime() - this.last),
         this.retryAt - this.now().getTime(),
       ),
     );
+  }
+  // A status that moved below a new message shows up again without the pause.
+  private interval(): number {
+    return this.resumed
+      ? 1000
+      : updateInterval(this.now().getTime() - this.startedAt);
   }
   private async flush(): Promise<void> {
     if (this.stopped || this.paused || this.busy) return;
@@ -104,6 +121,7 @@ export class ChannelStatus {
   }
   private async sendStatus(): Promise<void> {
     this.last = this.now().getTime();
+    this.resumed = false;
     if (this.draftEnabled) {
       try {
         if (this.format === "rich")
@@ -214,6 +232,7 @@ export class ChannelStatus {
   resume(): void {
     if (!this.paused || this.stopped) return;
     this.paused = false;
+    this.resumed = true;
     this.update(this.text, true);
   }
   private async discardDraft(recovered: boolean): Promise<boolean> {

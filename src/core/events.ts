@@ -6,6 +6,7 @@ import type { RuntimeContext } from "./context.js";
 import type { CommandDelivery } from "./commands.js";
 import { consumeTurnInbox } from "./queue.js";
 import { PendingManager } from "./pending.js";
+import { hasSecretQuestion } from "./pending-question.js";
 import {
   completionStatus,
   completionText,
@@ -264,7 +265,9 @@ export class AdapterEvents {
       await this.rejectSecret(event, turn, language);
       return;
     }
-    await this.pending.request(event, turn.id, chat, user, language);
+    const turnId = event.turnId ?? turn.externalTurnId;
+    const request = turnId ? { ...event, turnId } : event;
+    await this.pending.request(request, turn.id, chat, user, language);
   }
   private async rejectSecret(
     event: AdapterEvent,
@@ -393,7 +396,4 @@ export class AdapterEvents {
         consumeTurnInbox(this.ctx, followup.id);
     }
   }
-}
-function hasSecretQuestion(event: AdapterEvent): boolean {
-  return event.questions?.some((question) => question.isSecret) ?? false;
 }

@@ -36,7 +36,12 @@ export function logTelegramActivity(channel: TelegramChannel, log: Log): void {
         ...base,
         elapsedMs: Date.now() - start,
         ok: result.ok,
-        ...(result.ok ? fields(result.result) : { code: result.error_code }),
+        ...(result.ok
+          ? fields(result.result)
+          : {
+              code: result.error_code,
+              retryAfter: result.parameters?.retry_after,
+            }),
       });
       return result;
     } catch (error) {

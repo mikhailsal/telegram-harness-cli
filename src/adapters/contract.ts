@@ -109,6 +109,7 @@ export interface AdapterEvent {
     | "approval-requested"
     | "question-requested"
     | "approval-resolved"
+    | "request-refused"
     | "steer-rejected"
     | "submit-auth-required"
     | "turn-error"
@@ -117,6 +118,7 @@ export interface AdapterEvent {
   cursor: string;
   turnId?: string;
   correlationId?: string;
+  /** request-refused: the method of the request, safe to log. */
   text?: string;
   requestId?: string;
   /** progress: what the agent is doing now. */

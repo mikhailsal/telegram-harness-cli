@@ -3,6 +3,23 @@
 All notable changes to `thc` are listed here. Versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Fixed
+
+- Codex requests to run an MCP tool now appear in Telegram as an Allow or
+  Decline card with the tool's arguments. Before, the bridge ignored them and
+  the task waited without a sign until it was stopped.
+- Allow on a Codex request for extra permissions now grants them, for the
+  current turn only, and the card lists what is requested. Before, Codex could
+  not read the bridge's answer and granted nothing.
+- A Codex request that the bridge cannot show is declined and recorded in
+  `bridge.log`, so it no longer holds the task forever.
+- The live status updates less often as a task runs longer: every 5 seconds
+  after the first minute and every 20 seconds after ten minutes. Hours of
+  updates every second could make Telegram limit the bot and delay the answer.
+  `bridge.log` now records how long Telegram asks the bot to wait.
+
 ## [0.6.0] - 2026-12-11
 
 ### Added
