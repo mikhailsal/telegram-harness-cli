@@ -165,6 +165,8 @@ export interface HarnessAdapter {
   observe(): AsyncIterable<AdapterEvent>;
   interrupt(turnId: string): Promise<void>;
   approve(decision: ApprovalDecision): Promise<void>;
+  /** The card text of the request this ID stands for now; "" if it has none. */
+  requestDetail?(requestId: string): string | undefined;
   reconcile(cursor?: string): Promise<AdapterEvent[]>;
   attach(): Promise<AdapterAttachment>;
   /** Release idle resources before replacing the session. */

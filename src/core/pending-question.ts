@@ -1,6 +1,6 @@
 import { z } from "zod";
 import type { AdapterEvent, AdapterQuestion } from "../adapters/contract.ts";
-import type { Store, PendingRequest } from "../store/index.ts";
+import type { PendingRequest, RequestStatus, Store } from "../store/index.ts";
 import type { RuntimeContext } from "./context.ts";
 
 const progressSchema = z.record(
@@ -58,8 +58,9 @@ export type Payload = z.infer<typeof payloadSchema>;
 export function parsePayload(row: PendingRequest): Payload {
   return payloadSchema.parse(JSON.parse(row.payload) as unknown);
 }
+const NO_DETAIL = "Approval requested";
 export function detail(event: AdapterEvent): string {
-  return event.approvalDetail ?? "Approval requested";
+  return event.approvalDetail ?? NO_DETAIL;
 }
 // Codex may reuse a request ID, and an older bridge may have saved the same
 // request with a shorter card. Only a row that shows the same text stands for
@@ -67,29 +68,56 @@ export function detail(event: AdapterEvent): string {
 function sameRequest(row: PendingRequest, event: AdapterEvent): boolean {
   const data = parsePayload(row);
   return (
-    data.sessionId === event.sessionId &&
-    data.requestId === event.requestId &&
     data.externalTurnId === event.turnId &&
-    (event.approvalDetail === undefined ||
-      row.status === "answering" ||
-      data.detail === event.approvalDetail)
+    (row.status === "answering" || data.detail === detail(event))
   );
+}
+export function requestsWithId(
+  ctx: RuntimeContext,
+  event: AdapterEvent,
+  statuses: RequestStatus[],
+): PendingRequest[] {
+  return ctx.store.listRequests(statuses).filter((row) => {
+    const data = parsePayload(row);
+    return (
+      data.sessionId === event.sessionId && data.requestId === event.requestId
+    );
+  });
 }
 export function knownRequest(
   ctx: RuntimeContext,
   event: AdapterEvent,
 ): PendingRequest | undefined {
-  return ctx.store
-    .listRequests([
-      "pending",
-      "answering",
-      "answered",
-      "resolved_elsewhere",
-      "stale",
-      "expired",
-      "cancelled",
-    ])
-    .find((row) => sameRequest(row, event));
+  const rows = requestsWithId(ctx, event, [
+    "pending",
+    "answering",
+    "answered",
+    "resolved_elsewhere",
+    "stale",
+    "expired",
+    "cancelled",
+  ]);
+  // An open card decides first: an older row must not hide that it differs.
+  const open = rows.find((row) => row.status === "pending");
+  if (open) return sameRequest(open, event) ? open : undefined;
+  return rows.find((row) => sameRequest(row, event));
+}
+// After a reconnect Codex repeats a request before the engine reads it, so a
+// tap on the saved card can come first. The card must match what Allow grants.
+export function cardOutdated(ctx: RuntimeContext, data: Payload): boolean {
+  const current = ctx.adapter.requestDetail?.(data.requestId);
+  return current !== undefined && (current || NO_DETAIL) !== data.detail;
+}
+export function requireOwnTurn(
+  ctx: RuntimeContext,
+  turnId: string,
+  event: AdapterEvent,
+): void {
+  const turn = ctx.store.getTurn(turnId);
+  if (!turn || !["submitting", "active", "uncertain"].includes(turn.status))
+    throw new Error("Approval turn is not active");
+  if (turn.externalTurnId && turn.externalTurnId !== event.turnId)
+    throw new Error("Approval turn does not match");
 }
 export function live(row: PendingRequest, ctx: RuntimeContext): boolean {
   const turn = ctx.store.getTurn(row.turnId);

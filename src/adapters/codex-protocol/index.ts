@@ -70,14 +70,9 @@ export class ProtocolAdapter implements HarnessAdapter {
     string,
     { id: string | number; kind: RequestKind; params: unknown }
   >();
-  private readonly refusals = new Refusals(
-    (message) => {
-      this.transport.send(message);
-    },
-    (event) => {
-      this.queue.push(event);
-    },
-  );
+  private readonly refusals = new Refusals((message) => {
+    this.transport.send(message);
+  }, this.queue);
   private readonly sentApprovals = new Set<string>();
   private readonly approvalWaiters = new Map<
     string,
@@ -210,6 +205,11 @@ export class ProtocolAdapter implements HarnessAdapter {
     }
     return resolved;
   }
+  requestDetail(requestId: string): string | undefined {
+    const request = this.approvals.get(requestId);
+    if (!request) return undefined;
+    return requestFields(request.params, request.kind).approvalDetail ?? "";
+  }
   async reconcile(cursor?: string): Promise<AdapterEvent[]> {
     this.ready = false;
     await this.connect();
@@ -300,11 +300,7 @@ export class ProtocolAdapter implements HarnessAdapter {
     const kind = requestKind(message.method, message.params);
     const requestId = String(id);
     if (!kind) {
-      this.refusals.add({
-        sessionId: this.sessionId,
-        method: message.method,
-        id,
-      });
+      this.refusals.add(this.sessionId, message.method, id);
       return;
     }
     this.approvals.set(requestId, { id, kind, params: message.params });

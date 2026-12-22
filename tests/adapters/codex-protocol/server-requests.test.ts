@@ -185,7 +185,10 @@ it("sends the requested permissions back when they are allowed", async () => {
     expect((await f.events.next()).value).toMatchObject({
       kind: "approval-requested",
       requestId: "9",
+      approvalDetail: f.adapter.requestDetail("9"),
     });
+    expect(f.adapter.requestDetail("9")).toContain("network");
+    expect(f.adapter.requestDetail("8")).toBeUndefined();
     await f.adapter.approve({
       requestId: "9",
       decision: { kind: "approval", approved: true },

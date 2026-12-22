@@ -135,6 +135,10 @@ export class TurnEngine {
       this.statuses.refresh();
     });
   }
+  private async applyOwned(event: AdapterEvent): Promise<void> {
+    const owned = withOwner(this.ctx, event);
+    if (owned) await this.events.apply(owned);
+  }
   private async apply(event: AdapterEvent): Promise<void> {
     const session = this.ctx.store.getSession(this.ctx.sessionId);
     if (session && session.externalId !== event.sessionId) return;
@@ -142,9 +146,7 @@ export class TurnEngine {
     const durable = !transientEvents.has(event.kind);
     const key = `adapter-event/${event.sessionId}/${event.cursor}`;
     if (durable && this.ctx.store.getCursor(key)) return;
-    const owned = await withOwner(this.ctx, event);
-    if (!owned) return;
-    await this.events.apply(owned);
+    await this.applyOwned(event);
     if (requestEvents.has(event.kind) && event.requestId)
       this.replayedRequests.add(event.requestId);
     queueRequestSummaries(this.ctx);

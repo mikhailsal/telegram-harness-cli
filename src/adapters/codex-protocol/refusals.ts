@@ -1,4 +1,5 @@
 import type { AdapterEvent } from "../contract.ts";
+import type { EventQueue } from "../event-queue.ts";
 import { refusal } from "./requests.ts";
 
 interface Refused {
@@ -15,15 +16,15 @@ interface Refused {
  */
 export class Refusals {
   private readonly send: (message: Record<string, unknown>) => void;
-  private readonly report: (event: AdapterEvent) => void;
+  private readonly queue: EventQueue<AdapterEvent>;
   private readonly waiting = new Map<string | number, Refused>();
   private started = false;
   constructor(
     send: (message: Record<string, unknown>) => void,
-    report: (event: AdapterEvent) => void,
+    queue: EventQueue<AdapterEvent>,
   ) {
     this.send = send;
-    this.report = report;
+    this.queue = queue;
   }
   start(): void {
     this.started = true;
@@ -31,7 +32,8 @@ export class Refusals {
     this.waiting.clear();
     for (const request of waiting) this.refuse(request);
   }
-  add(request: Refused): void {
+  add(sessionId: string, method: string, id: string | number): void {
+    const request = { sessionId, method, id };
     if (this.started) this.refuse(request);
     else this.waiting.set(request.id, request);
   }
@@ -48,7 +50,7 @@ export class Refusals {
     } catch {
       return; // The connection is closing; Codex repeats the request.
     }
-    this.report({
+    this.queue.push({
       kind: "request-refused",
       sessionId,
       cursor: `request/${String(id)}/refused`,

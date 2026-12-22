@@ -14,7 +14,10 @@ import {
   live,
   readAnswers,
   readQuestions,
+  cardOutdated,
   knownRequest,
+  requestsWithId,
+  requireOwnTurn,
 } from "./pending-question.ts";
 import type { Payload } from "./pending-question.ts";
 
@@ -42,12 +45,10 @@ export class PendingManager {
       if (known.status === "pending") await this.show(known);
       return;
     }
-    const turn = this.ctx.store.getTurn(turnId);
-    if (!turn || !["submitting", "active", "uncertain"].includes(turn.status))
-      throw new Error("Approval turn is not active");
-    if (turn.externalTurnId && turn.externalTurnId !== event.turnId)
-      throw new Error("Approval turn does not match");
-    await this.supersede(event);
+    requireOwnTurn(this.ctx, turnId, event);
+    // The ID now stands for the new request, so an old card must not answer it.
+    for (const row of requestsWithId(this.ctx, event, ["pending"]))
+      await this.retire(row.id, "pending");
     const id = this.createRequest(event, turnId, { chatId, userId, language });
     await this.show(this.ctx.store.getRequest(id));
   }
@@ -94,22 +95,13 @@ export class PendingManager {
       return data.sessionId === sessionId && data.requestId === requestId;
     });
   }
-  // The ID now stands for the new request, so an old card must not answer it.
-  private async supersede(event: AdapterEvent): Promise<void> {
-    for (const row of this.ctx.store.listRequests(["pending"])) {
-      const data = parsePayload(row);
-      if (
-        data.sessionId === event.sessionId &&
-        data.requestId === event.requestId &&
-        this.ctx.store.resolveRequest(
-          row.id,
-          "pending",
-          "stale",
-          this.ctx.now().toISOString(),
-        )
-      )
-        await this.ctx.transient.remove(`request/${row.id}`);
-    }
+  private async retire(
+    id: string,
+    from: "pending" | "answering",
+  ): Promise<void> {
+    const now = this.ctx.now().toISOString();
+    if (this.ctx.store.resolveRequest(id, from, "stale", now))
+      await this.ctx.transient.remove(`request/${id}`);
   }
   private async show(row: PendingRequest | undefined): Promise<void> {
     if (!row) return;
@@ -227,6 +219,15 @@ export class PendingManager {
     decision: ApprovalAnswer,
     completed: "answered" | "expired",
   ): Promise<void> {
+    if (
+      decision.kind === "approval" &&
+      decision.approved &&
+      cardOutdated(this.ctx, data)
+    ) {
+      this.ctx.log("approval_card_outdated", { code: "not_sent" });
+      await this.retire(row.id, "answering");
+      return;
+    }
     try {
       await this.ctx.adapter.approve({ requestId: data.requestId, decision });
       if (

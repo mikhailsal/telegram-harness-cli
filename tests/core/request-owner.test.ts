@@ -19,6 +19,8 @@ async function setup() {
   const store = openStore(join(root, "db"));
   const createdAt = "2026-10-31T00:00:00.000Z";
   store.putEntity({ id: "e", directory: root, botId: "bot", createdAt });
+  store.setCursor("chat-id", "chat");
+  store.setCursor("user-id", "user");
   const approve = vi.fn().mockResolvedValue(undefined);
   const log = vi.fn();
   const context = {
@@ -54,7 +56,7 @@ it("binds a request without a turn ID to the only running turn", async () => {
     f.turn("b", "remote");
     f.turn("c");
     f.store.setCursor("followup-of/c", "a");
-    expect(await withOwner(f.context, event)).toEqual({
+    expect(withOwner(f.context, event)).toEqual({
       ...event,
       turnId: "remote",
     });
@@ -80,22 +82,31 @@ it.each<[string, (f: Fixture) => void]>([
       f.turn("b");
     },
   ],
+  [
+    "no chat is known",
+    (f) => {
+      f.turn("a", "one");
+      f.store.setCursor("chat-id", "");
+    },
+  ],
 ])("declines a request without a turn ID when %s", async (_case, prepare) => {
   // protects=a request never reaches another person's chat and never waits without an answer; fails_when=the first running turn gets the card, or the request is dropped in silence; no_claim=what Codex does after the decline
   const f = await setup();
   try {
     prepare(f);
     f.approve.mockRejectedValueOnce(new Error("offline"));
-    expect(await withOwner(f.context, event)).toBeUndefined();
+    expect(withOwner(f.context, event)).toBeUndefined();
     expect(f.approve).toHaveBeenCalledExactlyOnceWith({
       requestId: "1",
       decision: { kind: "approval", approved: false },
     });
-    expect(f.log).toHaveBeenCalledWith("approval_without_owner", {
+    expect(f.log).toHaveBeenCalledWith("request_without_owner", {
       code: "declined",
     });
-    expect(f.log).toHaveBeenCalledWith("approval_answer_uncertain", {
-      code: "unconfirmed",
+    await vi.waitFor(() => {
+      expect(f.log).toHaveBeenCalledWith("approval_answer_uncertain", {
+        code: "unconfirmed",
+      });
     });
   } finally {
     await f.close();
@@ -107,8 +118,24 @@ it("leaves a request that names its turn alone", async () => {
   const f = await setup();
   try {
     const named = { ...event, turnId: "other" };
-    expect(await withOwner(f.context, named)).toBe(named);
+    expect(withOwner(f.context, named)).toBe(named);
     expect(f.approve).not.toHaveBeenCalled();
+  } finally {
+    await f.close();
+  }
+});
+
+it("answers an ownerless question with no answers and does not wait", async () => {
+  // protects=a question without an owner neither drops the connection nor blocks the engine; fails_when=the question gets an approval decision, or the caller waits for Codex to confirm; no_claim=what Codex does with empty answers
+  const f = await setup();
+  try {
+    f.approve.mockReturnValueOnce(new Promise(() => undefined));
+    const question = { ...event, kind: "question-requested" as const };
+    expect(withOwner(f.context, question)).toBeUndefined();
+    expect(f.approve).toHaveBeenCalledExactlyOnceWith({
+      requestId: "1",
+      decision: { kind: "answers", answers: {} },
+    });
   } finally {
     await f.close();
   }
