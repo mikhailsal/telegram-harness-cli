@@ -239,8 +239,8 @@ it("leaves an unsupported request to other clients until it reads events", async
   }
 });
 
-it("tells an answer that was not sent from one that may have arrived", async () => {
-  // protects=only an answer that never left is sent again; fails_when=a missing connection looks like a missing confirmation, or the other way round; no_claim=a connection lost while the answer is on the way
+it("reports an answer without a request or a session as not sent", async () => {
+  // protects=a tap on a card is kept when Codex has not repeated its request; fails_when=the core takes such an answer for one that may have arrived; no_claim=an answer that fails on its way, see approvals.test.ts
   const f = await setup();
   const allow = (requestId: string) =>
     f.adapter.approve({
