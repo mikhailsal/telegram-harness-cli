@@ -8,16 +8,20 @@ import type { TmuxRunner } from "../../../src/adapters/tmux-runner.ts";
 const state = vi.hoisted(() => ({
   procCwd: "/work",
   environment: "",
+  denied: "",
+  session: new Map<string, string>(),
   thread: "thread",
   guard: vi.fn(),
   paths: new Map<string, string>(),
 }));
 vi.mock("node:fs/promises", () => ({
-  readFile: () => Promise.resolve(state.environment),
-  realpath: (path: string) =>
-    Promise.resolve(
-      path === "/proc/42/cwd" ? state.procCwd : (state.paths.get(path) ?? path),
-    ),
+  readFile: () =>
+    state.denied
+      ? Promise.reject(
+          Object.assign(new Error("denied"), { code: state.denied }),
+        )
+      : Promise.resolve(state.environment),
+  realpath: (path: string) => Promise.resolve(state.paths.get(path) ?? path),
 }));
 vi.mock("../../../src/adapters/codex-tmux/files.ts", () => ({
   rolloutIdentity: () => Promise.resolve(state.thread),
@@ -49,9 +53,17 @@ const descriptor: TmuxDescriptor = {
   startedAt: 123,
   originator,
 };
-const runner = { guard: state.guard } as unknown as TmuxRunner;
+const runner = {
+  guard: state.guard,
+  directory: () => Promise.resolve(state.procCwd),
+  sessionVariable: (_identity: unknown, name: string) =>
+    Promise.resolve(`${name}=${state.session.get(name) ?? ""}`),
+} as unknown as TmuxRunner;
 beforeEach(() => {
   state.procCwd = "/work";
+  state.denied = "";
+  state.session.set("CODEX_HOME", "/home/codex");
+  state.session.set("CODEX_INTERNAL_ORIGINATOR_OVERRIDE", originator);
   state.environment = `CODEX_HOME=/home/codex\0CODEX_INTERNAL_ORIGINATOR_OVERRIDE=${originator}\0`;
   state.thread = "thread";
   state.paths.clear();
@@ -107,5 +119,23 @@ it("rejects wrong originator, home, rollout location and thread", async () => {
   state.thread = "different";
   await expect(validateDescriptor(options, descriptor, runner)).rejects.toThrow(
     "rollout identity mismatch",
+  );
+});
+it("checks the tmux session variables when Codex hides its environment", async () => {
+  state.denied = "EACCES";
+  await expect(
+    validateDescriptor(options, descriptor, runner),
+  ).resolves.toBeUndefined();
+  state.session.set("CODEX_HOME", "/home/other");
+  await expect(validateDescriptor(options, descriptor, runner)).rejects.toThrow(
+    "home mismatch",
+  );
+  state.session.set("CODEX_INTERNAL_ORIGINATOR_OVERRIDE", "thc-other");
+  await expect(validateDescriptor(options, descriptor, runner)).rejects.toThrow(
+    "originator mismatch",
+  );
+  state.denied = "ENOENT";
+  await expect(validateDescriptor(options, descriptor, runner)).rejects.toThrow(
+    "denied",
   );
 });

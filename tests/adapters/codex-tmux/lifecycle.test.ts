@@ -1,4 +1,4 @@
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
@@ -51,5 +51,26 @@ it("restores a validated descriptor and never resubmits a persisted envelope", a
   } finally {
     await first.close();
     await rm(home, { recursive: true, force: true });
+  }
+});
+it("closes its own tmux server when Codex fails to start", async () => {
+  const root = await realpath(await mkdtemp(join(tmpdir(), "thc-tmux-")));
+  const failure = new Error("no executable");
+  vi.spyOn(TmuxRunner.prototype, "start").mockRejectedValue(failure);
+  const run = vi
+    .spyOn(TmuxRunner.prototype, "run")
+    .mockRejectedValue(new Error("no server"));
+  try {
+    const adapter = new CodexTmuxAdapter({
+      cwd: root,
+      codexHome: root,
+      executable: "/codex",
+      sandbox: "read-only",
+      persistSubmission: () => Promise.resolve(),
+    });
+    await expect(adapter.newSession()).rejects.toBe(failure);
+    expect(run.mock.calls).toEqual([["kill-server"]]);
+  } finally {
+    await rm(root, { recursive: true, force: true });
   }
 });

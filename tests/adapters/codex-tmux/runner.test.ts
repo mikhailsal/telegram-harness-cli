@@ -7,6 +7,9 @@ const state = vi.hoisted(() => ({
   environments: [] as (NodeJS.ProcessEnv | undefined)[],
   result: "%1 42\n",
   executable: "/bin/codex",
+  cwd: "/work",
+  hidden: "",
+  cmdline: "/bin/codex\0--no-daemon\0",
   stat: `42 (codex) ${Array(19).fill("0").join(" ")} 100`,
   exit: 0,
   input: "",
@@ -61,9 +64,18 @@ vi.mock("node:child_process", () => ({
   },
 }));
 vi.mock("node:fs/promises", () => ({
-  realpath: (path: string) =>
-    Promise.resolve(path.startsWith("/proc/") ? state.executable : path),
-  readFile: () => Promise.resolve(state.stat),
+  realpath: (path: string) => {
+    if (!path.startsWith("/proc/")) return Promise.resolve(path);
+    if (state.hidden)
+      return Promise.reject(
+        Object.assign(new Error("hidden"), { code: state.hidden }),
+      );
+    return Promise.resolve(
+      path.endsWith("/cwd") ? state.cwd : state.executable,
+    );
+  },
+  readFile: (path: string) =>
+    Promise.resolve(path.endsWith("/cmdline") ? state.cmdline : state.stat),
 }));
 import { codexLaunch } from "../../../src/adapters/codex-tmux/launch.ts";
 import { TmuxRunner } from "../../../src/adapters/tmux-runner.ts";
@@ -78,6 +90,9 @@ beforeEach(() => {
   state.environments = [];
   state.result = "%1 42\n";
   state.executable = "/bin/codex";
+  state.cwd = "/work";
+  state.hidden = "";
+  state.cmdline = "/bin/codex\0--no-daemon\0";
   state.stat = `42 (codex) ${Array(19).fill("0").join(" ")} 100`;
   state.exit = 0;
   state.input = "";
@@ -102,6 +117,8 @@ it("starts an owned pane without update prompts and with explicit sandbox", asyn
   expect(state.calls[0]).toEqual([
     "-L",
     "thc-owned",
+    "-f",
+    "/dev/null",
     "new-session",
     "-d",
     "-s",
@@ -263,4 +280,48 @@ it("does not mutate the pane when the caller closes during the asynchronous guar
   expect(state.calls.some((args) => args.includes("paste-buffer"))).toBe(false);
   await expect(runner.key(identity, "Enter", requireOpen)).rejects.toBe(closed);
   expect(state.calls.some((args) => args.includes("send-keys"))).toBe(false);
+});
+
+it("identifies a process that hides its /proc links by its command line", async () => {
+  const runner = new TmuxRunner("owned");
+  state.hidden = "EACCES";
+  await expect(runner.guard(identity)).resolves.toBeUndefined();
+  for (const cmdline of ["/bin/other\0", "codex\0", ""]) {
+    state.cmdline = cmdline;
+    await expect(runner.guard(identity)).rejects.toThrow();
+  }
+  state.cmdline = "/bin/codex\0";
+  state.stat = `42 (codex) ${Array(19).fill("0").join(" ")} 101`;
+  await expect(runner.guard(identity)).rejects.toThrow("identity changed");
+});
+it("does not fall back to the command line when the process is gone", async () => {
+  state.hidden = "ENOENT";
+  const runner = new TmuxRunner("owned");
+  await expect(runner.guard(identity)).rejects.toThrow("hidden");
+  await expect(runner.directory(identity)).rejects.toThrow("hidden");
+});
+it("asks tmux for the directory and variables that a process hides", async () => {
+  const runner = new TmuxRunner("owned");
+  await expect(runner.guardWorkspace(identity, "/work")).resolves.toBe(
+    undefined,
+  );
+  await expect(runner.guardWorkspace(identity, "/other")).rejects.toThrow(
+    "workspace changed",
+  );
+  state.hidden = "EPERM";
+  state.result = "/started in\n";
+  expect(await runner.directory(identity)).toBe("/started in");
+  expect(state.calls.at(-1)).toContain("#{session_path}");
+  state.result = "CODEX_HOME=/home\n";
+  expect(await runner.sessionVariable(identity, "CODEX_HOME")).toBe(
+    "CODEX_HOME=/home",
+  );
+  expect(state.calls.at(-1)).toEqual([
+    "-L",
+    "owned",
+    "show-environment",
+    "-t",
+    "%1",
+    "CODEX_HOME",
+  ]);
 });

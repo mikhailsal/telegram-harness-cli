@@ -1,7 +1,8 @@
-import { readFile, realpath } from "node:fs/promises";
+import { realpath } from "node:fs/promises";
 import { isAbsolute, join, relative } from "node:path";
 import { rolloutIdentity } from "./files.ts";
 import type { TmuxDescriptor, TmuxOptions } from "./index.ts";
+import { processEnvironment } from "../pane-process.ts";
 import type { TmuxRunner } from "../tmux-runner.ts";
 
 export async function validateDescriptor(
@@ -23,28 +24,31 @@ export async function validateDescriptor(
   )
     throw new Error("Invalid session descriptor");
   await runner.guard(descriptor.identity);
-  await validateProcess(options, descriptor);
+  await validateProcess(options, descriptor, runner);
   await validateRollout(options, descriptor);
 }
 async function validateProcess(
   options: TmuxOptions,
   descriptor: TmuxDescriptor,
+  runner: TmuxRunner,
 ): Promise<void> {
-  if (
-    (await realpath(`/proc/${descriptor.identity.pid}/cwd`)) !== descriptor.cwd
-  )
+  const { identity } = descriptor;
+  if ((await runner.directory(identity)) !== descriptor.cwd)
     throw new Error("Codex process directory changed");
-  const environment = await readFile(
-    `/proc/${descriptor.identity.pid}/environ`,
-    "utf8",
-  );
+  const environment = (await processEnvironment(identity.pid)) ?? [
+    await runner.sessionVariable(
+      identity,
+      "CODEX_INTERNAL_ORIGINATOR_OVERRIDE",
+    ),
+    await runner.sessionVariable(identity, "CODEX_HOME"),
+  ];
   if (
-    !environment
-      .split("\0")
-      .includes(`CODEX_INTERNAL_ORIGINATOR_OVERRIDE=${descriptor.originator}`)
+    !environment.includes(
+      `CODEX_INTERNAL_ORIGINATOR_OVERRIDE=${descriptor.originator}`,
+    )
   )
     throw new Error("Codex originator mismatch");
-  if (!environment.split("\0").includes(`CODEX_HOME=${options.codexHome}`))
+  if (!environment.includes(`CODEX_HOME=${options.codexHome}`))
     throw new Error("Codex home mismatch");
 }
 async function validateRollout(
