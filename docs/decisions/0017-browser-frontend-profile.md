@@ -80,7 +80,7 @@ and Chromium tests with them.
 | --- | --- | --- |
 | react, react-dom | 19.3.1 | Peer of React Testing Library `^18 \|\| ^19` |
 | @types/react, @types/react-dom | 19.3.0 | Matching type packages |
-| vite | 8.3.5 | Vitest 5.0.5 accepts `^6.4 \|\| ^7 \|\| ^8`; Node `>=22.12` |
+| vite | 8.3.7 | Vitest 5.0.5 accepts `^6.4 \|\| ^7 \|\| ^8`; Node `>=22.12`; raised from 8.3.5 for CVE-2026-140097 |
 | @vitejs/plugin-react | 6.1.2 | Requires Vite `^8` |
 | jsdom | 30.1.3 | Vitest peer `*` |
 | @testing-library/react, dom, user-event | 16.3.3, 10.4.2, 14.6.8 | Peers satisfied |
