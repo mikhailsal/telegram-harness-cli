@@ -33,10 +33,10 @@ export class DownNotice {
     return (await this.state.read()).language;
   }
   async rememberLanguage(language: string): Promise<void> {
-    await this.state.update((current) => ({
-      ...current,
-      language: language.startsWith("ru") ? "ru" : "en",
-    }));
+    const next = language.startsWith("ru") ? "ru" : "en";
+    await this.state.update((current) =>
+      current.language === next ? current : { ...current, language: next },
+    );
   }
   async show(key: string, chatId: string, text: string): Promise<void> {
     const status: { send: boolean; retained: boolean } = {
@@ -63,8 +63,9 @@ export class DownNotice {
       await this.api.delete(notice.chatId, notice.messageId);
     await this.state.update((current) => {
       if (
-        current.notice?.key !== notice?.key ||
-        current.notice?.messageId !== notice?.messageId
+        !current.notice ||
+        current.notice.key !== notice?.key ||
+        current.notice.messageId !== notice.messageId
       )
         return current;
       return { ...(current.language ? { language: current.language } : {}) };
