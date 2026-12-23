@@ -2,7 +2,10 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it, vi } from "vitest";
-import { SteerRejectedError } from "../../src/adapters/contract.js";
+import {
+  InputNotSentError,
+  SteerRejectedError,
+} from "../../src/adapters/contract.js";
 import type { AdapterEvent } from "../../src/adapters/contract.js";
 import { parseConfig } from "../../src/core/config.js";
 import type { ChannelEvent } from "../../src/channels/index.js";
@@ -119,6 +122,7 @@ function fixture() {
       store.setCursor("followup-mode", "steer");
       return engine.accept([message(text)], 2);
     },
+    reconnect: () => engine.recover([]),
     restart: async () => {
       await engine.close();
       store.close();
@@ -278,6 +282,43 @@ it("sends a reaction added during /compact only once", async () => {
       text: expect.stringContaining("Reacted second") as string,
     });
     expect(f.store.getCursor("next-reaction")).toBe("");
+  } finally {
+    await f.close();
+  }
+});
+it("keeps a message that a lost connection stopped before it left", async () => {
+  const f = fixture();
+  f.steer.mockRejectedValue(new SteerRejectedError());
+  f.submit.mockRejectedValueOnce(new InputNotSentError());
+  try {
+    await startCompact(f);
+    await f.say("follow up");
+    await f.event("turn-completed", { outcome: "completed" });
+    expect(f.submit).toHaveBeenCalledTimes(1);
+    expect(f.store.listTurns(["queued"])).toHaveLength(1);
+    expect(f.store.listTurns(["uncertain"])).toHaveLength(0);
+    await f.reconnect();
+    expect(f.submit).toHaveBeenCalledTimes(2);
+    expect(f.submit.mock.calls[1]).toEqual(f.submit.mock.calls[0]);
+    expect(f.store.listTurns(["active"])).toHaveLength(1);
+    expect(f.delivered).toEqual([]);
+  } finally {
+    await f.close();
+  }
+});
+it("steers an unsent message into the same task after the reconnect", async () => {
+  const f = fixture();
+  f.steer.mockRejectedValueOnce(new InputNotSentError());
+  try {
+    await f.event("turn-started");
+    await f.event("input", { text: "task" });
+    await f.say("follow up");
+    expect(f.store.listTurns(["queued"])).toHaveLength(1);
+    await f.reconnect();
+    expect(f.steer).toHaveBeenCalledTimes(2);
+    expect(f.steer.mock.calls[1]?.[1]).toBe("external");
+    expect(f.submit).not.toHaveBeenCalled();
+    expect(f.store.listTurns(["queued"])).toHaveLength(0);
   } finally {
     await f.close();
   }

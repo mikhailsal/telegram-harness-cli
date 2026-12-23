@@ -248,14 +248,14 @@ it("requeues only a still-submitting definitively rejected steer", () => {
         externalTurnId: "foreign",
       }),
     ).toBe(true);
-    expect(db.requeueRejectedSteer("t", "2026-10-31T11:00:00Z")).toBe(true);
+    expect(db.requeueUnsentTurn("t", "2026-10-31T11:00:00Z")).toBe(true);
     expect(db.getTurn("t")).toMatchObject({
       status: "queued",
       sessionId: null,
       externalTurnId: null,
       updatedAt: "2026-10-31T11:00:00Z",
     });
-    expect(db.requeueRejectedSteer("t", at)).toBe(false);
+    expect(db.requeueUnsentTurn("t", at)).toBe(false);
   } finally {
     db.close();
   }

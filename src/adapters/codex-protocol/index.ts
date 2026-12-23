@@ -16,6 +16,7 @@ import { ProtocolTransport, RpcError } from "./transport.ts";
 import {
   AnswerNotSentError,
   CompactRejectedError,
+  InputNotSentError,
   SteerRejectedError,
 } from "../contract.ts";
 import { historyEvents, itemEvent } from "./events.ts";
@@ -134,37 +135,41 @@ export class ProtocolAdapter implements HarnessAdapter {
     return { id: result.thread.id };
   }
   async submit(input: AdapterInput): Promise<{ turnId?: string }> {
-    if (!this.ready || !this.sessionId)
-      throw new Error("Reconcile the active session before submitting");
-    if (this.submitted.has(input.correlationId))
-      throw new Error("Correlation ID already submitted or observed");
-    this.submitted.add(input.correlationId);
-    const result = await this.transport.call("turn/start", {
-      threadId: this.sessionId,
-      clientUserMessageId: input.correlationId,
-      input: [{ type: "text", text: input.text, text_elements: [] }],
+    const result = await this.sendInput("turn/start", input, {
       ...input.settings,
     });
     return { turnId: turnResult.parse(result).turn.id };
   }
   async steer(input: AdapterInput, turnId: string): Promise<void> {
-    if (!this.ready || !this.sessionId)
-      throw new Error("Reconcile the active session before steering");
-    if (this.submitted.has(input.correlationId))
-      throw new Error("Correlation ID already submitted or observed");
-    this.submitted.add(input.correlationId);
     try {
-      await this.transport.call("turn/steer", {
-        threadId: this.sessionId,
-        expectedTurnId: turnId,
-        clientUserMessageId: input.correlationId,
-        input: [{ type: "text", text: input.text, text_elements: [] }],
-      });
+      await this.sendInput("turn/steer", input, { expectedTurnId: turnId });
     } catch (error) {
       if (steerNotAccepted(error)) {
         this.submitted.delete(input.correlationId);
         throw new SteerRejectedError();
       }
+      throw error;
+    }
+  }
+  private async sendInput(
+    method: "turn/start" | "turn/steer",
+    input: AdapterInput,
+    params: Record<string, unknown>,
+  ): Promise<unknown> {
+    if (this.submitted.has(input.correlationId))
+      throw new Error("Correlation ID already submitted or observed");
+    if (!this.ready || !this.sessionId) throw new InputNotSentError();
+    this.submitted.add(input.correlationId);
+    try {
+      return await this.transport.call(method, {
+        threadId: this.sessionId,
+        clientUserMessageId: input.correlationId,
+        input: [{ type: "text", text: input.text, text_elements: [] }],
+        ...params,
+      });
+    } catch (error) {
+      if (error instanceof InputNotSentError)
+        this.submitted.delete(input.correlationId);
       throw error;
     }
   }

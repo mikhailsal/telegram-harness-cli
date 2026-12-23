@@ -10,6 +10,8 @@ All notable changes to `thc` are listed here. Versions follow
 - In Steer mode, a message sent while Codex runs `/compact` or a review is no
   longer lost with "Codex is not accepting input". It waits and goes to Codex
   as the next task.
+- A message that was waiting its turn is no longer lost when the connection to
+  Codex drops just before it is sent. It goes out after the reconnect.
 
 ## [0.6.1] - 2026-12-23
 

@@ -1,5 +1,6 @@
 import WebSocket from "ws";
 import { z } from "zod";
+import { InputNotSentError } from "../contract.ts";
 
 const messageSchema = z
   .object({
@@ -135,7 +136,7 @@ export class ProtocolTransport {
   }
   send(value: unknown): void {
     if (this.socket?.readyState !== WebSocket.OPEN)
-      throw new Error("Protocol disconnected");
+      throw new InputNotSentError();
     this.socket.send(JSON.stringify(value));
   }
   close(): void {

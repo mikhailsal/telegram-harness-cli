@@ -332,7 +332,7 @@ export class QueueStore extends StoreBase {
       )
       .all(...statuses) as unknown as Turn[];
   }
-  requeueRejectedSteer(id: string, updatedAt: string): boolean {
+  requeueUnsentTurn(id: string, updatedAt: string): boolean {
     return this.atomic(() => {
       const moved = this.db
         .prepare(
