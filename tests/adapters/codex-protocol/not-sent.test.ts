@@ -6,7 +6,9 @@ import { WebSocketServer, type WebSocket } from "ws";
 import { expect, it } from "vitest";
 import { InputNotSentError } from "../../../src/adapters/contract.ts";
 import { ProtocolAdapter } from "../../../src/adapters/codex-protocol/index.ts";
-import type { ProtocolTransport } from "../../../src/adapters/codex-protocol/transport.ts";
+import { ProtocolTransport } from "../../../src/adapters/codex-protocol/transport.ts";
+import { parseConfig } from "../../../src/core/config.ts";
+import { codexHarness } from "../../../src/harnesses/codex.ts";
 
 const input = { correlationId: "waiting", text: "hello" };
 
@@ -107,4 +109,23 @@ it("reports input as unsent while the socket is closing", async () => {
   } finally {
     await f.cleanup();
   }
+});
+it("still lets a closed connection start the Codex service", () => {
+  const transport = new ProtocolTransport(
+    () => undefined,
+    () => undefined,
+  );
+  let failure: unknown;
+  try {
+    transport.send({ method: "initialized" });
+  } catch (error) {
+    failure = error;
+  }
+  const config = parseConfig({
+    token: { env: "TOKEN" },
+    allowlist: [1],
+    sandbox: "read-only",
+    codex: { adapter: "protocol", daemon_autostart: true },
+  });
+  expect(codexHarness.mayStartService(failure, config)).toBe(true);
 });

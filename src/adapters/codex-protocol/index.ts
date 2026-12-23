@@ -12,7 +12,7 @@ import type {
   UsageGroup,
 } from "../contract.ts";
 import { EventQueue } from "../event-queue.ts";
-import { ProtocolTransport, RpcError } from "./transport.ts";
+import { DisconnectedError, ProtocolTransport, RpcError } from "./transport.ts";
 import {
   AnswerNotSentError,
   CompactRejectedError,
@@ -168,9 +168,9 @@ export class ProtocolAdapter implements HarnessAdapter {
         ...params,
       });
     } catch (error) {
-      if (error instanceof InputNotSentError)
-        this.submitted.delete(input.correlationId);
-      throw error;
+      if (!(error instanceof DisconnectedError)) throw error;
+      this.submitted.delete(input.correlationId);
+      throw new InputNotSentError();
     }
   }
   async compact(): Promise<void> {

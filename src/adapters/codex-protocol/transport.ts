@@ -1,6 +1,5 @@
 import WebSocket from "ws";
 import { z } from "zod";
-import { InputNotSentError } from "../contract.ts";
 
 const messageSchema = z
   .object({
@@ -27,6 +26,13 @@ export class RpcError extends Error {
     super(message);
     this.name = "RpcError";
     this.code = code;
+  }
+}
+/** send() throws this when the connection is closed, so nothing left. */
+export class DisconnectedError extends Error {
+  constructor() {
+    super("Protocol disconnected");
+    this.name = "DisconnectedError";
   }
 }
 export class ProtocolTransport {
@@ -136,7 +142,7 @@ export class ProtocolTransport {
   }
   send(value: unknown): void {
     if (this.socket?.readyState !== WebSocket.OPEN)
-      throw new InputNotSentError();
+      throw new DisconnectedError();
     this.socket.send(JSON.stringify(value));
   }
   close(): void {
