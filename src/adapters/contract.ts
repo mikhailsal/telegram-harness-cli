@@ -204,7 +204,7 @@ export class UnsupportedCapabilityError extends Error {
 }
 export class SteerRejectedError extends Error {
   constructor() {
-    super("The active turn ended before the follow-up was accepted");
+    super("The active turn did not accept the follow-up");
     this.name = "SteerRejectedError";
   }
 }

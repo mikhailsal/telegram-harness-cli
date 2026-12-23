@@ -333,13 +333,16 @@ export class QueueStore extends StoreBase {
       .all(...statuses) as unknown as Turn[];
   }
   requeueRejectedSteer(id: string, updatedAt: string): boolean {
-    return (
-      this.db
+    return this.atomic(() => {
+      const moved = this.db
         .prepare(
           "UPDATE turns SET status='queued',sessionId=NULL,externalTurnId=NULL,updatedAt=? WHERE id=? AND status='submitting'",
         )
-        .run(updatedAt, id).changes === 1
-    );
+        .run(updatedAt, id).changes;
+      // The next attempt sends the reactions known by then, so it captures anew.
+      if (moved === 1) this.setCursor(`submitted-reaction/${id}`, "");
+      return moved === 1;
+    });
   }
   requeueAuthRejected(
     id: string,
