@@ -359,13 +359,13 @@ it("requeues only a refusal that proves the input was not taken", async () => {
     ).resolves.toBeUndefined();
     await expect(
       fixture.adapter.steer(
-        { correlationId: "uncertain", text: "followup" },
+        { correlationId: "unclear", text: "followup" },
         "uncertain",
       ),
-    ).rejects.not.toBeInstanceOf(SteerRejectedError);
+    ).rejects.toMatchObject({ name: "RpcError", code: -32603 });
     await expect(
       fixture.adapter.steer(
-        { correlationId: "uncertain", text: "followup" },
+        { correlationId: "unclear", text: "followup" },
         "active",
       ),
     ).rejects.toThrow("already");

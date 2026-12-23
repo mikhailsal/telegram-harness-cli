@@ -265,6 +265,23 @@ it("delivers a message sent during /compact once, after the compaction", async (
     await f.close();
   }
 });
+it("sends a reaction added during /compact only once", async () => {
+  const f = fixture();
+  f.steer.mockRejectedValue(new SteerRejectedError());
+  try {
+    f.store.setCursor("next-reaction", "Reacted first");
+    await startCompact(f);
+    await f.say("follow up");
+    f.store.setCursor("next-reaction", "Reacted first\nReacted second");
+    await f.event("turn-completed", { outcome: "completed" });
+    expect(f.submit.mock.calls[0]?.[0]).toMatchObject({
+      text: expect.stringContaining("Reacted second") as string,
+    });
+    expect(f.store.getCursor("next-reaction")).toBe("");
+  } finally {
+    await f.close();
+  }
+});
 it("steers at once into a task that compacts on its own", async () => {
   const f = fixture();
   try {
