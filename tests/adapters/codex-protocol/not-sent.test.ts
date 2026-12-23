@@ -10,13 +10,8 @@ import type { ProtocolTransport } from "../../../src/adapters/codex-protocol/tra
 
 const input = { correlationId: "waiting", text: "hello" };
 
-async function setup(silent: string[] = []) {
-  const directory = await mkdtemp(join(tmpdir(), "thc-not-sent-"));
-  // Keep the socket in TMPDIR without exceeding Linux's Unix-socket path limit.
-  const socketDirectory = await open(directory, "r");
-  const path = `/proc/self/fd/${String(socketDirectory.fd)}/socket`;
-  const server = createServer();
-  const ws = new WebSocketServer({ server });
+// Answers every request, except that a `silent` method drops the connection.
+function answer(ws: WebSocketServer, silent: string[]): string[] {
   const methods: string[] = [];
   ws.on("connection", (socket: WebSocket) => {
     socket.on("message", (data: Buffer) => {
@@ -37,6 +32,16 @@ async function setup(silent: string[] = []) {
       socket.send(JSON.stringify({ id, result }));
     });
   });
+  return methods;
+}
+async function setup(silent: string[] = []) {
+  const directory = await mkdtemp(join(tmpdir(), "thc-not-sent-"));
+  // Keep the socket in TMPDIR without exceeding Linux's Unix-socket path limit.
+  const socketDirectory = await open(directory, "r");
+  const path = `/proc/self/fd/${String(socketDirectory.fd)}/socket`;
+  const server = createServer();
+  const ws = new WebSocketServer({ server });
+  const methods = answer(ws, silent);
   await new Promise<void>((resolve) => server.listen(path, resolve));
   const adapter = new ProtocolAdapter({
     socketPath: path,
