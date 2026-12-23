@@ -150,3 +150,38 @@ it("reports an async message without an ID or questions", () => {
     )?.asyncQuestion,
   ).toEqual({ itemId: null, questions: null });
 });
+
+it("reports a failed turn with the error Codex recorded", () => {
+  const complete = (fields: object) =>
+    rolloutEvent(
+      JSON.stringify({
+        type: "event_msg",
+        payload: { type: "task_complete", turn_id: "t", ...fields },
+      }),
+      "s",
+      "1",
+    );
+  expect(
+    complete({
+      last_agent_message: null,
+      error: {
+        message: "Selected model is at capacity. Please try a different model.",
+        codex_error_info: "server_overloaded",
+      },
+    }),
+  ).toEqual({
+    kind: "turn-completed",
+    sessionId: "s",
+    cursor: "1",
+    turnId: "t",
+    outcome: "failed",
+    failure: "Selected model is at capacity. Please try a different model.",
+  });
+  expect(complete({ last_agent_message: "done", error: null })).toEqual({
+    kind: "turn-completed",
+    sessionId: "s",
+    cursor: "1",
+    turnId: "t",
+    text: "done",
+  });
+});

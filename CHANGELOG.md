@@ -3,6 +3,16 @@
 All notable changes to `thc` are listed here. Versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Fixed
+
+- When Codex fails a task or a context compaction, the Telegram message now
+  shows the error in Codex's own words, for example a used-up limit or an
+  overloaded model, instead of only pointing to `thc doctor`.
+- In Codex tmux mode, a failed task is reported as failed. It was shown as
+  "Done, no text response".
+
 ## [0.6.0] - 2026-12-22
 
 ### Added

@@ -9,6 +9,7 @@ import { PendingManager } from "./pending.js";
 import { hasSecretQuestion } from "./pending-question.js";
 import { approvalTarget, declineRequest } from "./request-owner.js";
 import {
+  compactionFailureText,
   completionStatus,
   completionText,
   logClaudeTurnFailure,
@@ -292,7 +293,7 @@ export class AdapterEvents {
     if (await this.completeUserStop(turn, event)) return;
     const status = completionStatus(event);
     if (isCompactionOnly(this.ctx, turn)) {
-      await this.completeCompaction(turn, status);
+      await this.completeCompaction(turn, status, event);
       return;
     }
     const message = completionText(this.ctx, turn, event, status);
@@ -305,15 +306,14 @@ export class AdapterEvents {
   private async completeCompaction(
     turn: Turn,
     status: "completed" | "failed" | "interrupted",
+    event: AdapterEvent,
   ): Promise<void> {
-    const language =
-      this.ctx.store.getCursor("language") === "ru" ? "ru" : "en";
     const success = status === "completed";
     if (
       this.delivery.finish(
         turn,
         status,
-        success ? "" : catalog[language].compactFailed,
+        success ? "" : compactionFailureText(this.ctx, event),
         { silent: success },
       )
     ) {

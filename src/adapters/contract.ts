@@ -125,6 +125,9 @@ export interface AdapterEvent {
   progress?: AdapterProgress;
   /** turn-completed: how the turn ended; absent means completed. */
   outcome?: TurnOutcome;
+  /** turn-completed: why the turn failed, in the agent's own words. It is
+   * shown to the owner and never logged. */
+  failure?: string;
   /** turn-started: the earlier turn this one continues. */
   rootTurnId?: string;
   /** The reason an agent rejected a turn or became unavailable. */

@@ -27,6 +27,7 @@ export const catalog = {
       "Antigravity tmux cannot interrupt a turn from Telegram.",
     interruptedRestart: "⚠️ Task interrupted when the bridge restarted",
     failed: "⚠️ Task failed. Details: thc doctor",
+    failedWith: "⚠️ Task failed. Codex error:",
     down: "⚠️ Bridge is not working",
     stop: "Stop",
     status: "Status",
@@ -55,6 +56,7 @@ export const catalog = {
     compacting: "⏳ Compacting context",
     compactCompleted: "Context compacted.",
     compactFailed: "⚠️ Context compaction failed. Details: thc doctor",
+    compactFailedWith: "⚠️ Context compaction failed. Codex error:",
     compactRejected:
       "⚠️ Could not start context compaction. Details: thc doctor",
     agyCompactUnsupported: "Antigravity ACP does not support /compact.",
@@ -150,6 +152,7 @@ export const catalog = {
       "В режиме Antigravity tmux нельзя прервать ход из Telegram.",
     interruptedRestart: "⚠️ Задача прервалась при перезапуске моста",
     failed: "⚠️ Задача не завершилась. Подробности: thc doctor",
+    failedWith: "⚠️ Задача не завершилась. Ошибка Codex:",
     down: "⚠️ Мост не работает",
     stop: "Остановить",
     status: "Статус",
@@ -177,6 +180,7 @@ export const catalog = {
     compacting: "⏳ Сжимаю контекст",
     compactCompleted: "Контекст сжат.",
     compactFailed: "⚠️ Не удалось сжать контекст. Подробности: thc doctor",
+    compactFailedWith: "⚠️ Не удалось сжать контекст. Ошибка Codex:",
     compactRejected:
       "⚠️ Не удалось начать сжатие контекста. Подробности: thc doctor",
     agyCompactUnsupported: "Antigravity ACP не поддерживает /compact.",

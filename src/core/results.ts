@@ -35,11 +35,31 @@ function interruptedText(
   if (cursor.startsWith("lost/")) return strings.interruptedRestart;
   return strings.interrupted;
 }
+// The agent's error is not Markdown. Text that Markdown could change goes into
+// a code block; anything else stays plain, so its links can be tapped.
+function literal(text: string): string {
+  if (!/[\\`*_<>[\]~|#$\n\r]|==/u.test(text)) return text;
+  const runs = [...text.matchAll(/`+/gu)].map(([run]) => run.length);
+  const fence = "`".repeat(Math.max(2, ...runs) + 1);
+  return `${fence}\n${text}\n${fence}`;
+}
+export function compactionFailureText(
+  ctx: RuntimeContext,
+  event: AdapterEvent,
+): string {
+  const strings =
+    catalog[ctx.store.getCursor("language") === "ru" ? "ru" : "en"];
+  return event.failure
+    ? `${strings.compactFailedWith}\n\n${literal(event.failure)}`
+    : strings.compactFailed;
+}
 function failureText(
   ctx: RuntimeContext,
   strings: (typeof catalog)[keyof typeof catalog],
   event: AdapterEvent,
 ): string {
+  if (event.failure)
+    return `${strings.failedWith}\n\n${literal(event.failure)}`;
   if (ctx.config.harness !== "claudecode") return strings.failed;
   if (event.errorCode === "authenticationRequired")
     return strings.claudeAuth.replace("claude auth login", () =>

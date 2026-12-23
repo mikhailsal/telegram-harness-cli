@@ -131,6 +131,21 @@ it("reports failed standalone compaction", async () => {
     await f.close();
   }
 });
+it("shows why Codex could not compact", async () => {
+  const f = fixture();
+  try {
+    await startCompact(f);
+    await f.event("turn-completed", {
+      outcome: "failed",
+      failure: "Selected model is at capacity.",
+    });
+    expect(f.delivered).toEqual([
+      "⚠️ Context compaction failed. Codex error:\n\nSelected model is at capacity.",
+    ]);
+  } finally {
+    await f.close();
+  }
+});
 it("keeps a real terminal task answer even if the turn compacts", async () => {
   const f = fixture();
   try {
