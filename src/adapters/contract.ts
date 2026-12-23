@@ -163,6 +163,13 @@ export interface ApprovalDecision {
 }
 /** approve() throws this when the answer certainly did not reach the harness. */
 export class AnswerNotSentError extends Error {}
+/** submit() and steer() throw this when the input certainly did not leave. */
+export class InputNotSentError extends Error {
+  constructor() {
+    super("The input was not sent. Reconcile the active session first");
+    this.name = "InputNotSentError";
+  }
+}
 export interface LiveRequest {
   /** Absent when the harness did not name the turn. */
   turnId?: string;

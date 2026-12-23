@@ -28,6 +28,13 @@ export class RpcError extends Error {
     this.code = code;
   }
 }
+/** send() throws this when the connection is closed, so nothing left. */
+export class DisconnectedError extends Error {
+  constructor() {
+    super("Protocol disconnected");
+    this.name = "DisconnectedError";
+  }
+}
 export class ProtocolTransport {
   private socket: WebSocket | undefined;
   private sequence = 0;
@@ -135,7 +142,7 @@ export class ProtocolTransport {
   }
   send(value: unknown): void {
     if (this.socket?.readyState !== WebSocket.OPEN)
-      throw new Error("Protocol disconnected");
+      throw new DisconnectedError();
     this.socket.send(JSON.stringify(value));
   }
   close(): void {

@@ -87,7 +87,7 @@ export class AdapterEvents {
       case "steer-rejected": {
         const turn = event.correlationId ? this.findTurn(event) : undefined;
         if (turn?.sessionId === this.ctx.sessionId)
-          this.ctx.store.requeueRejectedSteer(
+          this.ctx.store.requeueUnsentTurn(
             turn.id,
             this.ctx.now().toISOString(),
           );

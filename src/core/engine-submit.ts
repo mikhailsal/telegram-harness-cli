@@ -1,4 +1,4 @@
-import { SteerRejectedError } from "../adapters/contract.js";
+import { InputNotSentError, SteerRejectedError } from "../adapters/contract.js";
 import type { Turn } from "../store/index.js";
 import type { RuntimeContext } from "./context.js";
 import type { TurnStatuses } from "./status.js";
@@ -34,6 +34,18 @@ function errorCode(error: unknown): number | "unconfirmed" {
     typeof error.code === "number"
     ? error.code
     : "unconfirmed";
+}
+
+// The connection closed before the input left, so the turn waits in the queue
+// for the reconnect instead of expiring as unconfirmed.
+function requeueUnsent(
+  ctx: RuntimeContext,
+  turn: Turn,
+  error: unknown,
+): boolean {
+  if (!(error instanceof InputNotSentError)) return false;
+  ctx.log("input_not_sent");
+  return ctx.store.requeueUnsentTurn(turn.id, ctx.now().toISOString());
 }
 
 export async function steerTurn(
@@ -74,8 +86,13 @@ export async function steerTurn(
     acceptReaction(ctx, turn.id);
     await statuses.acknowledge();
   } catch (error) {
+    if (requeueUnsent(ctx, turn, error)) {
+      // The turn never saw it, so it may still join after the reconnect.
+      ctx.store.setCursor(`followup-of/${turn.id}`, "");
+      return;
+    }
     if (error instanceof SteerRejectedError) {
-      ctx.store.requeueRejectedSteer(turn.id, ctx.now().toISOString());
+      ctx.store.requeueUnsentTurn(turn.id, ctx.now().toISOString());
       return;
     }
     ctx.log("steer_uncertain", { code: errorCode(error) });
@@ -124,7 +141,8 @@ export async function submitTurn(
       });
     consumeTurnInbox(ctx, turn.id);
     acceptReaction(ctx, turn.id);
-  } catch {
+  } catch (error) {
+    if (requeueUnsent(ctx, turn, error)) return;
     ctx.log("submit_uncertain", { code: "unconfirmed" });
     ctx.store.transitionTurn(turn.id, "submitting", "uncertain", {
       updatedAt: ctx.now().toISOString(),
