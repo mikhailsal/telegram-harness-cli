@@ -27,6 +27,15 @@ function pendingFollowup(ctx: RuntimeContext, active: Turn): Turn | undefined {
   );
 }
 
+// Only the harness's number: its text may quote the conversation.
+function errorCode(error: unknown): number | "unconfirmed" {
+  return error instanceof Error &&
+    "code" in error &&
+    typeof error.code === "number"
+    ? error.code
+    : "unconfirmed";
+}
+
 export async function steerTurn(
   ctx: RuntimeContext,
   statuses: TurnStatuses,
@@ -69,6 +78,7 @@ export async function steerTurn(
       ctx.store.requeueRejectedSteer(turn.id, ctx.now().toISOString());
       return;
     }
+    ctx.log("steer_uncertain", { code: errorCode(error) });
     ctx.store.transitionTurn(turn.id, "submitting", "uncertain", {
       updatedAt: ctx.now().toISOString(),
     });

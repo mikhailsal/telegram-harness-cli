@@ -3,6 +3,14 @@
 All notable changes to `thc` are listed here. Versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Fixed
+
+- In Steer mode, a message sent while Codex runs `/compact` or a review is no
+  longer lost with "Codex is not accepting input". It waits and goes to Codex
+  as the next task.
+
 ## [0.6.1] - 2026-12-23
 
 ### Fixed

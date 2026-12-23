@@ -2,8 +2,10 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it, vi } from "vitest";
+import { SteerRejectedError } from "../../src/adapters/contract.js";
 import type { AdapterEvent } from "../../src/adapters/contract.js";
 import { parseConfig } from "../../src/core/config.js";
+import type { ChannelEvent } from "../../src/channels/index.js";
 import type { RuntimeContext } from "../../src/core/context.js";
 import { Delivery } from "../../src/core/delivery.js";
 import { TurnEngine } from "../../src/core/engine.js";
@@ -31,6 +33,8 @@ function makeContext(
   directory: string,
   store: Store,
   delivered: string[],
+  adapter: object,
+  log: RuntimeContext["log"],
 ): RuntimeContext {
   return {
     directory,
@@ -45,9 +49,9 @@ function makeContext(
       sandbox: "read-only",
       status: "off",
     }),
-    adapter: { capabilities: new Set() },
+    adapter,
     persistAdapter: () => undefined,
-    log: () => undefined,
+    log,
     channel: {
       deliverChunk: (_chat: string, chunk: { plain: string }) => {
         delivered.push(chunk.plain);
@@ -65,13 +69,30 @@ function makeContext(
     },
   } as unknown as RuntimeContext;
 }
+function message(text: string): ChannelEvent {
+  return {
+    kind: "message",
+    updateId: 1,
+    messageId: 1,
+    chatId: "1",
+    userId: "1",
+    sentAt: now().toISOString(),
+    language: "en",
+    text,
+    attachments: [],
+  };
+}
 function fixture() {
   const directory = mkdtempSync(join(tmpdir(), "thc-compact-core-"));
   const path = join(directory, "db");
   let store = openStore(path);
   const delivered: string[] = [];
   seed(store, directory);
-  const context = () => makeContext(directory, store, delivered);
+  const steer = vi.fn().mockResolvedValue(undefined);
+  const submit = vi.fn().mockResolvedValue({ turnId: "next" });
+  const adapter = { capabilities: new Set(["submit"]), steer, submit };
+  const log = vi.fn();
+  const context = () => makeContext(directory, store, delivered, adapter, log);
   let engine = new TurnEngine(context(), new Delivery(context()));
   const event = (
     kind: AdapterEvent["kind"],
@@ -90,6 +111,14 @@ function fixture() {
     },
     delivered,
     event,
+    steer,
+    submit,
+    log,
+    say: (text: string) => {
+      adapter.capabilities.add("steer");
+      store.setCursor("followup-mode", "steer");
+      return engine.accept([message(text)], 2);
+    },
     restart: async () => {
       await engine.close();
       store.close();
@@ -207,6 +236,61 @@ it("keeps a Telegram task answer when it auto-compacts", async () => {
     await f.event("output", { text: "telegram answer" });
     await f.event("turn-completed", { outcome: "completed" });
     expect(f.delivered).toEqual(["telegram answer"]);
+  } finally {
+    await f.close();
+  }
+});
+
+it("delivers a message sent during /compact once, after the compaction", async () => {
+  const f = fixture();
+  f.steer.mockRejectedValue(new SteerRejectedError());
+  try {
+    await startCompact(f);
+    await f.say("follow up");
+    await f.event("progress", {
+      cursor: "again",
+      progress: { kind: "compacting" },
+    });
+    expect(f.steer).toHaveBeenCalledTimes(1);
+    expect(f.submit).not.toHaveBeenCalled();
+    expect(f.store.listTurns(["queued"])).toHaveLength(1);
+    await f.event("turn-completed", { outcome: "completed" });
+    expect(f.steer).toHaveBeenCalledTimes(1);
+    expect(f.submit).toHaveBeenCalledTimes(1);
+    expect(f.submit.mock.calls[0]?.[0]).toMatchObject({
+      text: expect.stringContaining("follow up") as string,
+    });
+    expect(f.delivered).toEqual([]);
+  } finally {
+    await f.close();
+  }
+});
+it("steers at once into a task that compacts on its own", async () => {
+  const f = fixture();
+  try {
+    await f.event("turn-started");
+    await f.event("input", { text: "task" });
+    await f.event("progress", { progress: { kind: "compacting" } });
+    await f.say("follow up");
+    expect(f.steer).toHaveBeenCalledTimes(1);
+    expect(f.steer.mock.calls[0]?.[1]).toBe("external");
+    expect(f.submit).not.toHaveBeenCalled();
+    expect(f.store.listTurns(["queued"])).toHaveLength(0);
+  } finally {
+    await f.close();
+  }
+});
+it.each([
+  [Object.assign(new Error("private text"), { code: -32603 }), -32603],
+  [new Error("private text"), "unconfirmed"],
+])("logs the code of an unclear steer failure: %s", async (error, code) => {
+  const f = fixture();
+  f.steer.mockRejectedValue(error);
+  try {
+    await startCompact(f);
+    await f.say("follow up");
+    expect(f.log).toHaveBeenCalledWith("steer_uncertain", { code });
+    expect(f.store.listTurns(["uncertain"])).toHaveLength(1);
   } finally {
     await f.close();
   }

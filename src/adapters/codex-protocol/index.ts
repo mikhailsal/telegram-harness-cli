@@ -34,6 +34,19 @@ import {
   turnResult,
 } from "./schema.ts";
 
+// Codex refuses these before it takes the input, so sending it again is safe.
+// A turn that only compacts or reviews takes no follow-ups; an ordinary turn
+// that compacts on its own still does.
+const refusedSteer =
+  /^(?:no active turn to steer$|cannot steer a \w+ turn$|expected active turn id )/u;
+function steerNotAccepted(error: unknown): boolean {
+  return (
+    error instanceof RpcError &&
+    error.code === -32600 &&
+    refusedSteer.test(error.message)
+  );
+}
+
 export interface ProtocolOptions {
   socketPath: string;
   cwd: string;
@@ -148,11 +161,7 @@ export class ProtocolAdapter implements HarnessAdapter {
         input: [{ type: "text", text: input.text, text_elements: [] }],
       });
     } catch (error) {
-      if (
-        error instanceof RpcError &&
-        error.code === -32600 &&
-        error.message === "no active turn to steer"
-      ) {
+      if (steerNotAccepted(error)) {
         this.submitted.delete(input.correlationId);
         throw new SteerRejectedError();
       }

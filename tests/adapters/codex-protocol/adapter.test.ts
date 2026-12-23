@@ -29,6 +29,14 @@ const turn = {
     { type: "agentMessage", id: "output-1", text: "world" },
   ],
 };
+const refusals = new Map([
+  ["ended", "no active turn to steer"],
+  ["compact", "cannot steer a compact turn"],
+  ["review", "cannot steer a review turn"],
+  ["replaced", "expected active turn id `replaced` but found `turn-3`"],
+  ["uncertain", "no active turn to steer"],
+  ["unknown", "input must not be empty"],
+]);
 function respond(socket: WebSocket, request: Request): void {
   if (!request.method && request.id !== undefined) {
     socket.send(
@@ -40,28 +48,11 @@ function respond(socket: WebSocket, request: Request): void {
     return;
   }
   if (!request.id) return;
-  if (
-    request.method === "turn/steer" &&
-    request.params?.expectedTurnId === "ended"
-  ) {
-    socket.send(
-      JSON.stringify({
-        id: request.id,
-        error: { code: -32600, message: "no active turn to steer" },
-      }),
-    );
-    return;
-  }
-  if (
-    request.method === "turn/steer" &&
-    request.params?.expectedTurnId === "uncertain"
-  ) {
-    socket.send(
-      JSON.stringify({
-        id: request.id,
-        error: { code: -32603, message: "no active turn to steer" },
-      }),
-    );
+  const turnId = String(request.params?.expectedTurnId);
+  const message = refusals.get(turnId);
+  if (request.method === "turn/steer" && message) {
+    const code = turnId === "uncertain" ? -32603 : -32600;
+    socket.send(JSON.stringify({ id: request.id, error: { code, message } }));
     return;
   }
   socket.send(
@@ -343,16 +334,23 @@ it("delivers live turn and item events once using stable history cursors", async
   }
 });
 
-it("requeues only a definitive no-active-turn rejection", async () => {
+it("requeues only a refusal that proves the input was not taken", async () => {
   const fixture = await setup();
   try {
     await fixture.adapter.reconcile();
+    for (const turnId of ["ended", "compact", "review", "replaced"])
+      await expect(
+        fixture.adapter.steer(
+          { correlationId: "retryable", text: "followup" },
+          turnId,
+        ),
+      ).rejects.toBeInstanceOf(SteerRejectedError);
     await expect(
       fixture.adapter.steer(
-        { correlationId: "retryable", text: "followup" },
-        "ended",
+        { correlationId: "other", text: "followup" },
+        "unknown",
       ),
-    ).rejects.toBeInstanceOf(SteerRejectedError);
+    ).rejects.toMatchObject({ name: "RpcError", code: -32600 });
     await expect(
       fixture.adapter.steer(
         { correlationId: "retryable", text: "followup" },
