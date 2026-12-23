@@ -1,4 +1,5 @@
 import { open } from "node:fs/promises";
+import { codexFailure } from "../codex-failure.ts";
 import type { AdapterEvent } from "../contract.ts";
 
 type RecordData = Record<string, unknown>;
@@ -86,13 +87,23 @@ function turnEvent(
       ...base,
       outcome: "interrupted",
     };
-  if (payload.type === "task_complete") {
-    const text = str(payload.last_agent_message);
-    return text === undefined
-      ? { kind: "turn-completed", ...base }
-      : { kind: "turn-completed", ...base, text };
-  }
+  if (payload.type === "task_complete") return taskComplete(payload, base);
   return undefined;
+}
+// Codex also ends a failed turn with task_complete and names the error there.
+function taskComplete(
+  payload: RecordData,
+  base: { sessionId: string; cursor: string; turnId?: string },
+): AdapterEvent {
+  const text = str(payload.last_agent_message);
+  return {
+    kind: "turn-completed",
+    ...base,
+    ...(text === undefined ? {} : { text }),
+    ...(record(payload.error)
+      ? { outcome: "failed" as const, ...codexFailure(payload.error) }
+      : {}),
+  };
 }
 
 // A request_user_input_async question reaches Telegram mid-turn; other agent

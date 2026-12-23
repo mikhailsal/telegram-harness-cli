@@ -28,6 +28,8 @@ export const turnSchema = z
     status: z.string(),
     items: z.array(itemSchema),
     rootTurnId: z.string().nullish(),
+    // Set on a failed turn; codexFailure() reads it.
+    error: z.unknown().optional(),
   })
   .loose();
 export const turnList = z

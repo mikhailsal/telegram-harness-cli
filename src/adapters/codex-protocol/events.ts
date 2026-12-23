@@ -1,4 +1,5 @@
 import type { AdapterEvent } from "../contract.ts";
+import { codexFailure } from "../codex-failure.ts";
 import type { Item, Turn } from "./schema.ts";
 import { itemProgress } from "./progress.ts";
 
@@ -68,6 +69,7 @@ export function historyEvents(sessionId: string, turn: Turn): AdapterEvent[] {
     events.push({
       ...event(sessionId, turn.id, "turn-completed", "complete"),
       ...turnOutcome(turn.status),
+      ...(turn.status === "failed" ? codexFailure(turn.error) : {}),
     });
   return events;
 }
