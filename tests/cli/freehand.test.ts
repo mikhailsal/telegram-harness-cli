@@ -349,3 +349,13 @@ it("leaves the worker of another folder alone", async () => {
   });
   expect(await readFile(session, "utf8")).toBe(forced);
 });
+
+it("does not hold thc stop up over a setting that was put back", async () => {
+  const session = join(directory, "config.json");
+  const record = { path: session, restored: true };
+  await savedBridge(
+    { "freehand-compaction": JSON.stringify(record) },
+    tmpdir(),
+  );
+  await expect(recoverWorkerAfterStop(directory)).resolves.toBeUndefined();
+});

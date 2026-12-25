@@ -69,6 +69,7 @@ interface Turn {
   lastProgress: number;
   run?: FreehandRun;
   stopping?: Promise<unknown>;
+  restoring?: Promise<void>;
 }
 function stopRequested(turn: Turn): boolean {
   return turn.stopping !== undefined;
@@ -214,12 +215,16 @@ export class FreehandAdapter implements HarnessAdapter {
         exit,
       );
     } finally {
-      if (turn.compact) await options.restoreCompaction();
+      if (turn.compact) {
+        await turn.restoring;
+        await options.restoreCompaction();
+      }
     }
   }
 
   private receive(turn: Turn, event: FreehandEvent): void {
     const { report } = turn;
+    if (turn.compact && event.type !== "session") this.restoreEarly(turn);
     switch (event.type) {
       case "session":
         if (event.schema === supportedEventSchema) {
@@ -245,6 +250,14 @@ export class FreehandAdapter implements HarnessAdapter {
       default:
         if (!turn.compact) this.progress(turn, event);
     }
+  }
+
+  /** Freehand reads its settings once, after the session event. Any later event
+   * means that the forced value has done its work, and a terminal that opens the
+   * conversation from now on must not read it. */
+  private restoreEarly(turn: Turn): void {
+    // A failure is reported by the second attempt, after the run.
+    turn.restoring ??= this.options.restoreCompaction().catch(() => undefined);
   }
 
   private progress(

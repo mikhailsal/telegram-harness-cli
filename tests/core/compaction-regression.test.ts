@@ -269,6 +269,21 @@ it("delivers a message sent during /compact once, after the compaction", async (
     await f.close();
   }
 });
+it("holds a message until the accepted compaction has started and ended", async () => {
+  const f = fixture();
+  f.steer.mockRejectedValue(new SteerRejectedError());
+  try {
+    f.store.setCursor("compact-expected", String(now().getTime() + 30_000));
+    await f.say("follow up");
+    expect(f.submit).not.toHaveBeenCalled();
+    await startCompact(f);
+    expect(f.submit).not.toHaveBeenCalled();
+    await f.event("turn-completed", { outcome: "completed" });
+    expect(f.submit).toHaveBeenCalledOnce();
+  } finally {
+    await f.close();
+  }
+});
 it("sends a reaction added during /compact only once", async () => {
   const f = fixture();
   f.steer.mockRejectedValue(new SteerRejectedError());

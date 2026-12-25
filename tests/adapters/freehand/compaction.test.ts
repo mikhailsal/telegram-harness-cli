@@ -6,6 +6,7 @@ import {
   NothingToCompactError,
 } from "../../../src/adapters/contract.js";
 import { recoverFreehandOwner } from "../../../src/harnesses/freehand.js";
+import type { Store } from "../../../src/store/index.js";
 import { answer, sessionConfig, setup } from "./fixture.js";
 
 vi.mock(import("../../../src/adapters/claudecode/scope.js"), () => ({
@@ -24,6 +25,10 @@ async function longSession() {
   const { id } = answer(await chat.turn("long"));
   const path = join(fixture.home, "sessions", id);
   return { ...fixture, chat, id, path };
+}
+
+function savedSetting(store: Store): unknown {
+  return JSON.parse(store.getCursor("freehand-compaction") ?? "");
 }
 
 it("compacts through Freehand's own threshold and restores the setting", async () => {
@@ -55,7 +60,7 @@ it("compacts through Freehand's own threshold and restores the setting", async (
     reasoning_effort: "low",
   });
   expect((await stat(join(path, "config.json"))).mode & 0o777).toBe(0o640);
-  expect(store.getCursor("freehand-compaction")).toBe("");
+  expect(savedSetting(store)).toHaveProperty("restored", true);
   expect(answer(await chat.turn("next")).resumed).toBe(true);
 });
 
@@ -93,7 +98,7 @@ it.each([
   expect(await sessionConfig(home, id)).not.toHaveProperty("compaction");
 });
 
-it("rejects compaction during a turn and restores the setting after a stop", async () => {
+it("rejects compaction during a turn and restores the setting once it has begun", async () => {
   const { chat, home, id } = await longSession();
   const turnId = await chat.submit("hold");
   await expect(chat.adapter.compact?.()).rejects.toThrow(CompactRejectedError);
@@ -106,12 +111,33 @@ it("rejects compaction during a turn and restores the setting after a stop", asy
   const { turnId: compacting } = await chat.receive(
     ({ kind }) => kind === "turn-started",
   );
+  // Only a run that read the forced threshold writes this file.
+  await vi.waitFor(() => readFile(join(home, "compaction-args.json")));
   await vi.waitFor(async () => {
-    expect(await sessionConfig(home, id)).toHaveProperty("compaction");
+    expect(await sessionConfig(home, id)).not.toHaveProperty("compaction");
   });
+  expect(await chat.adapter.pendingState?.()).toBe("some");
   await chat.adapter.interrupt(compacting ?? "");
   expect(await chat.completed()).toMatchObject({ outcome: "interrupted" });
   expect(await sessionConfig(home, id)).not.toHaveProperty("compaction");
+});
+
+it("removes the forced setting that a terminal wrote back", async () => {
+  const { chat, home, id, path } = await longSession();
+  await chat.adapter.compact?.();
+  expect(await chat.completed()).toMatchObject({ outcome: "completed" });
+  const stale = {
+    ...(await sessionConfig(home, id)),
+    model: "gamma",
+    compaction: { enabled: true, threshold_tokens: 1 },
+  };
+  await writeFile(join(path, "config.json"), JSON.stringify(stale));
+  // With the forced threshold this turn would compact instead of answering.
+  expect(answer(await chat.turn("next")).resumed).toBe(true);
+  expect(await sessionConfig(home, id)).toEqual({
+    model: "gamma",
+    reasoning_effort: "low",
+  });
 });
 
 it("restores the setting a crashed bridge left in the session", async () => {
@@ -137,13 +163,13 @@ it("restores the setting a crashed bridge left in the session", async () => {
     await crash(forced);
     await writeFile(file, damaged);
     await recoverFreehandOwner(store);
-    expect(store.getCursor("freehand-compaction")).toBe("");
+    expect(savedSetting(store)).toHaveProperty("restored", true);
   }
 
   await crash(forced);
   await rm(path, { recursive: true });
   await recoverFreehandOwner(store);
-  expect(store.getCursor("freehand-compaction")).toBe("");
+  expect(savedSetting(store)).toHaveProperty("restored", true);
 });
 
 it("reports a session file that cannot be read or replaced", async () => {

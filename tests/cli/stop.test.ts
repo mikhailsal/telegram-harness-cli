@@ -173,3 +173,57 @@ it("refuses to stop a Claude worker recorded in a copied project store", async (
   expect(cleanup).not.toHaveBeenCalled();
   expect(output()).toBe("");
 });
+
+it.each(["{", "[]", '{"harness":"claude"}'])(
+  "still ends a leftover Claude worker when the configuration is %s",
+  async (damaged) => {
+    const { root, deps, output } = await fixture();
+    await saveClaudeWorker(root);
+    await writeFile(join(root, ".thc", "config.json"), damaged);
+    const cleanup = vi
+      .spyOn(claudeProcess, "stopClaudeWorker")
+      .mockResolvedValue(undefined);
+    await stop(root, deps);
+    expect(cleanup).toHaveBeenCalledOnce();
+    expect(output()).toBe("Bridge is not running.\n");
+  },
+);
+
+it("checks a leftover Freehand worker with a damaged configuration even if the Claude check fails", async () => {
+  const { root, deps, output } = await fixture();
+  await saveClaudeWorker(root);
+  await writeFile(join(root, ".thc", "config.json"), "{");
+  const store = openStore(join(root, ".thc", "store.db"));
+  store.setCursor("claudecode-process", '{"group":true}');
+  store.setCursor(
+    "freehand-process",
+    JSON.stringify({
+      pid: 12346,
+      start: "1",
+      boot: "f6cd3ca0-548c-40ae-abea-f2b86169dd21",
+      marker: "freehand-c746cbfd-104a-4021-b84b-ae209fafd006",
+    }),
+  );
+  store.close();
+  const cleanup = vi
+    .spyOn(claudeProcess, "stopClaudeWorker")
+    .mockResolvedValue(undefined);
+  await expect(stop(root, deps)).rejects.toMatchObject({
+    info: { code: "E_DEPENDENCY" },
+    message: "Could not verify that the previous agent worker stopped",
+  });
+  expect(cleanup).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({ pid: 12346 }),
+  );
+  expect(output()).toBe("");
+});
+
+it("has no worker to check without a configuration", async () => {
+  const { root, deps, output } = await fixture();
+  await saveClaudeWorker(root);
+  await rm(join(root, ".thc", "config.json"));
+  const cleanup = vi.spyOn(claudeProcess, "stopClaudeWorker");
+  await stop(root, deps);
+  expect(cleanup).not.toHaveBeenCalled();
+  expect(output()).toBe("Bridge is not running.\n");
+});

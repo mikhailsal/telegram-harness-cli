@@ -101,7 +101,11 @@ async function restoreSavedCompaction(store: Store): Promise<void> {
   const forced = saved(store, compactionCursor, forcedCompactionSchema);
   if (!forced) return;
   await restoreCompaction(forced);
-  store.setCursor(compactionCursor, "");
+  if (!forced.restored)
+    store.setCursor(
+      compactionCursor,
+      JSON.stringify({ ...forced, restored: true }),
+    );
 }
 
 /** Ends what a crashed or killed bridge left behind. */
@@ -121,7 +125,8 @@ export async function recoverStoppedFreehand(
   directory: string,
 ): Promise<void> {
   const owner = savedOwner(store);
-  const forced = saved(store, compactionCursor, forcedCompactionSchema);
+  const record = saved(store, compactionCursor, forcedCompactionSchema);
+  const forced = record?.restored ? undefined : record;
   if (!owner && !forced) return;
   await assertWorkerDirectory(store, directory);
   if (owner) await stopFreehandWorker(owner);

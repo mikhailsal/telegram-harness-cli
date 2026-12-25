@@ -17,10 +17,13 @@ const unsent = new Set([
 ]);
 const images = new Set<unknown>(["image", "input_image", "image_url"]);
 
-/** The setting to put back; `original` is absent when there was none. */
+/** The setting to put back; `original` is absent when there was none. The record
+ * stays after it was put back: a terminal with the same conversation open may
+ * have read the forced value and can still write it again. */
 export const forcedCompactionSchema = z.strictObject({
   path: z.string().min(1),
   original: z.unknown().optional(),
+  restored: z.literal(true).optional(),
 });
 export type ForcedCompaction = z.infer<typeof forcedCompactionSchema>;
 
