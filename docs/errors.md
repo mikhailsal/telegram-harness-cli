@@ -27,6 +27,9 @@ configuration before restarting. `thc init` also reports it when `--user-id`,
 contradicts the saved configuration. Edit `.thc/config.json`, then run `thc stop` and `thc init` so
 the running bridge restarts with the edit.
 
+`allowlist` accepts a single Telegram user ID. If yours lists several, keep one:
+the users would share one conversation, queue, and `/stop`.
+
 ## E_TIME_FORMAT
 
 The time could not be parsed. Use a date or timestamp printed by `thc`.

@@ -88,8 +88,15 @@ function cardUser(row: PendingRequest): string | undefined {
     return undefined;
   }
 }
-/** Declines the saved cards of users who are no longer on the allowlist. */
+/** Declines a removed user's saved cards and stops writing to their chat. */
 export function declineRemovedUsers(ctx: RuntimeContext): void {
+  const last = ctx.store.getCursor("user-id");
+  if (last && !isAllowed(ctx, last)) {
+    // Groups are ignored, so the chat of a user has the same ID as the user.
+    const remaining = String(ctx.config.allowlist[0]);
+    ctx.store.setCursor("user-id", remaining);
+    ctx.store.setCursor("chat-id", remaining);
+  }
   for (const row of ctx.store.listRequests(["pending"])) {
     const user = cardUser(row);
     if (user === undefined || isAllowed(ctx, user)) continue;

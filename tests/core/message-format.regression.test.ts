@@ -36,7 +36,7 @@ function context(store: Store, adapterReady = true): RuntimeContext {
     store,
     config: parseConfig({
       token: { env: "TOKEN" },
-      allowlist: [1, 2],
+      allowlist: [1],
       sandbox: "read-only",
       status: "draft",
     }),

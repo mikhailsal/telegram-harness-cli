@@ -270,7 +270,11 @@ it("declines the saved cards of users removed from the allowlist", async () => {
   try {
     await f.ask(asks("Save the report"), "2");
     await f.ask({ ...asks("Read the report"), requestId: "3" }, "1");
+    f.store.setCursor("user-id", "2");
+    f.store.setCursor("chat-id", "2");
     declineRemovedUsers(f.context);
+    expect(f.store.getCursor("user-id")).toBe("1");
+    expect(f.store.getCursor("chat-id")).toBe("1");
     const kept = f.store.listRequests(["pending"]);
     expect(kept).toHaveLength(1);
     expect(kept[0]?.payload).toContain("Read the report");
