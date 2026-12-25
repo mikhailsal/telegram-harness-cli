@@ -60,7 +60,10 @@ beforeEach(async () => {
     exec: (file) =>
       file === "git"
         ? Promise.reject(new Error("not a repository"))
-        : Promise.resolve({ stdout: "freehand 0.1.6", stderr: "" }),
+        : Promise.resolve({
+            stdout: file === "systemctl" ? "active" : "freehand 0.1.6",
+            stderr: "",
+          }),
   };
 });
 afterEach(async () => {
@@ -83,29 +86,33 @@ it("trusts the folder during setup and while the bridge runs", async () => {
   await setUp();
   expect(await readJson(settings())).toEqual(trusted);
 
-  // systemctl answers for every unit here, so the bridge counts as running.
   await writeFile(settings(), "{}");
   expect(await run(["init", "--trust-folder"], deps)).toBe(0);
   expect(await readJson(settings())).toEqual(trusted);
 });
 
-it("switches to another agent only after the Freehand worker exits", async () => {
+it("ends a leftover Freehand worker before switching to another agent", async () => {
   await setUp();
-  const change = () => run(["init", "--harness", "codex", "--no-start"], deps);
-  const config = join(directory, ".thc", "config.json");
   const worker = spawn("sleep", ["60"], { detached: true, stdio: "ignore" });
   const exited = once(worker, "exit");
   try {
     const owner = recordChild(worker.pid ?? 0, currentBoot(), () => undefined);
     const store = openStore(join(directory, ".thc", "store.db"));
+    store.putEntity({
+      id: "project",
+      directory,
+      botId: "123456",
+      createdAt: "2026-01-01T00:00:00Z",
+    });
+    store.setCursor("entity-id", "project");
     store.setCursor("freehand-process", JSON.stringify(owner));
     store.close();
-    expect(await change()).not.toBe(0);
-    expect(await readJson(config)).toMatchObject({ harness: "freehand" });
+    const change = ["init", "--harness", "codex", "--no-start"];
+    expect(await run(change, deps)).toBe(0);
+    expect(await exited).toEqual([null, "SIGTERM"]);
   } finally {
     worker.kill("SIGKILL");
   }
-  await exited;
-  expect(await change()).toBe(0);
+  const config = join(directory, ".thc", "config.json");
   expect(await readJson(config)).toMatchObject({ harness: "codex" });
 });

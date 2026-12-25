@@ -68,6 +68,16 @@ function consents(reply: string): boolean {
   return /^(?:y|yes|д|да)?$/iu.test(reply.trim());
 }
 
+/** No answer without a terminal; an earlier "no" stands until the flag changes it. */
+async function trustAnswer(
+  state: "untrusted" | "not trusted yet",
+  deps: CliDependencies,
+  ask: (label: string) => Promise<string>,
+): Promise<boolean | undefined> {
+  if (!deps.isTTY || state === "untrusted") return;
+  return consents(await ask(trustQuestion));
+}
+
 /** Asks what Freehand itself asks in its terminal, and saves the answer for it. */
 export async function offerFreehandTrust(
   args: Arguments,
@@ -85,10 +95,8 @@ export async function offerFreehandTrust(
   const probe = { config, directory, env: deps.env, exec: deps.exec };
   const state = await trustState(probe, home);
   if (state === "trusted") return;
-  // An earlier "no" stands until the flag changes it.
-  const asks = !requested && deps.isTTY && state === "not trusted yet";
-  const trusted = requested || (asks && consents(await ask(trustQuestion)));
-  if (trusted || asks) await saveFreehandTrust(probe, home, trusted);
+  const trusted = requested || (await trustAnswer(state, deps, ask));
+  if (trusted !== undefined) await saveFreehandTrust(probe, home, trusted);
   deps.stderr(
     trusted
       ? "Freehand trusts this folder. Send /new in Telegram if a conversation is already open.\n"
