@@ -1,3 +1,4 @@
+import { join } from "node:path";
 import { expect, it, vi } from "vitest";
 import {
   InputNotSentError,
@@ -289,6 +290,7 @@ it("saves an absolute session path for a relative FREEHAND_HOME", async () => {
   vi.stubEnv("FREEHAND_HOME", "../home");
   const chat = await open();
   const { id } = answer(await chat.turn("next"));
-  const saved = JSON.parse(store.getCursor("freehand-session") ?? "") as unknown;
-  expect(saved).toMatchObject({ path: join(home, "sessions", id) });
+  const saved = store.getCursor("freehand-session") ?? "";
+  const path = join(home, "sessions", id);
+  expect(JSON.parse(saved)).toMatchObject({ path });
 });
