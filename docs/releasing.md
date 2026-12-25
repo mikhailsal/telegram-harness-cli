@@ -32,6 +32,8 @@ package is private and is not published to npm.
   `.thc` state, command, option, exit code or JSON output field stops working
   as before after an update.
 - A pull request never changes the version or a released CHANGELOG section.
+  When `CHANGELOG.md` reaches the page limit, move its oldest sections to
+  `docs/changelog-archive.md` and fix only their relative links.
 
 ## Choosing the version
 

@@ -81,8 +81,9 @@ There is no fixed total bot limit in the application. Multiple project services
 can run together; capacity depends on the machine and harness/provider limits.
 No maximum simultaneous count has been load-tested.
 
-Allowlisted Telegram users are trusted to run shell commands as this Linux
-user. Groups are ignored and unallowlisted private users receive only their ID.
+One bot serves one Telegram user: `allowlist` holds a single ID. That user is
+trusted to run shell commands as this Linux user. Groups are ignored and other
+private users receive only their ID.
 See the [CLI guide](docs/cli.md) for noninteractive setup and source development.
 
 ## Behavior and recovery

@@ -22,9 +22,14 @@ const timezone = z.string().refine((value) => {
   }
 }, "Expected an IANA timezone");
 
+const userIds = z.array(z.number().int().positive()).min(1);
+
 export const configSchema = z.strictObject({
   token: tokenSchema,
-  allowlist: z.array(z.number().int().positive()).min(1),
+  allowlist: userIds.refine(
+    (ids) => ids.length <= 1,
+    "One bot serves one Telegram user. Keep a single ID",
+  ),
   timezone: timezone.default("UTC"),
   status: z.enum(["draft", "message", "off"]).default("draft"),
   mode: z.enum(["queue", "steer"]).default("queue"),
@@ -80,7 +85,8 @@ export const configSchema = z.strictObject({
 
 export type Config = z.infer<typeof configSchema>;
 export type NoticeCredentials = z.infer<typeof noticeSchema>;
-const noticeSchema = configSchema.pick({ token: true, allowlist: true });
+// The first user still gets the startup error about a second one.
+const noticeSchema = z.object({ token: tokenSchema, allowlist: userIds });
 
 export class ConfigurationError extends Error {
   readonly code = "E_CONFIG";

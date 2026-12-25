@@ -37,6 +37,7 @@ it("validates strict configuration without exposing secret values", () => {
   for (const input of [
     { ...valid, mystery: "secret-value" },
     { ...valid, allowlist: [] },
+    { ...valid, allowlist: [123, 456] },
     { ...valid, timezone: "wrong/timezone" },
     { ...valid, token: { env: "BAD-NAME" } },
     { ...valid, codex: { unexpected: true } },
@@ -49,6 +50,11 @@ it("validates strict configuration without exposing secret values", () => {
   expect(noticeCredentials({ ...valid, unsupported: true })).toEqual({
     token: valid.token,
     allowlist: valid.allowlist,
+  });
+  // The error about a second user must still reach the first one in Telegram.
+  expect(noticeCredentials({ ...valid, allowlist: [123, 456] })).toEqual({
+    token: valid.token,
+    allowlist: [123, 456],
   });
   expect(noticeCredentials(null)).toBeUndefined();
   expect(noticeCredentials({ token: {}, allowlist: [] })).toBeUndefined();

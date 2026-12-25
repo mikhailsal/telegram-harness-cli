@@ -103,7 +103,7 @@ function mismatch(
 it("accepts matching explicit settings and names every contradicting flag", () => {
   const saved = configSchema.parse({
     token: { file: "tokens/bot" },
-    allowlist: [123, 456],
+    allowlist: [456],
     sandbox: "read-only",
   });
   expect(

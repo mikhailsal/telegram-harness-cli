@@ -11,6 +11,7 @@
 - [Testing guide](testing.md)
 - [Release checklist](release-checklist.md)
 - [Releasing and versioning](releasing.md)
+- [Older releases](changelog-archive.md)
 - [Telegram history skill](../skills/telegram-history/SKILL.md)
 - [Completed TODOs](todos-completed.md)
 
