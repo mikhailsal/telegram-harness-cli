@@ -197,11 +197,9 @@ it("reports an executable that cannot start", async () => {
 it("rejects what Freehand cannot do", async () => {
   const { open } = await setup();
   const { adapter } = await open();
-  await expect(adapter.attach("session")).rejects.toThrow(
-    UnsupportedCapabilityError,
-  );
-  await expect(adapter.approve("request", "accept")).rejects.toThrow(
-    UnsupportedCapabilityError,
-  );
+  await expect(adapter.attach()).rejects.toThrow(UnsupportedCapabilityError);
+  await expect(
+    adapter.approve({ requestId: "request", decision: "deny" }),
+  ).rejects.toThrow(UnsupportedCapabilityError);
   expect(await adapter.reconcile("")).toEqual([]);
 });

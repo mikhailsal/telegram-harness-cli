@@ -71,11 +71,11 @@ it("asks Freehand for the models when none are saved", async () => {
 it("reports the settings the next turn will use", async () => {
   const { open, home } = await setup();
   const chat = await open();
-  expect(await chat.adapter.currentSettings?.()).toEqual({});
+  expect(await chat.adapter.currentSettings?.(signal)).toEqual({});
   await writeFile(join(home, "config.json"), JSON.stringify({ model: "beta" }));
-  expect(await chat.adapter.currentSettings?.()).toEqual({ model: "beta" });
+  expect(await chat.adapter.currentSettings?.(signal)).toEqual({ model: "beta" });
   await chat.turn("first", { effort: "max" });
-  expect(await chat.adapter.currentSettings?.()).toEqual({
+  expect(await chat.adapter.currentSettings?.(signal)).toEqual({
     model: "alpha",
     effort: "max",
   });

@@ -1,4 +1,11 @@
-import { mkdtemp, realpath, rm, writeFile, mkdir } from "node:fs/promises";
+import {
+  mkdir,
+  mkdtemp,
+  readFile,
+  realpath,
+  rm,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -205,23 +212,15 @@ async function savedBridge(cursors: Record<string, string>) {
   for (const [name, value] of Object.entries(cursors))
     store.setCursor(name, value);
   store.close();
-  return (name: string) => {
-    const saved = openStore(path);
-    try {
-      return saved.getCursor(name);
-    } finally {
-      saved.close();
-    }
-  };
 }
 
-it("clears a finished worker and its compaction setting after thc stop", async () => {
+it("restores a forced compaction setting after thc stop", async () => {
   const session = join(directory, "config.json");
   await writeFile(
     session,
     JSON.stringify({ compaction: { enabled: true, threshold_tokens: 1 } }),
   );
-  const cursor = await savedBridge({
+  await savedBridge({
     // Another boot: that process is certainly gone.
     "freehand-process": JSON.stringify({
       pid: 12345,
@@ -232,8 +231,7 @@ it("clears a finished worker and its compaction setting after thc stop", async (
     "freehand-compaction": JSON.stringify({ path: session }),
   });
   await recoverWorkerAfterStop(directory);
-  expect(cursor("freehand-process")).toBe("");
-  expect(cursor("freehand-compaction")).toBe("");
+  expect(JSON.parse(await readFile(session, "utf8"))).toEqual({});
 });
 
 it("reports a worker record it cannot verify", async () => {

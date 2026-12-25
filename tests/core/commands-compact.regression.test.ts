@@ -30,6 +30,7 @@ function setup(compact: () => Promise<void>) {
         cursors.set(key, value);
       },
     },
+    config: { harness: "codex" },
     adapterReady: true,
     adapter: { compact, capabilities: new Set(["compact"]) },
     transient: { send },
@@ -79,6 +80,7 @@ it("does not reissue an ambiguous compact after reopening the durable store", as
     new Commands(
       {
         store,
+        config: { harness: "codex" },
         adapterReady: true,
         adapter: { compact, capabilities: new Set(["compact"]) },
         transient: { send },

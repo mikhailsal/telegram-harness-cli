@@ -3,14 +3,14 @@ import { ClaudeProcessCleanupError } from "../adapters/claudecode/index.js";
 import { readRawConfig } from "../core/config.js";
 import { acquireDirectoryLock } from "../core/lock.js";
 import { recoverClaudeOwner } from "../harnesses/claudecode.js";
-import { recoverFreehandOwner } from "../harnesses/freehand.js";
+import { recoverStoppedFreehand } from "../harnesses/freehand.js";
 import { Store } from "../store/index.js";
 import { CliError } from "./errors.js";
 import { exists } from "./paths.js";
 
 const workers = {
   claudecode: { name: "Claude Code", recover: recoverClaudeOwner },
-  freehand: { name: "Freehand", recover: recoverFreehandOwner },
+  freehand: { name: "Freehand", recover: recoverStoppedFreehand },
 };
 
 async function configuredWorker(directory: string) {

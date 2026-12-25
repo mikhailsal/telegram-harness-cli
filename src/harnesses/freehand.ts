@@ -105,19 +105,27 @@ async function restoreSavedCompaction(store: Store): Promise<void> {
 }
 
 /** Ends what a crashed or killed bridge left behind. */
-export async function recoverFreehandOwner(
-  store: Store,
-  expectedDirectory?: string,
-): Promise<void> {
+export async function recoverFreehandOwner(store: Store): Promise<void> {
   const owner = savedOwner(store);
-  if (!owner && !store.getCursor(compactionCursor)) return;
-  if (expectedDirectory !== undefined)
-    await assertWorkerDirectory(store, expectedDirectory);
   if (owner) {
     await stopFreehandWorker(owner);
     store.setCursor(processCursor, "");
   }
   await restoreSavedCompaction(store);
+}
+
+/** The same after `thc stop`, which opens the store only for reading. The
+ * records stay, and the next start finds nothing left to do for them. */
+export async function recoverStoppedFreehand(
+  store: Store,
+  directory: string,
+): Promise<void> {
+  const owner = savedOwner(store);
+  const forced = saved(store, compactionCursor, forcedCompactionSchema);
+  if (!owner && !forced) return;
+  await assertWorkerDirectory(store, directory);
+  if (owner) await stopFreehandWorker(owner);
+  if (forced) await restoreCompaction(forced);
 }
 
 async function listModels(

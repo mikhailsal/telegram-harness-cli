@@ -23,13 +23,15 @@ if (args[0] === "models") {
 const flag = name => args.includes(name) ? args[args.indexOf(name) + 1] : undefined;
 const send = event => fs.writeSync(1, JSON.stringify(event) + "\n");
 const prompt = fs.readFileSync(0, "utf8");
+// The bridge puts the time of the message on a line above it.
+const task = prompt.split("\n").at(-1);
 const resume = flag("--resume");
 
-if (prompt === "auth" && !resume) {
+if (task === "auth" && !resume) {
   send({ type: "result", status: "error", summary: "private account detail" });
   process.exit(2);
 }
-if (prompt === "missing") {
+if (task === "missing") {
   console.error("No single session matches '" + resume + "' (see freehand sessions --all).");
   process.exit(2);
 }
@@ -37,7 +39,7 @@ if (prompt === "missing") {
 const id = resume ?? "20261225-100000-" + String(process.pid).padStart(6, "0");
 const path = join(home, "sessions", id);
 const file = name => join(path, name);
-const items = resume ? JSON.parse(fs.readFileSync(file("transcript.json"), "utf8")).items : [];
+const items = fs.existsSync(file("transcript.json")) ? JSON.parse(fs.readFileSync(file("transcript.json"), "utf8")).items : [];
 if (!resume) {
   fs.mkdirSync(path, { recursive: true });
   fs.writeFileSync(file("config.json"), JSON.stringify({ model: "alpha", reasoning_effort: "low" }), { mode: 0o640 });
@@ -56,7 +58,7 @@ const reply = extra => finish(resume ? "replied" : "done", JSON.stringify({
   token: process.env.THC_TEST_FREEHAND_TOKEN ?? null, ...extra
 }));
 
-send({ type: "session", schema: prompt === "new-schema" ? 2 : 1, id, path, version: "0.1.6", resumed: Boolean(resume) });
+send({ type: "session", schema: task === "new-schema" ? 2 : 1, id, path, version: "0.1.6", resumed: Boolean(resume) });
 
 function hold(stubborn) {
   const tool = spawn("sleep", ["60"], { stdio: "ignore" });
@@ -80,19 +82,19 @@ function compact() {
 }
 
 if (config.compaction?.threshold_tokens === 1) compact();
-else if (prompt === "hold") { save(10); hold(false); }
-else if (prompt === "stubborn") { save(10); hold(true); }
-else if (prompt === "crash") { save(10); process.kill(process.pid, "SIGKILL"); }
-else if (prompt === "busy") {
+else if (task === "hold") { save(10); hold(false); }
+else if (task === "stubborn") { save(10); hold(true); }
+else if (task === "crash") { save(10); process.kill(process.pid, "SIGKILL"); }
+else if (task === "busy") {
   console.error("Traceback (most recent call last):\nfreehand.runtime.agent.SessionBusy: session " + id + " is already running in another Freehand process");
   process.exit(1);
-} else if (prompt === "auth") finish("error", "private account detail", 2);
-else if (prompt === "limit") finish("stopped_usage_limit", "The usage limit resets at 18:00", 1);
-else if (prompt === "traceback") {
+} else if (task === "auth") finish("error", "private account detail", 2);
+else if (task === "limit") finish("stopped_usage_limit", "The usage limit resets at 18:00", 1);
+else if (task === "traceback") {
   console.error("Traceback (most recent call last):\nValueError: broken settings");
   process.exit(1);
 } else {
-  save(prompt === "long" ? 100000 : 10);
+  save(task === "long" ? 100000 : 10);
   console.log("a line that is not an event");
   send({ type: "reasoning", delta: "Thinking" });
   send({ type: "text", delta: "Interim text" });

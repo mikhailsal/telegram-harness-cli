@@ -57,6 +57,15 @@ async function releasePrevious(
   }
   if (config.harness === "claudecode") return assertClaudeProcessExited(store);
   if (config.harness === "freehand") return assertFreehandProcessExited(store);
+  await releaseCodex(directory, config, store, deps);
+}
+
+async function releaseCodex(
+  directory: string,
+  config: Config,
+  store: Store,
+  deps: CliDependencies,
+): Promise<void> {
   const id = store.getCursor("active-session");
   if (!id || store.getSession(id)?.harness !== "codex-tmux") return;
   const descriptor = parseDescriptor(

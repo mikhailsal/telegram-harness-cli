@@ -228,8 +228,10 @@ it("discovers Claude from trusted PATH entries without executing it", async () =
     expect(deps.exec.mock.calls.map(([program]) => program)).toEqual([
       "codex",
       "agy",
+      "freehand",
       "codex",
       "agy",
+      "freehand",
     ]);
   } finally {
     rmSync(root, { recursive: true, force: true });
