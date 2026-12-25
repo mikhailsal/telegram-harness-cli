@@ -50,6 +50,12 @@ it("executes the original Claude command inside its unique transient user scope"
   });
 });
 
+it("gives another agent's worker its own unit name", () => {
+  expect(
+    scopedClaudeCommand(`freehand-${marker}`, "/bin/freehand", []).args,
+  ).toContain(`--unit=thc-freehand-${marker}.scope`);
+});
+
 it.each(["*", `${marker}\n`])(
   "rejects malformed markers before invoking a systemd command",
   async (invalid) => {

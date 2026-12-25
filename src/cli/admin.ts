@@ -10,7 +10,9 @@ import { allowedFlags, flag, positive, type Arguments } from "./arguments.js";
 import type { CliDependencies } from "./context.js";
 import { CliError } from "./errors.js";
 import { diagnoseAgy } from "./agy.js";
-import { diagnoseClaudeCode, recoverClaudeAfterStop } from "./claudecode.js";
+import { diagnoseClaudeCode } from "./claudecode.js";
+import { diagnoseFreehand } from "./freehand.js";
+import { recoverWorkerAfterStop } from "./worker-recovery.js";
 import { diagnoseCodex } from "./doctor-codex.js";
 import { serviceDirectories } from "./init-options.js";
 import { exists } from "./paths.js";
@@ -79,7 +81,7 @@ function statusMode(
   store: Store,
   { mode, harness }: Awaited<ReturnType<typeof statusConfiguration>>,
 ): string {
-  return harness.harness === "claudecode"
+  return harness.harness === "claudecode" || harness.harness === "freehand"
     ? mode
     : (store.getCursor("followup-mode") ?? mode);
 }
@@ -89,6 +91,11 @@ async function statusConfiguration(directory: string) {
     return {
       mode: "queue",
       harness: { harness: "claudecode", adapter: "sdk", network: "open" },
+    };
+  if (config?.harness === "freehand")
+    return {
+      mode: "queue",
+      harness: { harness: "freehand", adapter: "print", network: "open" },
     };
   return {
     mode: config?.mode ?? "queue",
@@ -116,7 +123,7 @@ export async function stop(
   const folder = await realpath(directory).catch(() => directory);
   const owner = await readLockOwner(folder);
   if (!owner) {
-    await recoverClaudeAfterStop(folder);
+    await recoverWorkerAfterStop(folder);
     deps.stdout("Bridge is not running.\n");
     return;
   }
@@ -142,7 +149,7 @@ export async function stop(
       );
     await deps.sleep(100);
   }
-  await recoverClaudeAfterStop(folder);
+  await recoverWorkerAfterStop(folder);
   deps.stdout("Stopped.\n");
 }
 async function probe(
@@ -243,6 +250,12 @@ async function skillStatus(directory: string, root: string): Promise<string> {
     return "unreadable";
   }
 }
+const diagnose = {
+  agy: diagnoseAgy,
+  claudecode: diagnoseClaudeCode,
+  codex: diagnoseCodex,
+  freehand: diagnoseFreehand,
+};
 export async function doctor(
   directory: string,
   config: Config,
@@ -258,11 +271,7 @@ export async function doctor(
   checks.allowlist = config.allowlist.length > 0 ? "ok" : "invalid";
   Object.assign(
     checks,
-    config.harness === "agy"
-      ? await diagnoseAgy(config, directory, deps)
-      : config.harness === "claudecode"
-        ? await diagnoseClaudeCode(config, directory, deps)
-        : await diagnoseCodex(config, directory, deps),
+    await diagnose[config.harness](config, directory, deps),
   );
   try {
     const linger = await deps.exec(
@@ -283,7 +292,7 @@ export async function doctor(
   checks.status = await status(directory);
   checks.sandbox = config.sandbox;
   checks.searchProbe =
-    config.harness === "claudecode"
+    config.harness === "claudecode" || config.harness === "freehand"
       ? "unsupported"
       : await probe(directory, config, deps);
   checks.usage = await usageSummary(directory, deps.now());

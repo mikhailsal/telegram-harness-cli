@@ -11,6 +11,7 @@ import {
   tmuxAdapter,
 } from "./codex-adapters.js";
 import type { HarnessContext, HarnessDefinition } from "./contract.js";
+import { codexTelegram } from "./telegram.js";
 
 const sessionKinds = new Set(["codex-protocol", "codex-tmux"]);
 
@@ -84,6 +85,7 @@ async function probeSearch(context: HarnessContext) {
 export const codexHarness: HarnessDefinition = {
   id: "codex",
   displayName: "Codex",
+  telegram: codexTelegram,
   sessionKind: (config: Config) => `codex-${config.codex.adapter}`,
   ownsSession: (kind) => sessionKinds.has(kind),
   open,

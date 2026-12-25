@@ -1,4 +1,5 @@
-import { ChannelStatus, catalog } from "../channels/index.js";
+import { ChannelStatus, catalog, withAgent } from "../channels/index.js";
+import { harnessDefinition } from "../harnesses/registry.js";
 import type { AdapterEvent, AdapterProgress } from "../adapters/contract.js";
 import type { Turn } from "../store/index.js";
 import type { RuntimeContext } from "./context.js";
@@ -87,9 +88,10 @@ export class TurnStatuses {
   private reconnecting(
     strings: (typeof catalog)[keyof typeof catalog],
   ): string {
-    return this.ctx.config.harness === "agy"
-      ? strings.agyReconnecting
-      : strings.reconnecting;
+    return withAgent(
+      strings.reconnecting,
+      harnessDefinition(this.ctx.config).displayName,
+    );
   }
   private terminalLabel(turn: Turn, strings: (typeof catalog)["en"]): string {
     return continuedTurnId(this.ctx.store, turn)
@@ -120,11 +122,9 @@ export class TurnStatuses {
       ).length;
     const delay = elapsed(new Date(this.lastEvent).toISOString(), now);
     const sent = sentSettings(this.ctx.store, turn.id, strings);
-    const { harness, agy } = this.ctx.config;
-    const stopHint =
-      harness === "agy" && agy.adapter === "tmux"
-        ? ""
-        : `\n${strings.stalledHint}`;
+    const stopHint = harnessDefinition(this.ctx.config).telegram.stopUnsupported
+      ? ""
+      : `\n${strings.stalledHint}`;
     return `${this.label(turn, now)} ${elapsed(turn.status === "queued" ? turn.createdAt : turn.updatedAt, now)}${sent ? ` · ${sent}` : ""}${stalled ? ` · ${strings.stalled} ${delay}${stopHint}` : ""}${count ? `\n${strings.queue}: ${String(count)}` : ""}`;
   }
   private status(turn: Turn): ChannelStatus | undefined {

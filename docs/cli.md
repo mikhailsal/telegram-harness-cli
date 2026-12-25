@@ -3,8 +3,8 @@
 ## First start
 
 From your project directory, follow the quickstart for
-[Codex](../README.md#getting-started), [Antigravity](agy.md), or
-[Claude Code](claudecode.md). Each downloads and then runs the installer.
+[Codex](../README.md#getting-started), [Antigravity](agy.md),
+[Claude Code](claudecode.md), or [Freehand](freehand.md). Each downloads and then runs the installer.
 The installer checks GitHub archive digests (SHA-256) and reuses verified
 extractions. After `thc-install`, `--release VERSION` selects a packaged release and
 `--source` builds a fixed `main` commit with locked dependencies.
@@ -41,9 +41,10 @@ leaves the database untouched and skips that wait, so the kept version can
 still open it.
 `thc update` installs the latest release. `thc init --to VERSION` selects a
 compatible installed version. While idle, switch with `--harness codex`,
-`--harness agy`, or `--harness claudecode`, optionally setting `--sandbox`.
-For older installations, see [Antigravity setup](agy.md#switch-an-existing-project)
-and [Claude Code setup](claudecode.md#switch-an-existing-bot).
+`--harness agy`, `--harness claudecode`, or `--harness freehand`, optionally setting `--sandbox`.
+For older installations, see [Antigravity](agy.md#switch-an-existing-project),
+[Claude Code](claudecode.md#switch-an-existing-bot), and
+[Freehand](freehand.md#switch-an-existing-bot).
 Conflicting `--user-id` or `--token-file` values return `E_CONFIG`, as does a
 conflicting `--sandbox` when keeping the same harness and adapter. Edit `.thc/config.json`, then run `thc stop` and `thc init`
 to reload. `--dir PATH` selects or creates a project folder. Concurrent setups
@@ -100,7 +101,7 @@ thc start
 ```
 
 Press Ctrl+C to stop foreground mode. Claude Code in `danger-full-access`
-still needs a systemd user manager with cgroup v2. Run `thc init` in a working
+and Freehand still need a systemd user manager with cgroup v2. Run `thc init` in a working
 systemd user session to start the background service.
 
 ### Choosing tmux
@@ -131,12 +132,11 @@ for the folder's service main process, checking the real path and the given
 path for older symlinked setups. For other bridge processes, it sends a
 signal. Repeated requests allow shutdown to finish. After 15 seconds,
 `thc stop` returns `E_ALREADY_RUNNING` if the bridge is still running.
-Use `thc stop && thc init` to restart. systemd can wait up to 90 seconds by
-default for the unit's remaining processes. `thc init` reports that wait
-before restarting the service.
+Use `thc stop && thc init` to restart. systemd can wait up to 90 seconds for
+the unit's remaining processes; `thc init` reports that wait.
 
-For Claude Code, `thc stop` checks the recorded worker after the bridge
-exits or when it is already down. It stops any remaining owned worker group
+For Claude Code and Freehand, `thc stop` checks the recorded worker after the bridge
+exits or when it is already down. It stops any owned worker group
 or scope and returns `E_DEPENDENCY` when cleanup cannot be verified.
 
 As a systemd user service the bridge
@@ -149,7 +149,7 @@ that shares `CODEX_HOME`, run `systemctl --user stop <unit>` (find it with
 `thc init`. For Codex and Antigravity ACP, `thc attach` waits for the active
 turn; `thc attach --now` requests an interrupt when the turn is known. In
 Antigravity tmux, `thc attach` is read-only even during an active turn, and
-`--now` is rejected. Continue Claude Code conversations in Telegram.
+`--now` is rejected. Continue Claude Code and Freehand conversations in Telegram.
 
 With the Codex protocol adapter or Antigravity ACP, send `/usage` in Telegram
 to see the percentage used for each subscription quota window. When the
@@ -159,7 +159,7 @@ sign-in. For Codex in tmux mode, use `/status` in the Codex terminal.
 See [Antigravity setup](agy.md) for its quota support.
 
 `/mode queue|steer` controls Telegram follow-ups for Codex and Antigravity
-ACP. Antigravity tmux and Claude Code queue follow-ups. `/format rich|regular`
+ACP. Antigravity tmux, Claude Code, and Freehand queue follow-ups. `/format rich|regular`
 selects the next turn's answer format. The mode chooser, confirmations and
 Telegram status use the same names: Queue and Steer (send immediately), with
 localized explanations. Without an argument, either command opens

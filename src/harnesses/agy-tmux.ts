@@ -19,6 +19,7 @@ import {
 import { assertAgyProcessExited } from "./agy.js";
 import type { Store } from "../store/index.js";
 import type { HarnessContext, HarnessDefinition } from "./contract.js";
+import { agyTmuxTelegram } from "./telegram.js";
 
 const exec = promisify(execFile);
 const kind = "agy-tmux";
@@ -140,6 +141,7 @@ function loadPending(store: Store, saved?: AgyTmuxDescriptor) {
 export const agyTmuxHarness: HarnessDefinition = {
   id: "agy",
   displayName: "Antigravity",
+  telegram: agyTmuxTelegram,
   preflight: async (directory, config) => {
     const { env } = await setup(directory, config);
     await exec("tmux", ["-V"], { env, timeout: 5000 });

@@ -17,6 +17,7 @@ const booleanFlags = new Set([
   "force",
   "now",
   "require-first-answer",
+  "trust-folder",
 ]);
 function parseOption(
   argv: string[],

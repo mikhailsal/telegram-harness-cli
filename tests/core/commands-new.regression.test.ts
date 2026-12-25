@@ -2,7 +2,7 @@ import { expect, it, vi } from "vitest";
 import type { ChannelEvent } from "../../src/channels/index.js";
 import { Commands } from "../../src/core/commands.js";
 import type { RuntimeContext } from "../../src/core/context.js";
-import { catalog } from "../../src/channels/index.js";
+import { catalog, withAgent } from "../../src/channels/index.js";
 
 const command: Extract<ChannelEvent, { kind: "command" }> = {
   kind: "command",
@@ -20,6 +20,7 @@ function setup(ready: boolean, active: boolean) {
   const send = vi.fn().mockResolvedValue(1);
   const setCursor = vi.fn();
   const context = {
+    config: { harness: "claudecode" },
     store: {
       listTurns: () => (active ? [{}] : []),
       setCursor,
@@ -48,7 +49,7 @@ it("reports failed worker cleanup instead of confirming a new session", async ()
   await f.service.run(command);
   expect(f.send).toHaveBeenCalledExactlyOnceWith(
     expect.objectContaining({ kind: "command" }),
-    catalog.en.claudeCleanupFailed,
+    withAgent(catalog.en.cleanupFailed, "Claude Code"),
   );
 });
 it.each([

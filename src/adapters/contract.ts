@@ -135,6 +135,7 @@ export interface AdapterEvent {
     | "modelNotFound"
     | "authenticationRequired"
     | "sessionNotFound"
+    | "sessionBusy"
     | "versionMismatch"
     | "processCleanupFailed"
     | "invalidResult"
@@ -195,7 +196,8 @@ export interface HarnessAdapter {
     input: AdapterInput,
     turnId: string,
   ): Promise<void> | Promise<"pending">;
-  compact?(): Promise<void>;
+  /** `settings` apply where the harness takes them per run. */
+  compact?(settings?: HarnessSettings): Promise<void>;
   pendingState?(): Promise<"none" | "some" | "unknown">;
   listModels?(signal: AbortSignal): Promise<HarnessModel[]>;
   currentSettings?(signal: AbortSignal): Promise<HarnessSettings | undefined>;
@@ -219,6 +221,13 @@ export class CompactRejectedError extends Error {
   constructor() {
     super("Compaction was rejected by the harness");
     this.name = "CompactRejectedError";
+  }
+}
+/** compact() throws this when the context is too short to shrink. */
+export class NothingToCompactError extends Error {
+  constructor() {
+    super("There is nothing to compact");
+    this.name = "NothingToCompactError";
   }
 }
 export class SettingsUnsupportedError extends Error {

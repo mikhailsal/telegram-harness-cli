@@ -14,6 +14,7 @@ import { acquireDirectoryLock } from "../core/lock.js";
 import { atomicJson } from "../core/state.js";
 import { assertAgyProcessExited } from "../harnesses/agy.js";
 import { assertClaudeProcessExited } from "../harnesses/claudecode.js";
+import { assertFreehandProcessExited } from "../harnesses/freehand.js";
 import { parseDescriptor } from "../harnesses/codex-adapters.js";
 import { harnessDefinition } from "../harnesses/registry.js";
 import { openStore, type Store } from "../store/index.js";
@@ -55,6 +56,16 @@ async function releasePrevious(
     return;
   }
   if (config.harness === "claudecode") return assertClaudeProcessExited(store);
+  if (config.harness === "freehand") return assertFreehandProcessExited(store);
+  await releaseCodex(directory, config, store, deps);
+}
+
+async function releaseCodex(
+  directory: string,
+  config: Config,
+  store: Store,
+  deps: CliDependencies,
+): Promise<void> {
   const id = store.getCursor("active-session");
   if (!id || store.getSession(id)?.harness !== "codex-tmux") return;
   const descriptor = parseDescriptor(

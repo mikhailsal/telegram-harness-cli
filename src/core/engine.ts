@@ -1,7 +1,8 @@
-import { catalog } from "../channels/index.js";
+import { catalog, withAgent } from "../channels/index.js";
 import type { ChannelEvent } from "../channels/index.js";
 import type { AdapterEvent } from "../adapters/contract.js";
 import { ClaudeProcessCleanupError } from "../adapters/claudecode/process.js";
+import { harnessDefinition } from "../harnesses/registry.js";
 import type { Turn } from "../store/index.js";
 import type { RuntimeContext } from "./context.js";
 import { Commands } from "./commands.js";
@@ -262,7 +263,12 @@ export class TurnEngine {
         this.delivery.finish(
           turn,
           stopped ? "cancelled" : "failed",
-          stopped ? "" : catalog[language].inputFailed,
+          stopped
+            ? ""
+            : withAgent(
+                catalog[language].inputFailed,
+                harnessDefinition(this.ctx.config).displayName,
+              ),
           stopped ? { silent: true } : {},
         )
       )
@@ -272,11 +278,7 @@ export class TurnEngine {
   private async stopActive(
     event: Extract<ChannelEvent, { kind: "generation-stopped" }>,
   ): Promise<void> {
-    if (
-      this.ctx.config.harness === "agy" &&
-      this.ctx.config.agy.adapter === "tmux"
-    )
-      return;
+    if (harnessDefinition(this.ctx.config).telegram.stopUnsupported) return;
     const turn = activeTurn(this.ctx);
     if (
       !turn ||

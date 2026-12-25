@@ -3,7 +3,7 @@ import { catalog } from "../../src/channels/index.js";
 import type { RuntimeContext } from "../../src/core/context.js";
 import { registerMenus } from "../../src/core/runtime-menu.js";
 
-function menuFixture(harness: "codex" | "claudecode" = "codex") {
+function menuFixture(harness: "codex" | "claudecode" | "freehand" = "codex") {
   const calls: {
     commands: { command: string; description: string }[];
     language?: string;
@@ -87,6 +87,28 @@ it("registers only the supported commands for Claude Code", async () => {
       "help",
     ]);
   }
+});
+
+it("registers only the supported commands for Freehand", async () => {
+  const { calls, ctx } = menuFixture("freehand");
+  await registerMenus(ctx);
+  expect(calls[0]?.commands).toEqual(
+    expect.arrayContaining([
+      { command: "compact", description: catalog.en.compact },
+      { command: "model", description: "Freehand model" },
+    ]),
+  );
+  for (const call of calls)
+    expect(call.commands.map(({ command }) => command)).toEqual([
+      "stop",
+      "status",
+      "new",
+      "compact",
+      "format",
+      "model",
+      "effort",
+      "help",
+    ]);
 });
 
 it("replaces a legacy private-chat menu that overrides the global menu", async () => {

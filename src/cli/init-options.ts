@@ -186,8 +186,9 @@ export function switchedConfig(
     sandbox: flag(args, "sandbox") ?? prior.sandbox,
     agy: { ...prior.agy, adapter: mode ?? prior.agy.adapter },
   });
-  // Older compatible releases reject the Claude-specific config key.
+  // Older compatible releases reject the config keys of newer harnesses.
   if (prior.harness === "claudecode") delete config.claudecode;
+  if (prior.harness === "freehand") delete config.freehand;
   return config;
 }
 /**

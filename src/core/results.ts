@@ -1,21 +1,22 @@
-import { catalog } from "../channels/index.js";
+import { catalog, withAgent } from "../channels/index.js";
+import { harnessDefinition } from "../harnesses/registry.js";
+import type { Strings } from "../harnesses/telegram.js";
 import type { AdapterEvent } from "../adapters/contract.js";
 import type { Turn } from "../store/index.js";
 import type { RuntimeContext } from "./context.js";
-import { claudeAuthCommand } from "./config.js";
 import { continuedTurnId } from "./continuation.js";
 
 type Completion = "completed" | "failed" | "interrupted";
-export function logClaudeTurnFailure(
+export function logTurnFailure(
   ctx: RuntimeContext,
   turn: Turn,
   event: AdapterEvent,
 ): void {
   if (
-    ctx.config.harness === "claudecode" &&
+    harnessDefinition(ctx.config).telegram.failure &&
     (event.outcome === "failed" || event.errorCode === "processCleanupFailed")
   )
-    ctx.log("claudecode.turn-failed", {
+    ctx.log(`${ctx.config.harness}.turn-failed`, {
       turn: turn.id,
       code: event.errorCode,
       ...event.diagnostics,
@@ -28,12 +29,13 @@ export function completionStatus(event: AdapterEvent): Completion {
 }
 function interruptedText(
   ctx: RuntimeContext,
-  strings: (typeof catalog)[keyof typeof catalog],
+  strings: Strings,
   cursor: string,
 ): string {
-  if (ctx.config.harness === "agy") return strings.agyInterrupted;
+  const { displayName, telegram } = harnessDefinition(ctx.config);
+  if (telegram.interrupted) return telegram.interrupted(strings);
   if (cursor.startsWith("lost/")) return strings.interruptedRestart;
-  return strings.interrupted;
+  return withAgent(strings.interrupted, displayName);
 }
 // The agent's error is not Markdown. Text that Markdown could change goes into
 // a code block; anything else stays plain, so its links can be tapped.
@@ -49,28 +51,25 @@ export function compactionFailureText(
 ): string {
   const strings =
     catalog[ctx.store.getCursor("language") === "ru" ? "ru" : "en"];
-  return event.failure
-    ? `${strings.compactFailedWith}\n\n${literal(event.failure)}`
-    : strings.compactFailed;
+  const { displayName, telegram } = harnessDefinition(ctx.config);
+  if (event.failure)
+    return `${withAgent(strings.compactFailedWith, displayName)}\n\n${literal(event.failure)}`;
+  // Only a known cause has its own advice.
+  const { errorCode = "processFailed" } = event;
+  if (errorCode === "processFailed") return strings.compactFailed;
+  return (
+    telegram.failure?.(strings, event, ctx.config) ?? strings.compactFailed
+  );
 }
 function failureText(
   ctx: RuntimeContext,
-  strings: (typeof catalog)[keyof typeof catalog],
+  strings: Strings,
   event: AdapterEvent,
 ): string {
+  const { displayName, telegram } = harnessDefinition(ctx.config);
   if (event.failure)
-    return `${strings.failedWith}\n\n${literal(event.failure)}`;
-  if (ctx.config.harness !== "claudecode") return strings.failed;
-  if (event.errorCode === "authenticationRequired")
-    return strings.claudeAuth.replace("claude auth login", () =>
-      claudeAuthCommand(ctx.config, "login"),
-    );
-  if (event.errorCode === "sessionNotFound") return strings.claudeSessionLost;
-  if (event.errorCode === "versionMismatch")
-    return strings.claudeVersionMismatch;
-  if (event.errorCode === "processCleanupFailed")
-    return strings.claudeCleanupFailed;
-  return strings.claudeFailed;
+    return `${withAgent(strings.failedWith, displayName)}\n\n${literal(event.failure)}`;
+  return telegram.failure?.(strings, event, ctx.config) ?? strings.failed;
 }
 export function completionText(
   ctx: RuntimeContext,

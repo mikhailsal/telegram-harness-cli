@@ -1,0 +1,100 @@
+import { writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { expect, it, vi } from "vitest";
+import { LineSplitter } from "../../../src/adapters/freehand/events.js";
+import { setup } from "./fixture.js";
+
+vi.mock(import("../../../src/adapters/claudecode/scope.js"), () => ({
+  scopedClaudeCommand: (_: string, command: string, args: string[]) => ({
+    command,
+    args,
+  }),
+  confirmClaudeScope: () => Promise.resolve(),
+  claudeScopeExited: () => Promise.resolve(true),
+  stopClaudeScope: () => Promise.resolve(),
+}));
+
+const signal = new AbortController().signal;
+
+it("lists the saved models with the efforts each one takes", async () => {
+  const { open, home } = await setup();
+  await writeFile(
+    join(home, "config.json"),
+    JSON.stringify({ model: "alpha", reasoning_effort: "high" }),
+  );
+  await writeFile(
+    join(home, "models.json"),
+    JSON.stringify({
+      efforts: { "api.example": { alpha: "low high", gamma: "none low" } },
+      models: {
+        alpha: { display_name: "Alpha", context_window: 272_000 },
+        beta: { visibility: "hide" },
+        gamma: { visibility: "list" },
+      },
+    }),
+  );
+  const { adapter } = await open();
+  const models = await adapter.listModels?.(signal);
+  expect(models).toMatchObject([
+    {
+      id: "alpha",
+      displayName: "Alpha",
+      description: "272k context",
+      hidden: false,
+      isDefault: true,
+      defaultReasoningEffort: "high",
+    },
+    { id: "beta", displayName: "beta", hidden: true, isDefault: false },
+    { id: "gamma", hidden: false, defaultReasoningEffort: "low" },
+  ]);
+  expect(
+    models?.map(({ supportedReasoningEfforts }) =>
+      supportedReasoningEfforts.map(({ reasoningEffort }) => reasoningEffort),
+    ),
+  ).toEqual([
+    ["low", "high"],
+    ["low", "medium", "high", "xhigh", "max"],
+    ["low"],
+  ]);
+});
+
+it("asks Freehand for the models when none are saved", async () => {
+  const { open, home } = await setup();
+  const { adapter } = await open();
+  expect(await adapter.listModels?.(signal)).toMatchObject([
+    { id: "fetched", defaultReasoningEffort: "medium" },
+  ]);
+  await writeFile(join(home, "models.json"), "{");
+  await expect(adapter.listModels?.(signal)).rejects.toThrow(SyntaxError);
+});
+
+it("reports the settings the next turn will use", async () => {
+  const { open, home } = await setup();
+  const chat = await open();
+  expect(await chat.adapter.currentSettings?.(signal)).toEqual({});
+  await writeFile(join(home, "config.json"), JSON.stringify({ model: "beta" }));
+  expect(await chat.adapter.currentSettings?.(signal)).toEqual({
+    model: "beta",
+  });
+  await chat.turn("first", { effort: "max" });
+  expect(await chat.adapter.currentSettings?.(signal)).toEqual({
+    model: "alpha",
+    effort: "max",
+  });
+  await chat.turn("without overrides");
+  expect(await chat.adapter.currentSettings?.(signal)).toEqual({
+    model: "alpha",
+    effort: "low",
+  });
+});
+
+it("splits output only at line feeds and keeps the last partial line", () => {
+  const lines: string[] = [];
+  const splitter = new LineSplitter((line) => lines.push(line));
+  splitter.push("one\u2028still ");
+  splitter.push("one\ntwo\nthr");
+  splitter.push("ee");
+  splitter.end();
+  splitter.end();
+  expect(lines).toEqual(["one\u2028still one", "two", "three"]);
+});

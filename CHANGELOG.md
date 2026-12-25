@@ -3,6 +3,22 @@
 All notable changes to `thc` are listed here. Versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- Freehand works as a coding agent next to Codex, Antigravity, and Claude Code.
+  Install it with `thc init --harness freehand --sandbox danger-full-access`.
+  `/compact` runs Freehand's own compaction, and `/model` and `/effort` change
+  its settings. Setup asks whether Freehand may load the project's `AGENTS.md`
+  and skills (`--trust-folder` without a terminal). `thc doctor` checks the
+  version, the sign-in, and this trust. See [Freehand setup](docs/freehand.md).
+
+### Fixed
+
+- Messages about a lost connection, an interrupted task, or an agent error name
+  the agent you use instead of always saying "Codex".
+
 ## [0.6.2] - 2026-12-23
 
 ### Fixed
