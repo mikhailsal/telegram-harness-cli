@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import {
   CompactRejectedError,
   InputNotSentError,
@@ -24,6 +24,7 @@ import {
   compactionOutcome,
   interrupted,
   launchFailure,
+  succeeded,
   turnOutcome,
   type FreehandOutcome,
   type FreehandReport,
@@ -73,16 +74,17 @@ function stopRequested(turn: Turn): boolean {
   return turn.stopping !== undefined;
 }
 
-/** A finished task may leave a command such as a dev server running. After a
- * stop or a crash nothing may stay. */
+/** Only a task that succeeded may leave a command such as a dev server
+ * running. After a stop, an error, or a crash nothing may stay. */
 async function settled(turn: Turn, run: FreehandRun): Promise<FreehandExit> {
   let exit: FreehandExit | undefined;
   try {
     exit = await run.ended;
     return exit;
   } finally {
-    if (!exit || exit.signal || stopRequested(turn) || !turn.report.result)
-      await run.cleanUp();
+    const { result } = turn.report;
+    const finished = exit && !exit.signal && result && succeeded(result);
+    if (!finished || stopRequested(turn)) await run.cleanUp();
   }
 }
 
@@ -221,7 +223,10 @@ export class FreehandAdapter implements HarnessAdapter {
     switch (event.type) {
       case "session":
         if (event.schema === supportedEventSchema) {
-          this.options.onSession({ id: event.id, path: event.path });
+          this.options.onSession({
+            id: event.id,
+            path: resolve(this.options.cwd, event.path),
+          });
           report.session = true;
         } else {
           report.unsupported = true;

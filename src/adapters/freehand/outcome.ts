@@ -31,7 +31,7 @@ function lastLine(text: string): string {
   return text.trim().split("\n").at(-1)?.trim() ?? "";
 }
 
-function succeeded(result: FreehandResult): boolean {
+export function succeeded(result: FreehandResult): boolean {
   return result.status === "done" || result.status === "replied";
 }
 
@@ -97,7 +97,9 @@ export function compactionOutcome(
   report: FreehandReport,
   exit: FreehandExit,
 ): FreehandOutcome {
-  if (report.compacted) return { outcome: "completed" };
+  // After an error Freehand may have restored the original conversation.
+  if (report.compacted && report.result?.status !== "error")
+    return { outcome: "completed" };
   const turn = turnOutcome(report, exit);
   if (turn.outcome !== "completed") return turn;
   return {

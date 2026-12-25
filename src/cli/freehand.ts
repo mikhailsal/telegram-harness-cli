@@ -70,10 +70,12 @@ function consents(reply: string): boolean {
 
 /** No answer without a terminal; an earlier "no" stands until the flag changes it. */
 async function trustAnswer(
+  requested: boolean,
   state: "untrusted" | "not trusted yet",
   deps: CliDependencies,
   ask: (label: string) => Promise<string>,
 ): Promise<boolean | undefined> {
+  if (requested) return true;
   if (!deps.isTTY || state === "untrusted") return;
   return consents(await ask(trustQuestion));
 }
@@ -95,7 +97,7 @@ export async function offerFreehandTrust(
   const probe = { config, directory, env: deps.env, exec: deps.exec };
   const state = await trustState(probe, home);
   if (state === "trusted") return;
-  const trusted = requested || (await trustAnswer(state, deps, ask));
+  const trusted = await trustAnswer(requested, state, deps, ask);
   if (trusted !== undefined) await saveFreehandTrust(probe, home, trusted);
   deps.stderr(
     trusted

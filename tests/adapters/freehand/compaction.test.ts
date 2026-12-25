@@ -82,6 +82,7 @@ it("does not pay for a run when there is nothing old enough to compact", async (
 it.each([
   ["failed", "the summary request failed"],
   ["none", "Freehand found nothing old enough to compact"],
+  ["restored", "Restored the original"],
 ])("reports a compaction that did not happen: %s", async (mode, failure) => {
   const { chat, home, id } = await longSession();
   await writeFile(join(home, "compaction-mode"), mode);

@@ -84,6 +84,10 @@ function compact() {
   if (mode === "busy") return busy();
   if (mode !== "none") send({ type: "compaction_start", tokens_before: 30000, reason: "threshold" });
   if (mode === "ok") send({ type: "compaction", tokens_before: 30000, estimated_tokens_after: 9000 });
+  if (mode === "restored") {
+    send({ type: "compaction", tokens_before: 30000, estimated_tokens_after: 9000 });
+    finish("error", "The service rejected the compacted conversation. Restored the original.", 1);
+  }
   if (mode === "failed") send({ type: "compaction_failed", error: "the summary request failed" });
   finish("replied", "OK");
 }
@@ -92,7 +96,13 @@ if (config.compaction?.threshold_tokens === 1) compact();
 else if (task === "hold") { save(10); hold(); }
 else if (task === "stubborn" || task === "leaky") { save(10); hold(task); }
 else if (task === "crash") { save(10); process.kill(process.pid, "SIGKILL"); }
-else if (task === "busy") busy();
+else if (task.startsWith("leave-")) {
+  const tool = spawn("sleep", ["60"], { stdio: "ignore" });
+  send({ type: "tool_start", name: "bash", args: { command: "sleep " + String(tool.pid) } });
+  if (task === "leave-interrupted") finish("interrupted", "", 130);
+  if (task === "leave-error") finish("error", "The service failed", 1);
+  process.kill(process.pid, "SIGKILL");
+} else if (task === "busy") busy();
 else if (task === "server") {
   save(10);
   const server = spawn("sleep", ["60"], { stdio: ["ignore", "inherit", "inherit"] });

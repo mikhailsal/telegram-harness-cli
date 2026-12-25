@@ -228,6 +228,19 @@ it("ends commands that a stopped Freehand left behind", async () => {
   expect([undefined, "Z"]).toContain(await processState(tool));
 });
 
+it.each([
+  ["leave-interrupted", "interrupted"],
+  ["leave-error", "failed"],
+  ["leave-crash", "failed"],
+])("ends commands that a task left behind: %s", async (task, outcome) => {
+  const { open } = await setup();
+  const chat = await open();
+  await chat.submit(task);
+  const tool = await chat.toolPid();
+  expect(await chat.completed()).toMatchObject({ outcome });
+  expect([undefined, "Z"]).toContain(await processState(tool));
+});
+
 it("remembers the worker when a stop cannot be verified", async () => {
   const { open, store } = await setup();
   const chat = await open();
@@ -269,4 +282,13 @@ it("ends the run when the session cannot be saved", async () => {
   });
   failing.mockRestore();
   expect(answer(await chat.turn("next")).resumed).toBe(false);
+});
+
+it("saves an absolute session path for a relative FREEHAND_HOME", async () => {
+  const { open, home, store } = await setup();
+  vi.stubEnv("FREEHAND_HOME", "../home");
+  const chat = await open();
+  const { id } = answer(await chat.turn("next"));
+  const saved = JSON.parse(store.getCursor("freehand-session") ?? "") as unknown;
+  expect(saved).toMatchObject({ path: join(home, "sessions", id) });
 });
