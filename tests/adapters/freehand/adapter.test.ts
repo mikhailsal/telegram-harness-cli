@@ -199,7 +199,10 @@ it("rejects what Freehand cannot do", async () => {
   const { adapter } = await open();
   await expect(adapter.attach()).rejects.toThrow(UnsupportedCapabilityError);
   await expect(
-    adapter.approve({ requestId: "request", decision: "deny" }),
+    adapter.approve({
+      requestId: "request",
+      decision: { kind: "approval", approved: true },
+    }),
   ).rejects.toThrow(UnsupportedCapabilityError);
   expect(await adapter.reconcile("")).toEqual([]);
 });
