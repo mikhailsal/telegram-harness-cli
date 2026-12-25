@@ -172,6 +172,19 @@ it("restores the setting a crashed bridge left in the session", async () => {
   expect(savedSetting(store)).toHaveProperty("restored", true);
 });
 
+it("does not let an older conversation hold up the next task", async () => {
+  const { chat, directory, store } = await longSession();
+  // Reading a folder as a file fails, but not as a missing file.
+  const unreadable = (extra: object) => {
+    const record = JSON.stringify({ path: directory, ...extra });
+    store.setCursor("freehand-compaction", record);
+  };
+  unreadable({ restored: true });
+  expect(answer(await chat.turn("next")).resumed).toBe(true);
+  unreadable({});
+  await expect(recoverFreehandOwner(store)).rejects.toThrow("EISDIR");
+});
+
 it("reports a session file that cannot be read or replaced", async () => {
   const { chat, path } = await longSession();
   await writeFile(join(path, "transcript.json"), "{");

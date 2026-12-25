@@ -100,12 +100,17 @@ export async function assertFreehandProcessExited(store: Store): Promise<void> {
 async function restoreSavedCompaction(store: Store): Promise<void> {
   const forced = saved(store, compactionCursor, forcedCompactionSchema);
   if (!forced) return;
+  if (forced.restored) {
+    // Only a second look, perhaps at an older conversation. An unreadable file
+    // there must not hold up this one.
+    await restoreCompaction(forced).catch(() => undefined);
+    return;
+  }
   await restoreCompaction(forced);
-  if (!forced.restored)
-    store.setCursor(
-      compactionCursor,
-      JSON.stringify({ ...forced, restored: true }),
-    );
+  store.setCursor(
+    compactionCursor,
+    JSON.stringify({ ...forced, restored: true }),
+  );
 }
 
 /** Ends what a crashed or killed bridge left behind. */
