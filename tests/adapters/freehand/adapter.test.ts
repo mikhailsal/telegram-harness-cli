@@ -7,6 +7,7 @@ import { freehandHarness } from "../../../src/harnesses/freehand.js";
 import { processState } from "../../fakes/claudecode.js";
 import { answer, setup } from "./fixture.js";
 
+const stopScope = vi.hoisted(() => vi.fn(() => Promise.resolve()));
 vi.mock(import("../../../src/adapters/claudecode/scope.js"), () => ({
   scopedClaudeCommand: (_: string, command: string, args: string[]) => ({
     command,
@@ -14,7 +15,7 @@ vi.mock(import("../../../src/adapters/claudecode/scope.js"), () => ({
   }),
   confirmClaudeScope: () => Promise.resolve(),
   claudeScopeExited: () => Promise.resolve(true),
-  stopClaudeScope: () => Promise.resolve(),
+  stopClaudeScope: stopScope,
 }));
 
 it("sends prompts through stdin and resumes the session Freehand created", async () => {
@@ -161,6 +162,7 @@ it.each([
   ["missing", { errorCode: "sessionNotFound" }],
   ["auth", { errorCode: "authenticationRequired" }],
   ["new-schema", { errorCode: "versionMismatch" }],
+  ["no-session", { errorCode: "versionMismatch" }],
   ["limit", { errorCode: "other", failure: "The usage limit resets at 18:00" }],
   [
     "traceback",
@@ -205,4 +207,66 @@ it("rejects what Freehand cannot do", async () => {
     }),
   ).rejects.toThrow(UnsupportedCapabilityError);
   expect(await adapter.reconcile("")).toEqual([]);
+});
+
+it("does not start Freehand when the stop comes first", async () => {
+  const { open, store } = await setup();
+  const chat = await open();
+  await chat.adapter.interrupt(await chat.submit("hold"));
+  expect(await chat.completed()).toMatchObject({ outcome: "interrupted" });
+  expect(store.getCursor("freehand-process") ?? "").toBe("");
+  expect(answer(await chat.turn("next")).resumed).toBe(false);
+});
+
+it("ends commands that a stopped Freehand left behind", async () => {
+  const { open } = await setup();
+  const chat = await open();
+  const turnId = await chat.submit("leaky");
+  const tool = await chat.toolPid();
+  await chat.adapter.interrupt(turnId);
+  expect(await chat.completed()).toMatchObject({ outcome: "interrupted" });
+  expect([undefined, "Z"]).toContain(await processState(tool));
+});
+
+it("remembers the worker when a stop cannot be verified", async () => {
+  const { open, store } = await setup();
+  const chat = await open();
+  const turnId = await chat.submit("hold");
+  await chat.toolPid();
+  stopScope.mockRejectedValueOnce(new Error("systemd is unavailable"));
+  await chat.adapter.interrupt(turnId);
+  expect(await chat.completed()).toMatchObject({
+    outcome: "failed",
+    errorCode: "processCleanupFailed",
+  });
+  expect(store.getCursor("freehand-process")).not.toBe("");
+});
+
+it("keeps a server that a finished task started", async () => {
+  const { open } = await setup();
+  const chat = await open();
+  const { server } = answer(await chat.turn("server"));
+  try {
+    expect([undefined, "Z"]).not.toContain(await processState(server));
+    expect(answer(await chat.turn("next")).resumed).toBe(true);
+  } finally {
+    process.kill(server, "SIGKILL");
+  }
+});
+
+it("ends the run when the session cannot be saved", async () => {
+  const { open, store } = await setup();
+  const chat = await open();
+  const save = store.setCursor.bind(store);
+  const failing = vi.spyOn(store, "setCursor");
+  failing.mockImplementation((name, value) => {
+    if (name === "freehand-session") throw new Error("disk full");
+    save(name, value);
+  });
+  expect(await chat.turn("hold")).toMatchObject({
+    outcome: "failed",
+    errorCode: "processFailed",
+  });
+  failing.mockRestore();
+  expect(answer(await chat.turn("next")).resumed).toBe(false);
 });

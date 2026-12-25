@@ -51,9 +51,15 @@ export function compactionFailureText(
 ): string {
   const strings =
     catalog[ctx.store.getCursor("language") === "ru" ? "ru" : "en"];
-  return event.failure
-    ? `${withAgent(strings.compactFailedWith, harnessDefinition(ctx.config).displayName)}\n\n${literal(event.failure)}`
-    : strings.compactFailed;
+  const { displayName, telegram } = harnessDefinition(ctx.config);
+  if (event.failure)
+    return `${withAgent(strings.compactFailedWith, displayName)}\n\n${literal(event.failure)}`;
+  // Only a known cause has its own advice.
+  const { errorCode = "processFailed" } = event;
+  if (errorCode === "processFailed") return strings.compactFailed;
+  return (
+    telegram.failure?.(strings, event, ctx.config) ?? strings.compactFailed
+  );
 }
 function failureText(
   ctx: RuntimeContext,

@@ -102,6 +102,7 @@ export function answer(event: AdapterEvent) {
     resumed: boolean;
     token: string | null;
     separator: string;
+    server: number;
   };
 }
 

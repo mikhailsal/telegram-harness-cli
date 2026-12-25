@@ -81,6 +81,11 @@ it("reports the settings the next turn will use", async () => {
     model: "alpha",
     effort: "max",
   });
+  await chat.turn("without overrides");
+  expect(await chat.adapter.currentSettings?.(signal)).toEqual({
+    model: "alpha",
+    effort: "low",
+  });
 });
 
 it("splits output only at line feeds and keeps the last partial line", () => {

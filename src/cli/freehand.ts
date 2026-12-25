@@ -14,6 +14,7 @@ import {
   minimumFreehandVersion,
   saveFreehandTrust,
   supportsFreehand,
+  type FreehandProbe,
 } from "../harnesses/freehand-checks.js";
 import type { CliDependencies } from "./context.js";
 import { CliError, usage } from "./errors.js";
@@ -27,7 +28,8 @@ export async function diagnoseFreehand(
   const probe = { config, directory, env: deps.env, exec: deps.exec };
   const version = await freehandVersion(probe);
   const supported = version !== undefined && supportsFreehand(version);
-  const trust = await freehandTrust(probe, freehandHome(deps.env, deps.home));
+  const home = freehandHome(deps.env, directory, deps.home);
+  const trust = await freehandTrust(probe, home);
   return {
     harness: "freehand",
     executable: freehandExecutable(config),
@@ -47,6 +49,25 @@ export async function diagnoseFreehand(
 const trustHint =
   "Freehand ignores AGENTS.md and the project skills until you trust this folder. Run thc init --trust-folder here, then send /new in Telegram";
 
+async function trustState(
+  probe: FreehandProbe,
+  home: string,
+): Promise<"trusted" | "untrusted" | "not trusted yet"> {
+  const state = await freehandTrust(probe, home);
+  if (state !== "unreadable") return state;
+  throw new CliError(
+    "E_CONFIG",
+    `Freehand settings in ${home} cannot be read`,
+    `Run ${freehandExecutable(probe.config)} here and fix the error it shows`,
+    3,
+  );
+}
+
+/** Only a clear yes gives trust: a typo or another language must not. */
+function consents(reply: string): boolean {
+  return /^(?:y|yes|д|да)?$/iu.test(reply.trim());
+}
+
 /** Asks what Freehand itself asks in its terminal, and saves the answer for it. */
 export async function offerFreehandTrust(
   args: Arguments,
@@ -60,21 +81,13 @@ export async function offerFreehandTrust(
     if (requested) throw usage("--trust-folder works only with Freehand");
     return;
   }
-  const home = freehandHome(deps.env, deps.home);
+  const home = freehandHome(deps.env, directory, deps.home);
   const probe = { config, directory, env: deps.env, exec: deps.exec };
-  const state = await freehandTrust(probe, home);
+  const state = await trustState(probe, home);
   if (state === "trusted") return;
-  if (state === "unreadable")
-    throw new CliError(
-      "E_CONFIG",
-      `Freehand settings in ${home} cannot be read`,
-      `Run ${freehandExecutable(config)} here and fix the error it shows`,
-      3,
-    );
   // An earlier "no" stands until the flag changes it.
   const asks = !requested && deps.isTTY && state === "not trusted yet";
-  const trusted =
-    requested || (asks && !/^(n|no)$/iu.test(await ask(trustQuestion)));
+  const trusted = requested || (asks && consents(await ask(trustQuestion)));
   if (trusted || asks) await saveFreehandTrust(probe, home, trusted);
   deps.stderr(
     trusted

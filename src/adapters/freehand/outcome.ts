@@ -9,6 +9,7 @@ export type FreehandOutcome = Pick<
 >;
 /** What the events of one run said about how it went. */
 export interface FreehandReport {
+  session?: boolean;
   result?: FreehandResult;
   compacted?: boolean;
   compactionError?: string;
@@ -30,13 +31,16 @@ function lastLine(text: string): string {
   return text.trim().split("\n").at(-1)?.trim() ?? "";
 }
 
+function succeeded(result: FreehandResult): boolean {
+  return result.status === "done" || result.status === "replied";
+}
+
 function resultOutcome(
   result: FreehandResult,
   exit: FreehandExit,
 ): FreehandOutcome {
   const summary = result.summary ?? "";
-  if (result.status === "done" || result.status === "replied")
-    return { outcome: "completed", text: summary };
+  if (succeeded(result)) return { outcome: "completed", text: summary };
   if (result.status === "interrupted") return interrupted;
   const diagnostics = { stage: "result" as const, ...exitDetails(exit) };
   // Exit code 2 is a run that never started: nobody is signed in.
@@ -77,7 +81,9 @@ export function turnOutcome(
   report: FreehandReport,
   exit: FreehandExit,
 ): FreehandOutcome {
-  if (report.unsupported)
+  // An answer without a readable session could not be continued.
+  const lost = report.result && succeeded(report.result) && !report.session;
+  if (report.unsupported || lost)
     return {
       outcome: "failed",
       errorCode: "versionMismatch",

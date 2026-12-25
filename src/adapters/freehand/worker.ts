@@ -76,6 +76,7 @@ export class FreehandRun {
   private readonly owner: FreehandOwner | undefined;
   private stderr = "";
   private stderrBytes = 0;
+  private failed = false;
 
   constructor(launch: FreehandLaunch) {
     this.ended = this.end.promise;
@@ -124,8 +125,14 @@ export class FreehandRun {
   private read(launch: FreehandLaunch): void {
     const { child } = this;
     const lines = new LineSplitter((line) => {
-      const event = parseFreehandEvent(line);
-      if (event) launch.onEvent(event);
+      const event = this.failed ? undefined : parseFreehandEvent(line);
+      if (!event) return;
+      try {
+        launch.onEvent(event);
+      } catch (error) {
+        this.failed = true;
+        this.end.reject(error);
+      }
     });
     child.stdout.setEncoding("utf8").on("data", (chunk: string) => {
       lines.push(chunk);
@@ -138,6 +145,8 @@ export class FreehandRun {
       const finish = () => {
         clearTimeout(timer);
         lines.end();
+        child.stdout.destroy();
+        child.stderr.destroy();
         const { stderr, stderrBytes } = this;
         this.end.resolve({ code, signal, stderr, stderrBytes });
       };
@@ -158,7 +167,7 @@ export class FreehandRun {
     }
   }
 
-  /** Ends whatever a killed Freehand left behind. */
+  /** Ends Freehand and whatever it left behind. */
   async cleanUp(): Promise<void> {
     if (this.owner) await stopFreehandWorker(this.owner);
   }

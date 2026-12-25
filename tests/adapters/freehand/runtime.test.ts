@@ -96,6 +96,11 @@ it("answers, compacts, and starts a new conversation from Telegram", async () =>
   try {
     await chat.reads('"resumed":false');
     const first = inspect((store) => store.getCursor("active-session"));
+    const mode = join(directory, "freehand-home", "compaction-mode");
+    await writeFile(mode, "busy");
+    chat.command("compact");
+    await chat.reads("running in another Freehand process");
+    await writeFile(mode, "ok");
     chat.command("compact");
     await chat.reads("Context compacted");
     chat.command("mode");

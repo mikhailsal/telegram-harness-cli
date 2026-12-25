@@ -8,7 +8,7 @@ import {
 } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { z } from "zod";
 import type { HarnessModel, HarnessSettings } from "../contract.js";
 
@@ -31,12 +31,16 @@ const modelsSchema = z.object({
 });
 type ModelsFile = z.infer<typeof modelsSchema>;
 
+/** Freehand runs in the project folder and reads a relative path from there. */
 export function freehandHome(
   env: NodeJS.ProcessEnv,
+  directory: string,
   home: string = homedir(),
 ): string {
   const { FREEHAND_HOME: configured = "" } = env;
-  return configured === "" ? join(home, ".freehand") : configured;
+  return configured === ""
+    ? join(home, ".freehand")
+    : resolve(directory, configured);
 }
 
 export function isMissingFile(error: unknown): boolean {

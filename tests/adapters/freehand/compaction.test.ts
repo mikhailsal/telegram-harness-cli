@@ -28,7 +28,7 @@ async function longSession() {
 
 it("compacts through Freehand's own threshold and restores the setting", async () => {
   const { chat, home, id, path, store } = await longSession();
-  await chat.adapter.compact?.({ model: "beta" });
+  await chat.adapter.compact?.({ model: "beta", effort: "high" });
   const event = await chat.completed();
   expect(event.outcome).toBe("completed");
   expect(event.text).toBeUndefined();
@@ -37,6 +37,18 @@ it("compacts through Freehand's own threshold and restores the setting", async (
     { kind: "turn-started", turnId: event.turnId },
     { kind: "progress", progress: { kind: "compacting" } },
     { kind: "turn-completed" },
+  ]);
+  const args = await readFile(join(home, "compaction-args.json"), "utf8");
+  expect(JSON.parse(args)).toEqual([
+    "-p",
+    "-",
+    "--json",
+    "--resume",
+    id,
+    "--model",
+    "beta",
+    "--effort",
+    "high",
   ]);
   expect(await sessionConfig(home, id)).toEqual({
     model: "alpha",
@@ -119,6 +131,13 @@ it("restores the setting a crashed bridge left in the session", async () => {
   expect(await sessionConfig(home, id)).toHaveProperty("compaction", {
     enabled: false,
   });
+
+  for (const damaged of ["{", "[]"]) {
+    await crash(forced);
+    await writeFile(file, damaged);
+    await recoverFreehandOwner(store);
+    expect(store.getCursor("freehand-compaction")).toBe("");
+  }
 
   await crash(forced);
   await rm(path, { recursive: true });

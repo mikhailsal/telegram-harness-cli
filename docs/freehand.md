@@ -12,7 +12,7 @@ freehand status
 ```
 
 The bridge needs a working systemd user manager with cgroup v2: every task runs
-in its own scope, so that nothing survives a stop or a crash unnoticed.
+in its own scope, so that nothing survives a stop or a crash of the bridge.
 
 ## Trust the project folder
 
@@ -68,7 +68,9 @@ service needs it in its environment too.
 
 - Messages wait in the queue while a task runs. Steering is not available.
 - `/stop` interrupts the task the way Ctrl+C does in the terminal. The
-  conversation keeps what was done so far.
+  conversation keeps what was done so far. Commands that the task started in the
+  background end too. After a task that finished normally they keep running, for
+  example a development server.
 - `/new` starts a new conversation on the next message.
 - `/model` and `/effort` apply from the next task. The levels depend on the
   model.

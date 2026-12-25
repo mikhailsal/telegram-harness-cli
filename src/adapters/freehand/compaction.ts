@@ -50,8 +50,10 @@ export async function restoreCompaction(
       ...(saved.original === undefined ? {} : { compaction: saved.original }),
     });
   } catch (error) {
-    // The session was deleted, and its setting with it.
-    if (!isMissingFile(error)) throw error;
+    // The session was deleted or its file is damaged, so Freehand cannot use it
+    // either. Other conversations must not wait for it.
+    const damaged = error instanceof SyntaxError || error instanceof z.ZodError;
+    if (!damaged && !isMissingFile(error)) throw error;
   }
 }
 

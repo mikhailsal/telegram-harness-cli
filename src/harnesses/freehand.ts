@@ -132,7 +132,7 @@ async function listModels(
   { config, directory }: HarnessContext,
   signal: AbortSignal,
 ): Promise<HarnessModel[]> {
-  const home = freehandHome(process.env);
+  const home = freehandHome(process.env, directory);
   try {
     return await readFreehandModels(home);
   } catch (error) {
@@ -165,7 +165,7 @@ function adapter(
     executable: freehandExecutable(config),
     cwd: directory,
     env: withoutBotToken(config.token),
-    home: freehandHome(process.env),
+    home: freehandHome(process.env, directory),
     scoped: true,
     sessionId,
     session: () => savedSession(store, sessionId),

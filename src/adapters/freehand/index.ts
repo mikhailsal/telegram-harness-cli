@@ -28,7 +28,11 @@ import {
   type FreehandOutcome,
   type FreehandReport,
 } from "./outcome.js";
-import { FreehandRun, type FreehandOwner } from "./worker.js";
+import {
+  FreehandRun,
+  type FreehandExit,
+  type FreehandOwner,
+} from "./worker.js";
 
 /** The session as Freehand knows it: its ID appears only after the first run. */
 export interface FreehandSession {
@@ -67,6 +71,19 @@ interface Turn {
 }
 function stopRequested(turn: Turn): boolean {
   return turn.stopping !== undefined;
+}
+
+/** A finished task may leave a command such as a dev server running. After a
+ * stop or a crash nothing may stay. */
+async function settled(turn: Turn, run: FreehandRun): Promise<FreehandExit> {
+  let exit: FreehandExit | undefined;
+  try {
+    exit = await run.ended;
+    return exit;
+  } finally {
+    if (!exit || exit.signal || stopRequested(turn) || !turn.report.result)
+      await run.cleanUp();
+  }
 }
 
 const compactPrompt =
@@ -186,9 +203,8 @@ export class FreehandAdapter implements HarnessAdapter {
         },
       });
       turn.run = run;
-      this.applied = { ...this.applied, ...settings };
-      const exit = await run.ended;
-      if (exit.signal) await run.cleanUp();
+      this.applied = settings ?? {};
+      const exit = await settled(turn, run);
       options.onExit();
       if (stopRequested(turn) && !turn.report.unsupported) return interrupted;
       return (turn.compact ? compactionOutcome : turnOutcome)(
@@ -204,9 +220,10 @@ export class FreehandAdapter implements HarnessAdapter {
     const { report } = turn;
     switch (event.type) {
       case "session":
-        if (event.schema === supportedEventSchema)
+        if (event.schema === supportedEventSchema) {
           this.options.onSession({ id: event.id, path: event.path });
-        else {
+          report.session = true;
+        } else {
           report.unsupported = true;
           void this.interrupt(turn.id);
         }

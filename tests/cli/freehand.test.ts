@@ -164,6 +164,29 @@ it("saves the trust answer for Freehand and asks only once", async () => {
   });
 });
 
+it.each([
+  ["y", "trusted"],
+  [" YES ", "trusted"],
+  ["Да", "trusted"],
+  ["нет", "untrusted"],
+  ["nope", "untrusted"],
+  ["yn", "untrusted"],
+])("reads the answer %j as %s", async (reply, level) => {
+  await offer(["init"], { ...dependencies(), isTTY: true }, reply);
+  expect(await savedSettings()).toEqual({ projects: { [directory]: level } });
+});
+
+it("finds a relative FREEHAND_HOME from the project folder", async () => {
+  await trust({ [directory]: "trusted" });
+  const deps = dependencies();
+  const checks = await diagnoseFreehand(configuration(), directory, {
+    ...deps,
+    home: "/nonexistent",
+    env: { ...deps.env, FREEHAND_HOME: ".freehand" },
+  });
+  expect(checks.freehandTrust).toBe("trusted");
+});
+
 it("never trusts a folder without a question or the flag", async () => {
   const deps = dependencies();
   expect(await offer(["init"], deps)).toBe(0);
@@ -262,7 +285,10 @@ it("shows how to repair each kind of failure", () => {
   expect(text()).toBe(catalog.en.freehandFailed);
 });
 
-async function savedBridge(cursors: Record<string, string>) {
+async function savedBridge(
+  cursors: Record<string, string>,
+  folder = directory,
+) {
   await mkdir(join(directory, ".thc"));
   await writeFile(
     join(directory, ".thc", "config.json"),
@@ -272,7 +298,7 @@ async function savedBridge(cursors: Record<string, string>) {
   const store = openStore(path);
   store.putEntity({
     id: "project",
-    directory,
+    directory: folder,
     botId: "1",
     createdAt: "2026-01-01T00:00:00Z",
   });
@@ -308,4 +334,18 @@ it("reports a worker record it cannot verify", async () => {
     info: { code: "E_DEPENDENCY" },
     message: "Could not verify that the previous Freehand worker stopped",
   });
+});
+
+it("leaves the worker of another folder alone", async () => {
+  const session = join(directory, "config.json");
+  const forced = '{"compaction":{"enabled":true,"threshold_tokens":1}}';
+  await writeFile(session, forced);
+  await savedBridge(
+    { "freehand-compaction": JSON.stringify({ path: session }) },
+    tmpdir(),
+  );
+  await expect(recoverWorkerAfterStop(directory)).rejects.toMatchObject({
+    info: { code: "E_DEPENDENCY" },
+  });
+  expect(await readFile(session, "utf8")).toBe(forced);
 });

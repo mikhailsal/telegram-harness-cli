@@ -58,23 +58,30 @@ const reply = extra => finish(resume ? "replied" : "done", JSON.stringify({
   token: process.env.THC_TEST_FREEHAND_TOKEN ?? null, ...extra
 }));
 
-send({ type: "session", schema: task === "new-schema" ? 2 : 1, id, path, version: "0.1.6", resumed: Boolean(resume) });
+if (task !== "no-session") send({ type: "session", schema: task === "new-schema" ? 2 : 1, id, path, version: "0.1.6", resumed: Boolean(resume) });
 
-function hold(stubborn) {
+function hold(mode) {
   const tool = spawn("sleep", ["60"], { stdio: "ignore" });
   process.on("SIGINT", () => {
-    if (stubborn) return;
-    tool.kill("SIGKILL");
+    if (mode === "stubborn") return;
+    if (mode !== "leaky") tool.kill("SIGKILL");
     process.exit(130);
   });
   setInterval(() => undefined, 1000);
   send({ type: "tool_start", name: "bash", args: { command: "sleep " + String(tool.pid) } });
 }
 
+function busy() {
+  console.error("Traceback (most recent call last):\nfreehand.runtime.agent.SessionBusy: session " + id + " is already running in another Freehand process");
+  process.exit(1);
+}
+
 function compact() {
+  fs.writeFileSync(join(home, "compaction-args.json"), JSON.stringify(args));
   const modeFile = join(home, "compaction-mode");
   const mode = fs.existsSync(modeFile) ? fs.readFileSync(modeFile, "utf8") : "ok";
-  if (mode === "hold") return hold(false);
+  if (mode === "hold") return hold();
+  if (mode === "busy") return busy();
   if (mode !== "none") send({ type: "compaction_start", tokens_before: 30000, reason: "threshold" });
   if (mode === "ok") send({ type: "compaction", tokens_before: 30000, estimated_tokens_after: 9000 });
   if (mode === "failed") send({ type: "compaction_failed", error: "the summary request failed" });
@@ -82,12 +89,14 @@ function compact() {
 }
 
 if (config.compaction?.threshold_tokens === 1) compact();
-else if (task === "hold") { save(10); hold(false); }
-else if (task === "stubborn") { save(10); hold(true); }
+else if (task === "hold") { save(10); hold(); }
+else if (task === "stubborn" || task === "leaky") { save(10); hold(task); }
 else if (task === "crash") { save(10); process.kill(process.pid, "SIGKILL"); }
-else if (task === "busy") {
-  console.error("Traceback (most recent call last):\nfreehand.runtime.agent.SessionBusy: session " + id + " is already running in another Freehand process");
-  process.exit(1);
+else if (task === "busy") busy();
+else if (task === "server") {
+  save(10);
+  const server = spawn("sleep", ["60"], { stdio: ["ignore", "inherit", "inherit"] });
+  reply({ server: server.pid });
 } else if (task === "auth") finish("error", "private account detail", 2);
 else if (task === "limit") finish("stopped_usage_limit", "The usage limit resets at 18:00", 1);
 else if (task === "traceback") {
