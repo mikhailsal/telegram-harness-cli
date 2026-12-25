@@ -308,7 +308,10 @@ async function savedBridge(
   store.close();
 }
 
-it("restores a forced compaction setting after thc stop", async () => {
+it.each([
+  ["left in place", {}],
+  ["written back by a terminal", { restored: true }],
+])("removes a forced compaction setting %s after thc stop", async (_, state) => {
   const session = join(directory, "config.json");
   await writeFile(
     session,
@@ -322,7 +325,7 @@ it("restores a forced compaction setting after thc stop", async () => {
       boot: "f6cd3ca0-548c-40ae-abea-f2b86169dd21",
       marker: "freehand-c746cbfd-104a-4021-b84b-ae209fafd006",
     }),
-    "freehand-compaction": JSON.stringify({ path: session }),
+    "freehand-compaction": JSON.stringify({ path: session, ...state }),
   });
   await recoverWorkerAfterStop(directory);
   expect(JSON.parse(await readFile(session, "utf8"))).toEqual({});

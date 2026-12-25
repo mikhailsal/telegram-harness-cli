@@ -126,7 +126,8 @@ export async function recoverStoppedFreehand(
 ): Promise<void> {
   const owner = savedOwner(store);
   const record = saved(store, compactionCursor, forcedCompactionSchema);
-  const forced = record?.restored ? undefined : record;
+  // A leftover process means the run did not end with its own last check.
+  const forced = owner || !record?.restored ? record : undefined;
   if (!owner && !forced) return;
   await assertWorkerDirectory(store, directory);
   if (owner) await stopFreehandWorker(owner);
