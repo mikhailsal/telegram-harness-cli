@@ -3,9 +3,7 @@ import { catalog } from "../../src/channels/index.js";
 import type { RuntimeContext } from "../../src/core/context.js";
 import { registerMenus } from "../../src/core/runtime-menu.js";
 
-function menuFixture(
-  harness: "codex" | "claudecode" | "freehand" = "codex",
-) {
+function menuFixture(harness: "codex" | "claudecode" | "freehand" = "codex") {
   const calls: {
     commands: { command: string; description: string }[];
     language?: string;

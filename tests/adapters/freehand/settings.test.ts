@@ -73,7 +73,9 @@ it("reports the settings the next turn will use", async () => {
   const chat = await open();
   expect(await chat.adapter.currentSettings?.(signal)).toEqual({});
   await writeFile(join(home, "config.json"), JSON.stringify({ model: "beta" }));
-  expect(await chat.adapter.currentSettings?.(signal)).toEqual({ model: "beta" });
+  expect(await chat.adapter.currentSettings?.(signal)).toEqual({
+    model: "beta",
+  });
   await chat.turn("first", { effort: "max" });
   expect(await chat.adapter.currentSettings?.(signal)).toEqual({
     model: "alpha",
