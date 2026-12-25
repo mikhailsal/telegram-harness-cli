@@ -311,7 +311,7 @@ async function savedBridge(
 it.each([
   ["left in place", {}],
   ["written back by a terminal", { restored: true }],
-])("removes a forced compaction setting %s after thc stop", async (_, state) => {
+])("removes a forced setting %s after thc stop", async (_, state) => {
   const session = join(directory, "config.json");
   await writeFile(
     session,
