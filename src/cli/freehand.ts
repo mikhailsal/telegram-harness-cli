@@ -5,16 +5,19 @@ import {
   type Config,
 } from "../core/config.js";
 import { freehandSandboxHint } from "../harnesses/freehand.js";
+import type { Arguments } from "./arguments.js";
 import {
   freehandInstallUrl,
   freehandLogin,
   freehandTrust,
   freehandVersion,
   minimumFreehandVersion,
+  saveFreehandTrust,
   supportsFreehand,
 } from "../harnesses/freehand-checks.js";
 import type { CliDependencies } from "./context.js";
-import { CliError } from "./errors.js";
+import { CliError, usage } from "./errors.js";
+import { prompt } from "./onboarding.js";
 
 export async function diagnoseFreehand(
   config: Config,
@@ -37,13 +40,51 @@ export async function diagnoseFreehand(
     freehandSandbox:
       config.sandbox === "danger-full-access" ? "ok" : freehandSandboxHint,
     freehandTrust: trust,
-    ...(trust === "trusted" ? {} : { freehandTrustHint: trustHint(config) }),
+    ...(trust === "trusted" ? {} : { freehandTrustHint: trustHint }),
   };
 }
 
-function trustHint(config: Config): string {
-  return `Freehand ignores AGENTS.md and the project skills until you trust this folder. Run ${freehandExecutable(config)} here once, choose to trust the folder, then send /new in Telegram`;
+const trustHint =
+  "Freehand ignores AGENTS.md and the project skills until you trust this folder. Run thc init --trust-folder here, then send /new in Telegram";
+
+/** Asks what Freehand itself asks in its terminal, and saves the answer for it. */
+export async function offerFreehandTrust(
+  args: Arguments,
+  config: Config,
+  directory: string,
+  deps: CliDependencies,
+  ask: (label: string) => Promise<string> = prompt,
+): Promise<void> {
+  const requested = args.flags.has("trust-folder");
+  if (config.harness !== "freehand") {
+    if (requested) throw usage("--trust-folder works only with Freehand");
+    return;
+  }
+  const home = freehandHome(deps.env, deps.home);
+  const probe = { config, directory, env: deps.env, exec: deps.exec };
+  const state = await freehandTrust(probe, home);
+  if (state === "trusted") return;
+  if (state === "unreadable")
+    throw new CliError(
+      "E_CONFIG",
+      `Freehand settings in ${home} cannot be read`,
+      `Run ${freehandExecutable(config)} here and fix the error it shows`,
+      3,
+    );
+  // An earlier "no" stands until the flag changes it.
+  const asks = !requested && deps.isTTY && state === "not trusted yet";
+  const trusted =
+    requested || (asks && !/^(n|no)$/iu.test(await ask(trustQuestion)));
+  if (trusted || asks) await saveFreehandTrust(probe, home, trusted);
+  deps.stderr(
+    trusted
+      ? "Freehand trusts this folder. Send /new in Telegram if a conversation is already open.\n"
+      : `Warning: ${trustHint}.\n`,
+  );
 }
+
+const trustQuestion =
+  "Let Freehand load AGENTS.md and the skills of this project? Say no if you do not trust its files. [Y/n] ";
 
 export async function verifyFreehand(
   config: Config,
@@ -72,6 +113,4 @@ export async function verifyFreehand(
       `As the bridge user, run ${freehandLoginCommand(config)}`,
       4,
     );
-  if (checks.freehandTrustHint)
-    deps.stderr(`Warning: ${checks.freehandTrustHint}.\n`);
 }

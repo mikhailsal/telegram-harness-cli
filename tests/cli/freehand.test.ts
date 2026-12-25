@@ -12,7 +12,11 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { parseArguments } from "../../src/cli/arguments.js";
 import { attach } from "../../src/cli/attach.js";
 import { defaults } from "../../src/cli/context.js";
-import { diagnoseFreehand, verifyFreehand } from "../../src/cli/freehand.js";
+import {
+  diagnoseFreehand,
+  offerFreehandTrust,
+  verifyFreehand,
+} from "../../src/cli/freehand.js";
 import { switchedConfig } from "../../src/cli/init-options.js";
 import { recoverWorkerAfterStop } from "../../src/cli/worker-recovery.js";
 import { catalog } from "../../src/channels/index.js";
@@ -104,10 +108,74 @@ it("warns when Freehand would ignore the project instructions", async () => {
   expect(await state()).toBe("not trusted yet");
   await writeFile(join(directory, ".freehand", "config.json"), "{");
   expect(await state()).toBe("unreadable");
-  await verifyFreehand(config, directory, deps);
+  await expect(offer(["init"], deps)).rejects.toMatchObject({
+    info: { code: "E_CONFIG" },
+  });
+});
+
+function offer(
+  args: string[],
+  deps: ReturnType<typeof dependencies>,
+  reply = "",
+  config = configuration(),
+) {
+  const ask = vi.fn(() => Promise.resolve(reply));
+  return offerFreehandTrust(
+    parseArguments(args),
+    config,
+    directory,
+    deps,
+    ask,
+  ).then(() => ask.mock.calls.length);
+}
+async function savedSettings() {
+  const path = join(directory, ".freehand", "config.json");
+  return JSON.parse(await readFile(path, "utf8")) as unknown;
+}
+
+it("saves the trust answer for Freehand and asks only once", async () => {
+  const terminal = { ...dependencies(), isTTY: true };
+  expect(await offer(["init"], terminal)).toBe(1);
+  expect(await savedSettings()).toEqual({
+    projects: { [directory]: "trusted" },
+  });
+  expect(await offer(["init"], terminal)).toBe(0);
+
+  const repository = {
+    ...dependencies({ repository: "/repository" }),
+    isTTY: true,
+  };
+  await writeFile(
+    join(directory, ".freehand", "config.json"),
+    JSON.stringify({ model: "alpha", projects: { "/other": "trusted" } }),
+  );
+  expect(await offer(["init"], repository, "n")).toBe(1);
+  expect(await offer(["init"], repository)).toBe(0);
+  expect(await savedSettings()).toEqual({
+    model: "alpha",
+    projects: { "/other": "trusted", "/repository": "untrusted" },
+  });
+  expect(repository.stderr).toHaveBeenLastCalledWith(
+    expect.stringContaining("thc init --trust-folder"),
+  );
+  expect(await offer(["init", "--trust-folder"], repository)).toBe(0);
+  expect(await savedSettings()).toMatchObject({
+    projects: { "/repository": "trusted" },
+  });
+});
+
+it("never trusts a folder without a question or the flag", async () => {
+  const deps = dependencies();
+  expect(await offer(["init"], deps)).toBe(0);
+  await expect(savedSettings()).rejects.toThrow("ENOENT");
   expect(deps.stderr).toHaveBeenCalledWith(
     expect.stringContaining("ignores AGENTS.md"),
   );
+  const codex = configuration({ harness: "codex" });
+  expect(await offer(["init"], deps, "", codex)).toBe(0);
+  await expect(
+    offer(["init", "--trust-folder"], deps, "", codex),
+  ).rejects.toThrow("--trust-folder works only with Freehand");
 });
 
 it.each([

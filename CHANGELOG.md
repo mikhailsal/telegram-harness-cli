@@ -10,8 +10,9 @@ All notable changes to `thc` are listed here. Versions follow
 - Freehand works as a coding agent next to Codex, Antigravity, and Claude Code.
   Install it with `thc init --harness freehand --sandbox danger-full-access`.
   `/compact` runs Freehand's own compaction, and `/model` and `/effort` change
-  its settings. `thc doctor` checks the version, the sign-in, and whether
-  Freehand trusts the project folder. See [Freehand setup](docs/freehand.md).
+  its settings. Setup asks whether Freehand may load the project's `AGENTS.md`
+  and skills (`--trust-folder` without a terminal). `thc doctor` checks the
+  version, the sign-in, and this trust. See [Freehand setup](docs/freehand.md).
 
 ### Fixed
 

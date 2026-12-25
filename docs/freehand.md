@@ -18,9 +18,15 @@ in its own scope, so that nothing survives a stop or a crash unnoticed.
 
 Freehand reads `AGENTS.md` and the project's skills only in a folder you trust.
 Until then it skips them without a word in the chat, and the agent knows nothing
-about Telegram or the history search. Run `freehand` once in the project folder
-and choose to trust it. `thc init` and `thc doctor` warn when the folder is not
-trusted; they never change this setting for you.
+about Telegram or the history search.
+
+`thc init` asks about this and saves your answer in Freehand's settings, for the
+whole Git repository. Without a terminal, or to change an earlier "no", use the
+flag. It also works while the bridge runs:
+
+```sh
+thc init --trust-folder
+```
 
 Freehand decides this when a conversation starts. If you trust the folder later,
 send `/new` in Telegram.

@@ -3,7 +3,7 @@ import { join, resolve } from "node:path";
 import { writeAgentInstructions } from "./skill.js";
 import { verifyAgy } from "./agy.js";
 import { verifyClaudeCode } from "./claudecode.js";
-import { verifyFreehand } from "./freehand.js";
+import { offerFreehandTrust, verifyFreehand } from "./freehand.js";
 import { respondWithPrivateIds } from "./identity.js";
 import { configSchema, loadConfig, resolveToken } from "../core/config.js";
 import type { CliDependencies } from "./context.js";
@@ -230,6 +230,7 @@ export async function init(
     "to",
     "force",
     "require-first-answer",
+    "trust-folder",
   ]);
   if (args.positionals.length)
     throw new CliError(
@@ -267,6 +268,7 @@ async function initialize(
     !switching &&
     (await alreadyRunning(args, directory, deps, isRunning))
   ) {
+    await offerFreehandTrust(args, prior, directory, deps);
     reportExistingBridge(args, deps, directory);
     return;
   }
@@ -373,6 +375,7 @@ async function completeInit(
     prior ??
     (await configForInit(args, deps, directory, tokenPath ?? "", secret));
   await verifyHarnessForInit(directory, config, deps);
+  await offerFreehandTrust(args, config, directory, deps);
   if (!args.flags.has("no-start")) await warnIfLingerDisabled(directory, deps);
   const version = await installForInit(args, deps, directory, config, prior);
   if (interactive) await persistToken(interactive.path, interactive.token);

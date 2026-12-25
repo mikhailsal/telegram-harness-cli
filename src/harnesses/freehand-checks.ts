@@ -1,14 +1,19 @@
 import { execFile } from "node:child_process";
-import { realpath } from "node:fs/promises";
+import { realpath, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { z } from "zod";
-import { isMissingFile, readObject } from "../adapters/freehand/files.js";
+import {
+  isMissingFile,
+  readObject,
+  replaceObject,
+} from "../adapters/freehand/files.js";
 import {
   freehandExecutable,
   withoutBotToken,
   type Config,
 } from "../core/config.js";
+import { withFileLock } from "../core/lock.js";
 
 export const freehandInstallUrl = "https://github.com/microsoft/FreeHand";
 export const minimumFreehandVersion = "0.1.6";
@@ -99,4 +104,26 @@ export async function freehandTrust(
   } catch (error) {
     return isMissingFile(error) ? "not trusted yet" : "unreadable";
   }
+}
+
+/** Saves the answer where Freehand keeps it, under the lock Freehand uses. */
+export async function saveFreehandTrust(
+  probe: FreehandProbe,
+  home: string,
+  trusted: boolean,
+): Promise<void> {
+  const key = await trustKey(probe);
+  const path = join(home, "config.json");
+  await withFileLock(join(home, "config.lock"), async () => {
+    const settings = await readObject(path).catch(async (error: unknown) => {
+      if (!isMissingFile(error)) throw error;
+      await writeFile(path, "{}\n", { flag: "wx", mode: 0o600 });
+      return {};
+    });
+    const { projects } = trustSchema.parse(settings);
+    await replaceObject(path, {
+      ...settings,
+      projects: { ...projects, [key]: trusted ? "trusted" : "untrusted" },
+    });
+  });
 }
