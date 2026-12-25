@@ -1,5 +1,6 @@
-import { catalog, transientIntent } from "../channels/index.js";
+import { catalog, transientIntent, withAgent } from "../channels/index.js";
 import type { ChannelEvent } from "../channels/index.js";
+import { harnessDefinition } from "../harnesses/registry.js";
 import type { RuntimeContext } from "./context.js";
 import type { Turn } from "../store/index.js";
 import type { AdapterEvent } from "../adapters/contract.js";
@@ -59,7 +60,12 @@ export async function confirmCompletion(
       item.chatId,
       ctx.now(),
     ),
-    cleanupFailed ? strings.claudeCleanupFailed : strings.newStarted,
+    cleanupFailed
+      ? withAgent(
+          strings.cleanupFailed,
+          harnessDefinition(ctx.config).displayName,
+        )
+      : strings.newStarted,
   );
 }
 

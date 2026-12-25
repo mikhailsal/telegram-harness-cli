@@ -9,6 +9,10 @@
 - Check the Claude restricted modes and answer a single-choice Claude question in
   both `workspace-write` and `danger-full-access`. Stop a turn with a question
   pending and verify the card is removed and the next turn runs.
+- Test Freehand first reply, follow-up after restart, `/stop`, `/new`, and
+  `/compact` in a conversation longer than about 20,000 tokens. Confirm that the
+  next answer still knows the task and that the session's `config.json` has no
+  `compaction` key left.
 - Run the [Antigravity tmux acceptance lane](testing.md#antigravity-tmux-acceptance).
   With a separate test bot in a Telegram client, send a task through `agy-tmux`,
   restart the bridge, then send a follow-up. Verify exactly one reply per task,
@@ -17,6 +21,6 @@
 - Verify init, a full Telegram turn, approvals, restart recovery, attachments, and history search.
 - Verify `thc doctor`, version selection, and rollback refusal across schema
   versions. Test attach with Codex and Antigravity and confirm that Claude Code
-  reports attach as unavailable.
+  and Freehand report attach as unavailable.
 - Check all `agent-ready-v1` errors and confirm that tokens are absent from logs and traces.
 - Record the acceptance-week and manual agent-behavior checks required by the design.

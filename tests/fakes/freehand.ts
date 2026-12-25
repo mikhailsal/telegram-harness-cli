@@ -1,0 +1,104 @@
+/**
+ * A stand-in for `freehand`. The prompt selects what a turn does, and
+ * `compaction-mode` in FREEHAND_HOME what a forced compaction does.
+ */
+export const fakeFreehandExecutable = String.raw`#!/usr/bin/env node
+const { spawn } = require("node:child_process");
+const fs = require("node:fs");
+const { join } = require("node:path");
+
+const args = process.argv.slice(2);
+const home = process.env.FREEHAND_HOME;
+if (args[0] === "--version") {
+  console.log("freehand 0.1.6");
+  process.exit(0);
+}
+if (args[0] === "models") {
+  fs.writeFileSync(join(home, "models.json"), JSON.stringify({
+    models: { fetched: { display_name: "Fetched" } }
+  }));
+  process.exit(0);
+}
+
+const flag = name => args.includes(name) ? args[args.indexOf(name) + 1] : undefined;
+const send = event => fs.writeSync(1, JSON.stringify(event) + "\n");
+const prompt = fs.readFileSync(0, "utf8");
+const resume = flag("--resume");
+
+if (prompt === "auth" && !resume) {
+  send({ type: "result", status: "error", summary: "private account detail" });
+  process.exit(2);
+}
+if (prompt === "missing") {
+  console.error("No single session matches '" + resume + "' (see freehand sessions --all).");
+  process.exit(2);
+}
+
+const id = resume ?? "20261225-100000-" + String(process.pid).padStart(6, "0");
+const path = join(home, "sessions", id);
+const file = name => join(path, name);
+const items = resume ? JSON.parse(fs.readFileSync(file("transcript.json"), "utf8")).items : [];
+if (!resume) {
+  fs.mkdirSync(path, { recursive: true });
+  fs.writeFileSync(file("config.json"), JSON.stringify({ model: "alpha", reasoning_effort: "low" }), { mode: 0o640 });
+}
+const config = JSON.parse(fs.readFileSync(file("config.json"), "utf8"));
+const save = size => {
+  items.push({ type: "message", id: "x".repeat(200000), content: "x".repeat(size) });
+  fs.writeFileSync(file("transcript.json"), JSON.stringify({ items }));
+};
+const finish = (status, summary, code = 0) => {
+  send({ type: "result", status, summary, session: id });
+  process.exit(code);
+};
+const reply = extra => finish(resume ? "replied" : "done", JSON.stringify({
+  prompt, args, id, resumed: Boolean(resume),
+  token: process.env.THC_TEST_FREEHAND_TOKEN ?? null, ...extra
+}));
+
+send({ type: "session", schema: prompt === "new-schema" ? 2 : 1, id, path, version: "0.1.6", resumed: Boolean(resume) });
+
+function hold(stubborn) {
+  const tool = spawn("sleep", ["60"], { stdio: "ignore" });
+  process.on("SIGINT", () => {
+    if (stubborn) return;
+    tool.kill("SIGKILL");
+    process.exit(130);
+  });
+  setInterval(() => undefined, 1000);
+  send({ type: "tool_start", name: "bash", args: { command: "sleep " + String(tool.pid) } });
+}
+
+function compact() {
+  const modeFile = join(home, "compaction-mode");
+  const mode = fs.existsSync(modeFile) ? fs.readFileSync(modeFile, "utf8") : "ok";
+  if (mode === "hold") return hold(false);
+  if (mode !== "none") send({ type: "compaction_start", tokens_before: 30000, reason: "threshold" });
+  if (mode === "ok") send({ type: "compaction", tokens_before: 30000, estimated_tokens_after: 9000 });
+  if (mode === "failed") send({ type: "compaction_failed", error: "the summary request failed" });
+  finish("replied", "OK");
+}
+
+if (config.compaction?.threshold_tokens === 1) compact();
+else if (prompt === "hold") { save(10); hold(false); }
+else if (prompt === "stubborn") { save(10); hold(true); }
+else if (prompt === "crash") { save(10); process.kill(process.pid, "SIGKILL"); }
+else if (prompt === "busy") {
+  console.error("Traceback (most recent call last):\nfreehand.runtime.agent.SessionBusy: session " + id + " is already running in another Freehand process");
+  process.exit(1);
+} else if (prompt === "auth") finish("error", "private account detail", 2);
+else if (prompt === "limit") finish("stopped_usage_limit", "The usage limit resets at 18:00", 1);
+else if (prompt === "traceback") {
+  console.error("Traceback (most recent call last):\nValueError: broken settings");
+  process.exit(1);
+} else {
+  save(prompt === "long" ? 100000 : 10);
+  console.log("a line that is not an event");
+  send({ type: "reasoning", delta: "Thinking" });
+  send({ type: "text", delta: "Interim text" });
+  send({ type: "context_edit", tokens_before: 96000, tokens_after_est: 31000 });
+  send({ type: "tool_start", name: "bash", args: { command: "npm test" } });
+  send({ type: "tool_end", name: "bash", result: "ok" });
+  reply({ separator: "\u2028" });
+}
+`;

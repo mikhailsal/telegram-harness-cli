@@ -110,6 +110,24 @@ tests = [
 boundary = "The pinned SDK over real pipes to a fake Claude executable, with SQLite and local Telegram delivery fixtures."
 
 [[scenarios]]
+id = "freehand-turns"
+summary = "Freehand runs each turn as one process in one saved session and compacts it on request."
+capability = "cli"
+level = "integration"
+stage = "commit"
+requirements = ["cli.flows"]
+tests = [
+  "tests/adapters/freehand/adapter.test.ts::sends prompts through stdin and resumes the session Freehand created",
+  "tests/adapters/freehand/adapter.test.ts::interrupts a turn with SIGINT and accepts the next one",
+  "tests/adapters/freehand/adapter.test.ts::ends the worker of a crashed bridge before it opens the session",
+  "tests/adapters/freehand/compaction.test.ts::compacts through Freehand's own threshold and restores the setting",
+  "tests/adapters/freehand/compaction.test.ts::restores the setting a crashed bridge left in the session",
+  "tests/adapters/freehand/runtime.test.ts::answers, compacts, and starts a new conversation from Telegram",
+  "tests/adapters/freehand/runtime.test.ts::explains a missing sign-in and a used-up limit in the chat",
+]
+boundary = "Real processes and pipes to a fake Freehand executable, with SQLite and local Telegram delivery fixtures; the systemd scope is replaced."
+
+[[scenarios]]
 id = "claudecode-questions"
 summary = "Telegram relays an authorized Claude question answer and a stop cancels the pending request."
 capability = "cli"

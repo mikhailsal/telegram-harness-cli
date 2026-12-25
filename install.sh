@@ -32,7 +32,7 @@ check_prerequisites() {
 show_help() {
   printf '%s\n' 'Usage: bash install.sh [--source | --release VERSION] [thc init options]' \
     'Install the latest GitHub release. Use --source to build main, or --release to select a tag.' \
-    'Select --harness codex, agy, or claudecode. Use --no-start to prepare without systemd.'
+    'Select --harness codex, agy, claudecode, or freehand. Use --no-start to prepare without systemd.'
 }
 
 select_options() {
@@ -68,8 +68,8 @@ select_options() {
     esac
   done
   case $selected_harness in
-    codex|agy|claudecode) ;;
-    *) fail "Unsupported harness: $selected_harness (expected codex, agy, or claudecode)." ;;
+    codex|agy|claudecode|freehand) ;;
+    *) fail "Unsupported harness: $selected_harness (expected codex, agy, claudecode, or freehand)." ;;
   esac
   if [[ $source_only == true && -n $selected_release ]]; then
     fail '--source and --release cannot be combined.'

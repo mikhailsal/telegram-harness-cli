@@ -1,5 +1,5 @@
 export type * from "./types.js";
-export { catalog } from "./catalog.js";
+export { catalog, withAgent } from "./catalog.js";
 export { fill, settingsCatalog } from "./settings-catalog.js";
 export type { SettingsText } from "./settings-catalog.js";
 export { entitiesToMarkdown } from "./ingress.js";

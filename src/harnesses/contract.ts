@@ -2,6 +2,7 @@ import type { HarnessAdapter } from "../adapters/contract.js";
 import type { Config } from "../core/config.js";
 import type { Store } from "../store/index.js";
 import type { HarnessId } from "./ids.js";
+import type { HarnessTelegram } from "./telegram.js";
 
 export interface HarnessContext {
   directory: string;
@@ -17,6 +18,7 @@ export interface SearchProbeResult {
 export interface HarnessDefinition {
   readonly id: HarnessId;
   readonly displayName: string;
+  readonly telegram: HarnessTelegram;
   /** How a supervisor recovers after this harness process is confirmed gone. */
   readonly restartPolicy?: "resume-interrupted";
   /** Check local execution policy before starting the bridge. */

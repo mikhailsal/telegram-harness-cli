@@ -17,6 +17,7 @@ import type {
   HarnessDefinition,
   SearchProbeResult,
 } from "./contract.js";
+import { agyTelegram } from "./telegram.js";
 
 const descriptorSchema = z.strictObject({
   kind: z.literal("acp"),
@@ -242,6 +243,7 @@ async function fresh(context: HarnessContext): Promise<HarnessAdapter> {
 export const agyHarness: HarnessDefinition = {
   id: "agy",
   displayName: "Antigravity",
+  telegram: agyTelegram,
   restartPolicy: "resume-interrupted",
   preflight: checkedSafety,
   loginCommand: (config) => `${config.agy.executable} acp --login`,

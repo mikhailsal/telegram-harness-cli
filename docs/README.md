@@ -5,6 +5,7 @@
 - [First install](../README.md#getting-started)
 - [Antigravity setup](agy.md)
 - [Claude Code setup](claudecode.md)
+- [Freehand setup](freehand.md)
 - [CLI guide](cli.md)
 - [CLI error reference](errors.md)
 - [Testing guide](testing.md)

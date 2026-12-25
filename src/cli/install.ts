@@ -107,6 +107,11 @@ async function writeShim(home: string, execPath: string): Promise<void> {
   await writeFile(temp, shim(execPath), { mode: 0o755, flag: "wx" });
   await rename(temp, path);
 }
+const harnessNames = {
+  agy: "Antigravity",
+  claudecode: "Claude Code",
+  freehand: "Freehand",
+};
 async function verifyPackage(
   root: string,
   { requiredHarnesses = [], requireAgyTmux }: InstallPaths,
@@ -137,7 +142,7 @@ async function verifyPackage(
       (await exists(join(root, `dist/harnesses/${harness}.js`)))
     )
       continue;
-    const name = harness === "agy" ? "Antigravity" : "Claude Code";
+    const name = harnessNames[harness];
     throw new CliError(
       "E_DEPENDENCY",
       `The selected CLI package does not support ${name}`,

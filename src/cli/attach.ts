@@ -2,6 +2,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Store } from "../store/index.js";
 import { withoutBotToken, type Config } from "../core/config.js";
+import { harnessDefinition } from "../harnesses/registry.js";
 import type { Arguments } from "./arguments.js";
 import { allowedFlags } from "./arguments.js";
 import type { CliDependencies } from "./context.js";
@@ -160,10 +161,10 @@ export async function attach(
   config: Config,
 ): Promise<void> {
   allowedFlags(args, ["now"]);
-  if (config.harness === "claudecode")
+  if (config.harness === "claudecode" || config.harness === "freehand")
     throw new CliError(
       "E_DEPENDENCY",
-      "Claude Code sessions do not support thc attach",
+      `${harnessDefinition(config).displayName} sessions do not support thc attach`,
       "Continue the conversation in Telegram or run thc status",
       4,
     );

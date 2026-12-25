@@ -1,0 +1,98 @@
+# Freehand setup
+
+[Freehand](https://github.com/microsoft/FreeHand) is a coding agent whose model
+clears its own context while it works. The bridge runs it from Telegram through
+its command line. Install Freehand 0.1.6 or later as the Linux user who runs
+the bridge, then sign in.
+
+```sh
+freehand --version
+freehand login
+freehand status
+```
+
+The bridge needs a working systemd user manager with cgroup v2: every task runs
+in its own scope, so that nothing survives a stop or a crash unnoticed.
+
+## Trust the project folder
+
+Freehand reads `AGENTS.md` and the project's skills only in a folder you trust.
+Until then it skips them without a word in the chat, and the agent knows nothing
+about Telegram or the history search. Run `freehand` once in the project folder
+and choose to trust it. `thc init` and `thc doctor` warn when the folder is not
+trusted; they never change this setting for you.
+
+Freehand decides this when a conversation starts. If you trust the folder later,
+send `/new` in Telegram.
+
+## First install
+
+Run the installer from the project folder:
+
+```bash
+thc_install=$(curl -fsSL https://raw.githubusercontent.com/mikhailsal/telegram-harness-cli/main/install.sh) &&
+  bash -c "$thc_install" thc-install --harness freehand --sandbox danger-full-access
+```
+
+Add `--source` to build the main branch when the packaged release does not
+include Freehand yet.
+
+Freehand has no sandbox of its own, so `danger-full-access` is the only mode the
+bridge accepts. The agent runs commands with the rights of the bridge user and
+never asks for approval.
+
+## Switch an existing bot
+
+While the bridge is idle, run this in the project folder:
+
+```sh
+thc init --harness freehand --sandbox danger-full-access
+```
+
+The bot, the queue, and the Telegram history stay. Freehand starts a separate
+conversation. Switch back with `--harness codex`, `agy`, or `claudecode`, and
+set `--sandbox` again if you used a stricter mode before.
+
+The executable defaults to `freehand`. To use another one, stop the bridge, set
+`freehand.executable` in `.thc/config.json`, and run `thc doctor`. Switching to
+another agent clears this setting. If you use `FREEHAND_HOME`, the bridge
+service needs it in its environment too.
+
+## Daily use
+
+- Messages wait in the queue while a task runs. Steering is not available.
+- `/stop` interrupts the task the way Ctrl+C does in the terminal. The
+  conversation keeps what was done so far.
+- `/new` starts a new conversation on the next message.
+- `/model` and `/effort` apply from the next task. The levels depend on the
+  model.
+- `/compact` makes Freehand summarize the older part of the conversation. This
+  is separate from the cleaning the model does on its own.
+- `/usage`, `/fast`, `/mode`, approval cards, and `thc attach` are not
+  available.
+
+Freehand always keeps about the last 20,000 tokens as they are. When the
+conversation is shorter, `/compact` says that there is nothing to compact and
+does not call the model.
+
+Freehand has no command for a compaction outside its terminal. The bridge lowers
+the threshold in the session's `config.json` for one short run and then puts the
+previous value back, also after a crash.
+
+## Problems
+
+| Message or check                          | What to do                                                                                  |
+| ----------------------------------------- | ------------------------------------------------------------------------------------------- |
+| Freehand has no sign-in for this model    | Run `freehand login` as the bridge user and send the message again.                         |
+| Running in another Freehand process       | The same conversation is open in a terminal. Close it and send the message again.           |
+| Freehand could not find the conversation  | Its session folder was deleted. Send `/new`.                                                |
+| The bridge does not support this version  | Run `thc doctor`, then update Freehand or `thc`.                                            |
+| `freehandTrust` is not `trusted`          | See [Trust the project folder](#trust-the-project-folder).                                  |
+| The previous worker could not be verified | Check the remaining processes, then run `thc stop` and `thc start`.                         |
+
+After a restart the bridge continues the saved conversation. An interrupted task
+is reported and not repeated; check the files before you send it again.
+
+For a failed task, look for `freehand.turn-failed` in `thc tail --lines 200`. It
+records the stage and the exit code. It leaves out the agent's own error text,
+which goes only to the chat.

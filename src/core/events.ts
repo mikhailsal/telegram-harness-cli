@@ -12,7 +12,7 @@ import {
   compactionFailureText,
   completionStatus,
   completionText,
-  logClaudeTurnFailure,
+  logTurnFailure,
 } from "./results.js";
 import { acceptReaction } from "./interactions.js";
 import { messageFormat } from "./format.js";
@@ -121,7 +121,7 @@ export class AdapterEvents {
     return true;
   }
   private async completedEvent(event: AdapterEvent, turn: Turn): Promise<void> {
-    logClaudeTurnFailure(this.ctx, turn, event);
+    logTurnFailure(this.ctx, turn, event);
     const key = `secret-interrupt/${turn.id}`;
     if (event.turnId === this.ctx.store.getCursor(key))
       this.ctx.store.setCursor(key, "");
@@ -329,7 +329,6 @@ export class AdapterEvents {
   ): Promise<boolean> {
     if (this.ctx.store.getCursor(`user-stop/${turn.id}`) !== "1") return false;
     const notice =
-      this.ctx.config.harness === "claudecode" &&
       event?.errorCode === "processCleanupFailed"
         ? completionText(this.ctx, turn, event, "failed")
         : "";

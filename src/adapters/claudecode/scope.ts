@@ -16,14 +16,12 @@ const scopeExitUnverified =
   "A previous Claude Code systemd scope is still running or its exit could not be verified. Check the scope and run thc doctor";
 
 function scopeUnit(marker: string): string {
-  if (
-    marker.length !== 36 ||
-    !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u.test(
+  const [, agent, id] =
+    /^(freehand-)?([0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})$/u.exec(
       marker,
-    )
-  )
-    throw new Error("Invalid Claude Code scope marker");
-  return `thc-claude-${marker}.scope`;
+    ) ?? [];
+  if (!id) throw new Error("Invalid Claude Code scope marker");
+  return `thc-${agent ?? "claude-"}${id}.scope`;
 }
 
 export function scopedClaudeCommand(

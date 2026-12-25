@@ -12,6 +12,7 @@ export const tokenSchema = z.union([
 ]);
 const seconds = z.number().positive();
 const defaultClaudeExecutable = "claude";
+const defaultFreehandExecutable = "freehand";
 const timezone = z.string().refine((value) => {
   try {
     new Intl.DateTimeFormat("en", { timeZone: value });
@@ -68,6 +69,11 @@ export const configSchema = z.strictObject({
   claudecode: z
     .strictObject({
       executable: z.string().min(1).default(defaultClaudeExecutable),
+    })
+    .optional(),
+  freehand: z
+    .strictObject({
+      executable: z.string().min(1).default(defaultFreehandExecutable),
     })
     .optional(),
 });
@@ -205,12 +211,22 @@ export function claudeExecutable(config: Config): string {
   return config.claudecode?.executable ?? defaultClaudeExecutable;
 }
 
+function shellWord(value: string): string {
+  return /^[\w./-]+$/u.test(value)
+    ? value
+    : `'${value.replaceAll("'", "'\\''")}'`;
+}
+
 export function claudeAuthCommand(config: Config, action: "login" | "status") {
-  const executable = claudeExecutable(config);
-  const command = /^[\w./-]+$/u.test(executable)
-    ? executable
-    : `'${executable.replaceAll("'", "'\\''")}'`;
-  return `${command} auth ${action}`;
+  return `${shellWord(claudeExecutable(config))} auth ${action}`;
+}
+
+export function freehandExecutable(config: Config): string {
+  return config.freehand?.executable ?? defaultFreehandExecutable;
+}
+
+export function freehandLoginCommand(config: Config): string {
+  return `${shellWord(freehandExecutable(config))} login`;
 }
 
 // THC_TELEGRAM_API_ROOT points every Bot API call at another server, such as the

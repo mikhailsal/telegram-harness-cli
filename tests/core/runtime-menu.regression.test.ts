@@ -89,6 +89,28 @@ it("registers only the supported commands for Claude Code", async () => {
   }
 });
 
+it("registers only the supported commands for Freehand", async () => {
+  const { calls, ctx } = menuFixture("freehand");
+  await registerMenus(ctx);
+  expect(calls[0]?.commands).toEqual(
+    expect.arrayContaining([
+      { command: "compact", description: catalog.en.compact },
+      { command: "model", description: "Freehand model" },
+    ]),
+  );
+  for (const call of calls)
+    expect(call.commands.map(({ command }) => command)).toEqual([
+      "stop",
+      "status",
+      "new",
+      "compact",
+      "format",
+      "model",
+      "effort",
+      "help",
+    ]);
+});
+
 it("replaces a legacy private-chat menu that overrides the global menu", async () => {
   const menus = new Map<string, string[]>([
     ["all_private_chats/", ["start", "help", "status"]],

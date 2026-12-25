@@ -19,15 +19,14 @@ export const catalog = {
     working: "⏳ Working",
     thinking: "💭 Thinking",
     waiting: "⏸ Waiting for your decision ↑",
-    reconnecting: "🔌 Codex unavailable, reconnecting",
-    agyReconnecting: "🔌 Antigravity unavailable, reconnecting",
-    interrupted: "⚠️ Codex interrupted the task",
+    reconnecting: "🔌 {agent} unavailable, reconnecting",
+    interrupted: "⚠️ {agent} interrupted the task",
     agyInterrupted: "⚠️ The Antigravity task was interrupted",
     agyTmuxStopUnsupported:
       "Antigravity tmux cannot interrupt a turn from Telegram.",
     interruptedRestart: "⚠️ Task interrupted when the bridge restarted",
     failed: "⚠️ Task failed. Details: thc doctor",
-    failedWith: "⚠️ Task failed. Codex error:",
+    failedWith: "⚠️ Task failed. {agent} error:",
     down: "⚠️ Bridge is not working",
     stop: "Stop",
     status: "Status",
@@ -44,7 +43,7 @@ export const catalog = {
     mode: "Mode",
     compact: "Compact context",
     format: "Message format",
-    model: "Codex model",
+    model: "{agent} model",
     effort: "Reasoning effort",
     fast: "Fast mode",
     formatRich: "Rich",
@@ -56,7 +55,7 @@ export const catalog = {
     compacting: "⏳ Compacting context",
     compactCompleted: "Context compacted.",
     compactFailed: "⚠️ Context compaction failed. Details: thc doctor",
-    compactFailedWith: "⚠️ Context compaction failed. Codex error:",
+    compactFailedWith: "⚠️ Context compaction failed. {agent} error:",
     compactRejected:
       "⚠️ Could not start context compaction. Details: thc doctor",
     agyCompactUnsupported: "Antigravity ACP does not support /compact.",
@@ -78,10 +77,26 @@ export const catalog = {
       "Claude Code could not find the saved conversation. Use /new to start a new conversation and keep the Telegram history.",
     claudeVersionMismatch:
       "The bridge requires a different Claude Code version. Run thc doctor to find the required version.",
-    claudeCleanupFailed:
-      "The bridge could not verify that the previous Claude Code worker stopped. Check its processes and the bridge log before retrying.",
+    cleanupFailed:
+      "The bridge could not verify that the previous {agent} worker stopped. Check its processes and the bridge log before retrying.",
     claudeFailed:
       "Claude Code could not complete the turn. Run thc doctor and thc tail --lines 50. Check the workspace before retrying.",
+    freehandWelcome:
+      "Connected to Freehand. Send a task or file. Messages wait in the queue. Use /status to check the bridge, /stop to interrupt, /new to start a new conversation, /compact to compact the context, and /model or /effort to change agent settings.",
+    freehandQueueOnly: "Freehand uses the queue for follow-ups.",
+    freehandUnsupported: "This command is unavailable for Freehand. See /help.",
+    freehandAuth:
+      "Freehand has no sign-in for this model. Run freehand login as the bridge user and send the message again.",
+    freehandSessionLost:
+      "Freehand could not find the saved conversation. Use /new to start a new conversation and keep the Telegram history.",
+    freehandVersionMismatch:
+      "The bridge does not support this Freehand version. Run thc doctor to find the required version.",
+    freehandBusy:
+      "This conversation is running in another Freehand process. Wait for it to finish or close it, then send the message again.",
+    freehandFailed:
+      "Freehand could not complete the turn. Run thc doctor and thc tail --lines 50. Check the workspace before retrying.",
+    nothingToCompact:
+      "Nothing to compact yet: the conversation is still short.",
     agySessionLost:
       "Antigravity no longer has the saved conversation. A new one is ready.",
     compactUncertain:
@@ -110,7 +125,7 @@ export const catalog = {
     reading: "Reading",
     editing: "Editing files",
     inputFailed:
-      "⚠️ Could not send the message: Codex is not accepting input. Details: thc doctor",
+      "⚠️ Could not send the message: {agent} is not accepting input. Details: thc doctor",
     idle: "Idle",
     newStarted: "New conversation started. History is preserved.",
     queueMode: "Follow-ups: Queue",
@@ -144,15 +159,14 @@ export const catalog = {
     working: "⏳ Работаю",
     thinking: "💭 Думаю",
     waiting: "⏸ Жду твоего решения ↑",
-    reconnecting: "🔌 Codex недоступен, переподключаюсь",
-    agyReconnecting: "🔌 Antigravity недоступен, переподключаюсь",
-    interrupted: "⚠️ Codex прервал задачу",
+    reconnecting: "🔌 {agent} недоступен, переподключаюсь",
+    interrupted: "⚠️ {agent} прервал задачу",
     agyInterrupted: "⚠️ Задача Antigravity прервана",
     agyTmuxStopUnsupported:
       "В режиме Antigravity tmux нельзя прервать ход из Telegram.",
     interruptedRestart: "⚠️ Задача прервалась при перезапуске моста",
     failed: "⚠️ Задача не завершилась. Подробности: thc doctor",
-    failedWith: "⚠️ Задача не завершилась. Ошибка Codex:",
+    failedWith: "⚠️ Задача не завершилась. Ошибка {agent}:",
     down: "⚠️ Мост не работает",
     stop: "Остановить",
     status: "Статус",
@@ -168,7 +182,7 @@ export const catalog = {
     mode: "Режим",
     compact: "Сжать контекст",
     format: "Формат сообщений",
-    model: "Модель Codex",
+    model: "Модель {agent}",
     effort: "Глубина рассуждений",
     fast: "Быстрый режим",
     formatRich: "Rich",
@@ -180,7 +194,7 @@ export const catalog = {
     compacting: "⏳ Сжимаю контекст",
     compactCompleted: "Контекст сжат.",
     compactFailed: "⚠️ Не удалось сжать контекст. Подробности: thc doctor",
-    compactFailedWith: "⚠️ Не удалось сжать контекст. Ошибка Codex:",
+    compactFailedWith: "⚠️ Не удалось сжать контекст. Ошибка {agent}:",
     compactRejected:
       "⚠️ Не удалось начать сжатие контекста. Подробности: thc doctor",
     agyCompactUnsupported: "Antigravity ACP не поддерживает /compact.",
@@ -201,10 +215,25 @@ export const catalog = {
       "Claude Code не нашёл сохранённый разговор. Используй /new, чтобы начать новый разговор и сохранить историю в Telegram.",
     claudeVersionMismatch:
       "Мосту нужна другая версия Claude Code. Выполни thc doctor, чтобы узнать требуемую версию.",
-    claudeCleanupFailed:
-      "Мост не смог подтвердить завершение предыдущего процесса Claude Code. Проверь процессы и журнал моста перед повтором.",
+    cleanupFailed:
+      "Мост не смог подтвердить завершение предыдущего процесса {agent}. Проверь процессы и журнал моста перед повтором.",
     claudeFailed:
       "Claude Code не завершил задачу. Выполни thc doctor и thc tail --lines 50. Проверь рабочие файлы перед повтором.",
+    freehandWelcome:
+      "Подключён к Freehand. Пришли задачу или файл. Сообщения ждут в очереди. /status показывает состояние моста, /stop прерывает задачу, /new начинает новый разговор, /compact сжимает контекст, настройки агента — /model и /effort.",
+    freehandQueueOnly: "Freehand ставит дополнения в очередь.",
+    freehandUnsupported: "Эта команда недоступна для Freehand. См. /help.",
+    freehandAuth:
+      "Freehand не вошёл в аккаунт для этой модели. Выполни freehand login от имени пользователя моста и пришли сообщение ещё раз.",
+    freehandSessionLost:
+      "Freehand не нашёл сохранённый разговор. Используй /new, чтобы начать новый разговор и сохранить историю в Telegram.",
+    freehandVersionMismatch:
+      "Мост не поддерживает эту версию Freehand. Выполни thc doctor, чтобы узнать требуемую версию.",
+    freehandBusy:
+      "Этот разговор сейчас выполняется в другом процессе Freehand. Дождись его завершения или закрой его и пришли сообщение ещё раз.",
+    freehandFailed:
+      "Freehand не завершил задачу. Выполни thc doctor и thc tail --lines 50. Проверь рабочие файлы перед повтором.",
+    nothingToCompact: "Сжимать пока нечего: разговор ещё короткий.",
     agySessionLost:
       "Сохранённый разговор Antigravity больше недоступен. Открыт новый разговор.",
     compactUncertain:
@@ -233,7 +262,7 @@ export const catalog = {
     reading: "Читаю",
     editing: "Редактирую файлы",
     inputFailed:
-      "⚠️ Не смог передать сообщение агенту: Codex не принимает ввод. Подробности: thc doctor",
+      "⚠️ Не смог передать сообщение агенту: {agent} не принимает ввод. Подробности: thc doctor",
     idle: "Свободен",
     newStarted: "Новый разговор начат. Переписка сохранена.",
     queueMode: "Дополнения: Queue (в очередь)",
@@ -257,3 +286,8 @@ export type CatalogParity = Assert<
       : false
     : false
 >;
+
+/** Puts the name of the configured agent into a text shared by all of them. */
+export function withAgent(text: string, agent: string): string {
+  return text.replaceAll("{agent}", () => agent);
+}

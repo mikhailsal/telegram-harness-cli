@@ -21,8 +21,10 @@ import {
   type Config,
 } from "../core/config.js";
 import type { HarnessAdapter } from "../adapters/contract.js";
+import { withAgent } from "../channels/index.js";
 import type { Store } from "../store/index.js";
 import type { HarnessContext, HarnessDefinition } from "./contract.js";
+import type { HarnessTelegram, Text } from "./telegram.js";
 import {
   claudeEnvironment,
   claudePolicy,
@@ -186,22 +188,27 @@ export async function assertClaudeProcessExited(store: Store): Promise<void> {
   confirmExit(owner.pid, confirmed, owner.group);
 }
 
+/** The CLI can open a copied store without starting a bridge. */
+export async function assertWorkerDirectory(
+  store: Store,
+  expected: string,
+): Promise<void> {
+  const entity = store.getEntity(store.getCursor("entity-id") ?? "");
+  if (
+    !entity ||
+    (await realpath(entity.directory).catch(() => undefined)) !== expected
+  )
+    throw new Error("The saved agent worker belongs to another folder");
+}
+
 export async function recoverClaudeOwner(
   store: Store,
   expectedDirectory?: string,
 ): Promise<void> {
   const owner = savedClaudeOwner(store);
   if (!owner) return;
-  // The CLI can open a copied store without starting a bridge.
-  if (expectedDirectory !== undefined) {
-    const entity = store.getEntity(store.getCursor("entity-id") ?? "");
-    if (
-      !entity ||
-      (await realpath(entity.directory).catch(() => undefined)) !==
-        expectedDirectory
-    )
-      throw new Error("The saved Claude Code worker belongs to another folder");
-  }
+  if (expectedDirectory !== undefined)
+    await assertWorkerDirectory(store, expectedDirectory);
   if (owner.group) await stopClaudeWorker(owner);
   else await assertClaudeProcessExited(store);
 }
@@ -269,9 +276,36 @@ function persist(
     throw new Error("Claude Code session ID is required before persistence");
 }
 
+const unsupported: Text = (strings) => strings.claudeUnsupported;
+const telegram: HarnessTelegram = {
+  menu: ["stop", "status", "new", "format", "help"],
+  statusLabel: () => "Claude Code",
+  welcome: (strings) => strings.claudeWelcome,
+  queueOnly: (strings) => strings.claudeQueueOnly,
+  unsupported: {
+    model: unsupported,
+    effort: unsupported,
+    fast: unsupported,
+    compact: unsupported,
+  },
+  failure: (strings, event, config) => {
+    if (event.errorCode === "authenticationRequired")
+      return strings.claudeAuth.replace("claude auth login", () =>
+        claudeAuthCommand(config, "login"),
+      );
+    if (event.errorCode === "sessionNotFound") return strings.claudeSessionLost;
+    if (event.errorCode === "versionMismatch")
+      return strings.claudeVersionMismatch;
+    if (event.errorCode === "processCleanupFailed")
+      return withAgent(strings.cleanupFailed, "Claude Code");
+    return strings.claudeFailed;
+  },
+};
+
 export const claudeCodeHarness: HarnessDefinition = {
   id: "claudecode",
   displayName: "Claude Code",
+  telegram,
   restartPolicy: "resume-interrupted",
   preflight,
   loginCommand: (config) => claudeAuthCommand(config, "login"),

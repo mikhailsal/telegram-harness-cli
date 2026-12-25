@@ -3,6 +3,7 @@ import { join, resolve } from "node:path";
 import { writeAgentInstructions } from "./skill.js";
 import { verifyAgy } from "./agy.js";
 import { verifyClaudeCode } from "./claudecode.js";
+import { verifyFreehand } from "./freehand.js";
 import { respondWithPrivateIds } from "./identity.js";
 import { configSchema, loadConfig, resolveToken } from "../core/config.js";
 import type { CliDependencies } from "./context.js";
@@ -317,6 +318,8 @@ function verifyHarnessForInit(
   if (config.harness === "agy") return verifyAgy(config, directory, deps);
   if (config.harness === "claudecode")
     return verifyClaudeCode(config, directory, deps);
+  if (config.harness === "freehand")
+    return verifyFreehand(config, directory, deps);
   return verifyCodex(directory, config, deps);
 }
 
@@ -340,6 +343,7 @@ async function installForInit(
         ...(prior ? [prior.harness] : []),
         // Older builds reject this key even when another harness is active.
         ...(config.claudecode ? (["claudecode"] as const) : []),
+        ...(config.freehand ? (["freehand"] as const) : []),
       ],
       // A switch pins the build before replacing the project configuration.
       requireAgyTmux: [prior, config].some(

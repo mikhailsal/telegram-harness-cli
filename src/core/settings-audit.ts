@@ -1,6 +1,7 @@
 import { z } from "zod";
 import type { ChannelEvent } from "../channels/index.js";
 import type { Turn } from "../store/index.js";
+import { harnessDefinition } from "../harnesses/registry.js";
 import type { RuntimeContext } from "./context.js";
 import { chatMessageFormat, messageFormat, turnChatId } from "./format.js";
 
@@ -150,16 +151,19 @@ export function effectiveSettings(
 } {
   const mode = ctx.store.getCursor("followup-mode");
   return {
-    mode:
-      ctx.config.harness === "claudecode"
-        ? "queue"
-        : mode === "queue" || mode === "steer"
-          ? mode
-          : ctx.config.mode,
+    mode: harnessDefinition(ctx.config).telegram.queueOnly
+      ? "queue"
+      : mode === "queue" || mode === "steer"
+        ? mode
+        : ctx.config.mode,
     format: chatMessageFormat(ctx, chatId),
   };
 }
 
+function executionAdapter({ config }: RuntimeContext): string {
+  if (config.harness === "codex") return config.codex.adapter;
+  return config.harness === "agy" ? config.agy.adapter : config.harness;
+}
 export function recordExecution(
   ctx: RuntimeContext,
   turn: Turn,
@@ -186,10 +190,7 @@ export function recordExecution(
     action,
     mode: effectiveSettings(ctx, chatId).mode,
     format: messageFormat(ctx, turn, chatId),
-    adapter:
-      ctx.config.harness === "codex"
-        ? ctx.config.codex.adapter
-        : ctx.config.agy.adapter,
+    adapter: executionAdapter(ctx),
     model,
     ...(submission ? { modelRevision: submission.modelRevision } : {}),
     effort: sent?.effort ?? "none",
