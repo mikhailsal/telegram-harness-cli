@@ -7,6 +7,10 @@ import type { Turn } from "../store/index.js";
 import type { RuntimeContext } from "./context.js";
 import { Commands } from "./commands.js";
 import { confirmDeferredNew } from "./command-completions.js";
+import {
+  compactionExpected,
+  forgetExpectedCompaction,
+} from "./pending-compaction.js";
 import { TurnStatuses } from "./status.js";
 import { turnDraftId } from "./turn-draft.js";
 import { steerTurn, submitTurn } from "./engine-submit.js";
@@ -101,6 +105,7 @@ export class TurnEngine {
     return this.serial(async () => {
       this.replayedRequests.clear();
       for (const event of events) await this.apply(event);
+      forgetExpectedCompaction(this.ctx);
       await this.events.repairFollowups();
       const state = this.ctx.adapter.pendingState
         ? await this.ctx.adapter.pendingState()
@@ -347,7 +352,7 @@ export class TurnEngine {
         await steerTurn(this.ctx, this.statuses, active);
       return;
     }
-    await this.startQueuedTurn();
+    if (!compactionExpected(this.ctx)) await this.startQueuedTurn();
   }
   private async startQueuedTurn(): Promise<void> {
     if (this.ctx.store.getCursor("stop-pending") === "1")

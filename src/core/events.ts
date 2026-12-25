@@ -21,6 +21,7 @@ import {
   markCompactionNotice,
 } from "./command-completions.js";
 import { isCompactionOnly, observeCompaction } from "./compaction.js";
+import { startExpectedCompaction } from "./pending-compaction.js";
 import {
   continuedTurnId,
   linkContinuation,
@@ -61,6 +62,7 @@ export class AdapterEvents {
     if (!turn) return;
     linkContinuation(this.ctx, turn, event);
     observeCompaction(this.ctx, turn, event);
+    startExpectedCompaction(this.ctx, turn, event);
     markCompactionNotice(this.ctx, turn, event);
     if (
       event.kind === "approval-requested" ||

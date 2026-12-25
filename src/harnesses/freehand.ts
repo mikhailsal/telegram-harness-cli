@@ -100,8 +100,17 @@ export async function assertFreehandProcessExited(store: Store): Promise<void> {
 async function restoreSavedCompaction(store: Store): Promise<void> {
   const forced = saved(store, compactionCursor, forcedCompactionSchema);
   if (!forced) return;
+  if (forced.restored) {
+    // Only a second look, perhaps at an older conversation. An unreadable file
+    // there must not hold up this one.
+    await restoreCompaction(forced).catch(() => undefined);
+    return;
+  }
   await restoreCompaction(forced);
-  store.setCursor(compactionCursor, "");
+  store.setCursor(
+    compactionCursor,
+    JSON.stringify({ ...forced, restored: true }),
+  );
 }
 
 /** Ends what a crashed or killed bridge left behind. */
@@ -121,7 +130,9 @@ export async function recoverStoppedFreehand(
   directory: string,
 ): Promise<void> {
   const owner = savedOwner(store);
-  const forced = saved(store, compactionCursor, forcedCompactionSchema);
+  const record = saved(store, compactionCursor, forcedCompactionSchema);
+  // A leftover process means the run did not end with its own last check.
+  const forced = owner || !record?.restored ? record : undefined;
   if (!owner && !forced) return;
   await assertWorkerDirectory(store, directory);
   if (owner) await stopFreehandWorker(owner);

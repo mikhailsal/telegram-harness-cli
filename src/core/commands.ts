@@ -15,6 +15,11 @@ import { menuCommands } from "../harnesses/telegram.js";
 import { decideFormat, showFormat } from "./format-command.js";
 import { saveCompletion } from "./command-completions.js";
 import {
+  compactionExpected,
+  expectCompaction,
+  stopExpectedCompaction,
+} from "./pending-compaction.js";
+import {
   applySetting,
   desiredSettings,
   effectiveSettings,
@@ -116,7 +121,11 @@ export class Commands {
   }
   private async newSession(event: Command, active: Turn[]): Promise<void> {
     releaseHold(this.ctx);
-    if (active.length || !this.ctx.adapterReady) {
+    if (
+      active.length ||
+      !this.ctx.adapterReady ||
+      compactionExpected(this.ctx)
+    ) {
       saveCompletion(this.ctx, "deferred-new-command", event);
       this.ctx.store.setCursor("deferred-new", "1");
     } else {
@@ -148,6 +157,7 @@ export class Commands {
     this.ctx.store.setCursor(key, "1");
     try {
       await compact(desiredSettings(this.ctx));
+      expectCompaction(this.ctx);
     } catch (error) {
       if (error instanceof NothingToCompactError) {
         await this.reply(event, catalog[event.language].nothingToCompact);
@@ -241,6 +251,7 @@ export class Commands {
     else this.stop(active);
   }
   private stop(active: Turn[]): void {
+    stopExpectedCompaction(this.ctx);
     for (const turn of this.ctx.store.listTurns(["queued"])) {
       if (turn.entityId !== this.ctx.entityId) continue;
       if (this.delivery.finish(turn, "cancelled", "", { silent: true }))

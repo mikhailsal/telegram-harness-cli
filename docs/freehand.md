@@ -86,8 +86,14 @@ conversation is shorter, `/compact` says that there is nothing to compact and
 does not call the model.
 
 Freehand has no command for a compaction outside its terminal. The bridge lowers
-the threshold in the session's `config.json` for one short run and then puts the
-previous value back, also after a crash.
+the threshold in the session's `config.json` for one short run. It puts the
+previous value back as soon as Freehand has read the file, also after a crash,
+and checks before each later task that no terminal wrote the lowered value back.
+
+If the same conversation is open in a Freehand terminal, avoid two things in the
+second or two after `/compact`: changing settings there, because the change can
+be lost, and opening the conversation, because that terminal would keep the
+lowered threshold until you close it.
 
 ## Problems
 
