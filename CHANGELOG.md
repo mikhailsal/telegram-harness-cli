@@ -4,7 +4,7 @@ All notable changes to `thc` are listed here. Versions follow
 [Semantic Versioning](https://semver.org/). Releases up to 0.4.0 are
 in [older releases](docs/changelog-archive.md).
 
-## [Unreleased]
+## [0.7.0] - 2026-12-28
 
 ### Added
 
