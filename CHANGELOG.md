@@ -25,6 +25,8 @@ in [older releases](docs/changelog-archive.md).
   your agent instead of always saying "Codex".
 - `/stop` and `/new` sent right after `/compact` now affect the compaction.
 - `thc stop` ends a leftover agent process even if the configuration is damaged.
+- The live status of a task comes back after a short network failure. It used to
+  disappear until the answer.
 
 ## [0.6.2] - 2026-12-23
 
