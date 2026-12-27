@@ -24,7 +24,8 @@ export class ChannelStatus {
   private text = "";
   private last = 0;
   private readonly startedAt: number;
-  private resumed = false;
+  private skipInterval = false;
+  private lostDrafts = 0;
   private messageId: number | undefined;
   private draftEnabled = true;
   private busy = false;
@@ -87,9 +88,10 @@ export class ChannelStatus {
       ),
     );
   }
-  // A status that moved below a new message shows up again without the pause.
+  // A status that moved below a new message, or whose last update was lost,
+  // shows up again without the pause.
   private interval(): number {
-    return this.resumed
+    return this.skipInterval
       ? 1000
       : updateInterval(this.now().getTime() - this.startedAt);
   }
@@ -121,7 +123,7 @@ export class ChannelStatus {
   }
   private async sendStatus(): Promise<void> {
     this.last = this.now().getTime();
-    this.resumed = false;
+    this.skipInterval = false;
     if (this.draftEnabled) {
       try {
         if (this.format === "rich")
@@ -133,9 +135,10 @@ export class ChannelStatus {
             this.text,
             this.format,
           );
+        this.lostDrafts = 0;
         return;
       } catch (error) {
-        if (this.retry(error) || this.retryDraft(error)) return;
+        if (this.stopped || this.retry(error) || this.retryDraft(error)) return;
         this.draftEnabled = false;
       }
     }
@@ -223,8 +226,14 @@ export class ChannelStatus {
   private retryDraft(error: unknown): boolean {
     const { kind } = classifyTelegramError(error);
     if (kind !== "network" && kind !== "server") return false;
-    if (this.stopped) return true;
-    this.retryAt = this.now().getTime() + 3000;
+    // An update during the request may have set a timer with the usual pause. A
+    // long task cannot wait for it: the draft would disappear. In a long outage
+    // the pause applies again, so that the requests stay few.
+    if (this.timer) clearTimeout(this.timer);
+    this.timer = undefined;
+    this.skipInterval = ++this.lostDrafts <= 5;
+    // Counted from the request: one that failed slowly has used up the wait.
+    this.retryAt = this.last + 3000;
     this.update(this.text, true);
     return true;
   }
@@ -242,7 +251,7 @@ export class ChannelStatus {
   resume(): void {
     if (!this.paused || this.stopped) return;
     this.paused = false;
-    this.resumed = true;
+    this.skipInterval = true;
     this.update(this.text, true);
   }
   private async discardDraft(recovered: boolean): Promise<boolean> {
