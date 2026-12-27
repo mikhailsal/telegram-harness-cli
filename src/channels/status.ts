@@ -138,7 +138,7 @@ export class ChannelStatus {
         this.lostDrafts = 0;
         return;
       } catch (error) {
-        if (this.stopped || this.retry(error) || this.retryDraft(error)) return;
+        if (this.retry(error) || this.retryDraft(error)) return;
         this.draftEnabled = false;
       }
     }
@@ -224,6 +224,8 @@ export class ChannelStatus {
   // A draft keeps its ID, so sending it again updates the same status even if
   // Telegram did receive the lost request. A message would appear twice.
   private retryDraft(error: unknown): boolean {
+    // The task has ended: no retry, and no message instead of the draft.
+    if (this.stopped) return true;
     const { kind } = classifyTelegramError(error);
     if (kind !== "network" && kind !== "server") return false;
     // An update during the request may have set a timer with the usual pause. A
