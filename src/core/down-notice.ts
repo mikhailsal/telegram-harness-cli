@@ -51,10 +51,10 @@ export class DownNotice {
       return { ...current, notice: { key, chatId } };
     });
     if (!status.send) return;
+    const messageId = await this.api.send(chatId, text);
     const old = status.replaced;
     if (old?.messageId !== undefined)
       await this.api.delete(old.chatId, old.messageId).catch(() => undefined);
-    const messageId = await this.api.send(chatId, text);
     await this.state.update((current) => {
       if (current.notice?.key !== key) return current;
       status.retained = true;

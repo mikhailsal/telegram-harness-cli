@@ -158,17 +158,46 @@ it("hands over a known task that the daemon finished meanwhile", async () => {
   expect(reconcile).toHaveBeenCalledWith(undefined);
   await adapter.close();
 });
-it("does not leave a task whose safety stop is unconfirmed", async () => {
+it.each([
+  ["s", new CodexModeBusyError("protocol")],
+  // The daemon thread of an earlier session cannot confirm the stop.
+  ["later", { name: "SessionEndedError" }],
+])(
+  "heeds an unconfirmed safety stop only in its own session, now %s",
+  async (active, expected) => {
+    store.putSession({
+      id: "s",
+      entityId: "e",
+      harness: "codex",
+      externalId: "thread",
+      startedAt: at,
+      endedAt: null,
+    });
+    startTurn();
+    store.transitionTurn("t", "submitting", "active", {
+      sessionId: "s",
+      externalTurnId: "typed",
+    });
+    store.transitionTurn("t", "active", "failed");
+    store.setCursor("secret-interrupt/t", "typed");
+    store.setCursor("active-session", active);
+    const adapter = await change(protocol, "tmux");
+    await expect(adapter.reopen?.()).rejects.toMatchObject(expected);
+    await adapter.close();
+  },
+);
+it("hands over a submission that finished before its confirmation", async () => {
   startTurn();
-  store.transitionTurn("t", "submitting", "active", {
-    externalTurnId: "typed",
-  });
-  store.transitionTurn("t", "active", "failed");
-  store.setCursor("secret-interrupt/t", "typed");
-  const adapter = await change(protocol, "tmux");
-  await expect(adapter.reopen?.()).rejects.toEqual(
-    new CodexModeBusyError("protocol"),
-  );
+  const input: AdapterEvent = {
+    kind: "input",
+    sessionId: "thread",
+    cursor: "15",
+    correlationId: "t",
+  };
+  const terminate = previousPane(true, [started("typed"), input, finished]);
+  const adapter = await change(tmux(), "protocol");
+  await expect(adapter.reopen?.()).rejects.toBeInstanceOf(SessionEndedError);
+  expect(terminate).toHaveBeenCalledTimes(1);
   await adapter.close();
 });
 it("ends the terminal of an idle tmux session", async () => {

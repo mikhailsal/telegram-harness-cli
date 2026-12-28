@@ -134,9 +134,14 @@ function isBusy(store: Store, events: AdapterEvent[]): boolean {
   const open = (turn: Turn | undefined): boolean =>
     !turn || !(ended.has(turn.id) || ended.has(turn.externalTurnId));
   // A task that asked for a secret has failed here, but may still run in Codex.
+  const session = store.getCursor("active-session");
   const unstopped = store
     .listTurns(["failed"])
-    .filter((turn) => store.getCursor(`secret-interrupt/${turn.id}`));
+    .filter(
+      (turn) =>
+        turn.sessionId === session &&
+        store.getCursor(`secret-interrupt/${turn.id}`),
+    );
   return (
     [
       ...store.listTurns(["submitting", "active", "uncertain"]),
@@ -153,7 +158,12 @@ function endedTurns(events: AdapterEvent[]): Set<string | null> {
   const ended = new Set<string | null>();
   for (const { kind, turnId } of events)
     if (kind === "turn-completed" && turnId) ended.add(turnId);
-  for (const { turnId, correlationId } of events)
-    if (turnId && correlationId && ended.has(turnId)) ended.add(correlationId);
+  let current: string | undefined;
+  for (const { turnId, correlationId } of events) {
+    // In a rollout the input does not name its turn; it follows the start.
+    current = turnId ?? current;
+    if (current && correlationId && ended.has(current))
+      ended.add(correlationId);
+  }
   return ended;
 }

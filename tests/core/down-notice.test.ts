@@ -55,6 +55,9 @@ it("replaces an earlier notice about something else", async () => {
     await notice.show("startup", "chat", "down");
     await notice.show("blocked", "chat", "mode");
     expect(api.delete.mock.calls).toEqual([["chat", 1]]);
+    expect(api.delete.mock.invocationCallOrder[0]).toBeGreaterThan(
+      api.send.mock.invocationCallOrder[1] ?? Infinity,
+    );
     await notice.healthy();
     expect(api.delete).toHaveBeenLastCalledWith("chat", 2);
   } finally {
