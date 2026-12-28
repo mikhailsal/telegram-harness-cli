@@ -5,8 +5,8 @@ import { expect, it } from "vitest";
 import {
   descriptorSchema,
   guardLaunch,
-  liveProcess,
 } from "../../../src/adapters/agy-tmux/identity.ts";
+import { liveProcess } from "../../../src/adapters/pane-process.ts";
 
 const server = "thc-agy-967fdddb-0763-4ea3-9bfb-cbad454e408c";
 it("accepts only the native pane process from the verified launch and detects its exit", async () => {

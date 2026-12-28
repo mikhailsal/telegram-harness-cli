@@ -1,11 +1,7 @@
 import { randomUUID } from "node:crypto";
-import { setTimeout as sleep } from "node:timers/promises";
+import { liveProcess, processEnds } from "../pane-process.ts";
 import { TmuxRunner } from "../tmux-runner.ts";
-import {
-  guardLaunch,
-  liveProcess,
-  type AgyTmuxDescriptor,
-} from "./identity.ts";
+import { guardLaunch, type AgyTmuxDescriptor } from "./identity.ts";
 import { conversations } from "./transcript.ts";
 
 interface NativeOptions {
@@ -100,10 +96,21 @@ async function waitForExit(
   options: NativeOptions,
   saved: AgyTmuxDescriptor,
 ): Promise<void> {
-  const deadline = performance.now() + options.ackMs;
-  while (await liveProcess(saved.pane)) {
-    if (performance.now() >= deadline)
-      throw new Error("Previous Antigravity pane process is still running");
-    await sleep(options.pollMs ?? 500);
+  if (!(await processEnds(saved.pane, options.ackMs, options.pollMs ?? 500)))
+    throw new Error("Previous Antigravity pane process is still running");
+}
+
+export async function endPane(
+  options: NativeOptions,
+  saved: AgyTmuxDescriptor,
+): Promise<void> {
+  if (!(await liveProcess(saved.pane))) return;
+  try {
+    const runner = await ownedRunner(options, saved);
+    await runner.run("kill-server");
+  } catch (error) {
+    // Stopping the bridge service ends the same tmux server at this moment.
+    if (!(await processEnds(saved.pane, options.ackMs, options.pollMs)))
+      throw error;
   }
 }

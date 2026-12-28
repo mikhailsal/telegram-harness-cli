@@ -8,7 +8,8 @@ import {
   type HarnessAdapter,
 } from "../contract.ts";
 import { TmuxRunner } from "../tmux-runner.ts";
-import { liveProcess, type AgyTmuxDescriptor } from "./identity.ts";
+import { liveProcess } from "../pane-process.ts";
+import type { AgyTmuxDescriptor } from "./identity.ts";
 import { idle, pasted } from "./pane.ts";
 import {
   findReceipt,
@@ -19,6 +20,7 @@ import {
   type Submission,
 } from "./submission.ts";
 import {
+  endPane,
   launchPane,
   ownedRunner,
   hasWritableClient,
@@ -380,10 +382,7 @@ export class AgyTmuxAdapter implements HarnessAdapter {
     };
   }
   async terminate(): Promise<void> {
-    const saved = this.descriptor;
-    if (!saved || !(await liveProcess(saved.pane))) return;
-    const runner = await ownedRunner(this.options, saved);
-    await runner.run("kill-server");
+    if (this.descriptor) await endPane(this.options, this.descriptor);
   }
   close(): Promise<void> {
     this.closed = true;

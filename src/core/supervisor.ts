@@ -1,13 +1,17 @@
 import { randomUUID } from "node:crypto";
-import type { HarnessAdapter } from "../adapters/contract.js";
-import { catalog, transientIntent } from "../channels/index.js";
+import {
+  SessionEndedError,
+  type HarnessAdapter,
+} from "../adapters/contract.js";
 import { harnessDefinition } from "../harnesses/registry.js";
 import type { RequestStatus, TurnStatus } from "../store/index.js";
 import type { RuntimeContext } from "./context.js";
 import type { TurnEngine } from "./engine.js";
 import { sendWelcome } from "./runtime-poll.js";
 import { delay, stopped, untilAbort } from "./runtime-util.js";
+import { noticeConnection, noticeSessionLost } from "./supervisor-notices.js";
 import { SupervisorAttach } from "./supervisor-attach.js";
+const reopenedCursor = "adapter-reopened";
 type AdapterPromise = Promise<HarnessAdapter>;
 export type AdapterFactory = (context: RuntimeContext) => AdapterPromise;
 type AdapterEvents = import("../adapters/contract.js").AdapterEvent[];
@@ -84,6 +88,8 @@ export class Supervisor {
     if (stopped(this.ctx.signal)) throw new Error("Runtime stopped");
     this.ctx.adapterReady = true;
     await this.engine.recover(replay);
+    if (this.ctx.store.getCursor(reopenedCursor))
+      this.ctx.store.setCursor(reopenedCursor, "");
     if (stopped(this.ctx.signal)) throw new Error("Runtime stopped");
     if (this.ctx.store.getCursor("poll-conflict") !== "1")
       await this.ctx.notice.healthy().catch(() => undefined);
@@ -114,7 +120,14 @@ export class Supervisor {
       throw new Error("Saved adapter session identity does not match");
     this.ctx.sessionId = session.id;
     const cursor = this.ctx.store.getCursor("adapter-cursor");
-    return adapter.reconcile(cursor === "" ? undefined : cursor);
+    // Kept until the replay is applied: a second attempt finds a live process.
+    if (await adapter.reopen?.())
+      this.ctx.store.setCursor(reopenedCursor, session.id);
+    const replay = await adapter.reconcile(cursor === "" ? undefined : cursor);
+    // A turn that ended before its process did is complete after the replay.
+    return this.ctx.store.getCursor(reopenedCursor) === session.id
+      ? [...replay, ...this.lostTurns()]
+      : replay;
   }
   private sessionLost(error: unknown): boolean {
     const session = this.ctx.store.getSession(this.ctx.sessionId);
@@ -148,23 +161,22 @@ export class Supervisor {
       );
     });
   }
-  private async interruptLostTurns(): Promise<void> {
+  private lostTurns(): AdapterEvents {
     const session = this.ctx.store.getSession(this.ctx.sessionId);
     if (!session) throw new Error("Saved adapter session is missing");
-    for (const turn of this.ctx.store.listTurns([
-      "submitting",
-      "active",
-      "uncertain",
-    ])) {
-      if (turn.sessionId !== session.id) continue;
-      await this.engine.event({
+    return this.ctx.store
+      .listTurns(activeStatuses)
+      .filter((turn) => turn.sessionId === session.id)
+      .map((turn) => ({
         kind: "turn-completed",
         sessionId: session.externalId,
         cursor: `lost/${turn.id}`,
         correlationId: turn.id,
         outcome: "interrupted",
-      });
-    }
+      }));
+  }
+  private async interruptLostTurns(): Promise<void> {
+    for (const event of this.lostTurns()) await this.engine.event(event);
   }
   private async restoreOrReplace(
     adapter: HarnessAdapter,
@@ -195,7 +207,7 @@ export class Supervisor {
       this.ctx.adapter = replacement;
       await adapter.close().catch(() => undefined);
       if (this.ctx.config.harness === "agy")
-        await this.noticeSessionLost(prior);
+        await noticeSessionLost(this.ctx, prior);
       return { adapter: replacement, replay: [] };
     }
   }
@@ -203,27 +215,12 @@ export class Supervisor {
     if (this.canReplaceIdle()) return;
     if (
       this.harness.restartPolicy !== "resume-interrupted" &&
+      !(error instanceof SessionEndedError) &&
       (!this.hasMaterializedHistory() || !this.canInterruptLostTurns())
     )
       throw error;
     await this.interruptLostTurns();
     if (!this.canReplaceIdle()) throw error;
-  }
-  private async noticeSessionLost(prior: string): Promise<void> {
-    const { store, config } = this.ctx;
-    const language = store.getCursor("language") === "ru" ? "ru" : "en";
-    const chat = store.getCursor("chat-id") ?? String(config.allowlist[0]);
-    await this.ctx.transient
-      .send(
-        transientIntent(
-          `session-replaced/${prior}`,
-          "command",
-          chat,
-          this.ctx.now(),
-        ),
-        catalog[language].agySessionLost,
-      )
-      .catch(() => undefined);
   }
   private async observe(adapter: HarnessAdapter): Promise<void> {
     const iterator = adapter.observe()[Symbol.asyncIterator]();
@@ -312,8 +309,10 @@ export class Supervisor {
   ): Promise<boolean> {
     if (adapter && this.ctx.adapter !== adapter) return true;
     this.ctx.adapterReady = false;
-    this.ctx.log("adapter.disconnected");
-    await this.notifyAuth(error);
+    this.ctx.log("adapter.disconnected", {
+      reason: error instanceof Error ? error.message.slice(0, 300) : "unknown",
+    });
+    await noticeConnection(this.ctx, error);
     if (!adapter) await this.ctx.adapter.close().catch(() => undefined);
     if (
       !stopped(this.ctx.signal) &&
@@ -324,27 +323,6 @@ export class Supervisor {
         this.ctx.signal,
       );
     return false;
-  }
-  private async notifyAuth(error: unknown): Promise<void> {
-    if (!(error instanceof Error) || stopped(this.ctx.signal)) return;
-    const auth = /login|auth/i.test(error.message);
-    const unavailable = this.harness.serviceDown(error, this.ctx.config);
-    if (!auth && !unavailable) return;
-    const language =
-      this.ctx.store.getCursor("language") === "ru" ? "ru" : "en";
-    const chat =
-      this.ctx.store.getCursor("chat-id") ??
-      String(this.ctx.config.allowlist[0]);
-    const login = this.harness.loginCommand?.(this.ctx.config);
-    const message =
-      auth && login
-        ? `${this.harness.displayName}: ${login}`
-        : auth
-          ? catalog[language].loginNeeded
-          : catalog[language].down;
-    await this.ctx.notice
-      .show("startup/startup", chat, message)
-      .catch(() => undefined);
   }
   async rotate(updateId?: number): Promise<"cleanup-failed" | undefined> {
     if (

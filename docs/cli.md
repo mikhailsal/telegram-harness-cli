@@ -106,9 +106,8 @@ systemd user session to start the background service.
 
 ### Choosing tmux
 
-For Codex tmux, initialize with `--no-start`, install tmux, then edit the existing
-`.thc/config.json` and change `codex.adapter` from `"protocol"` to `"tmux"`.
-Run `thc start` in the foreground or `thc init` for the user service.
+For Codex, set `codex.adapter` to `"tmux"`: see
+[Codex in tmux mode](codex-tmux.md).
 
 For Antigravity tmux, use
 `thc init --harness agy --agy-adapter tmux --sandbox danger-full-access`.
@@ -142,7 +141,9 @@ or scope and returns `E_DEPENDENCY` when cleanup cannot be verified.
 As a systemd user service the bridge
 starts the Codex daemon in its own transient scope, so `thc stop` and bridge
 restarts neither stop Codex nor interrupt its running task; to interrupt the
-task itself, send `/stop` in Telegram. A daemon started by an older bridge
+task itself, send `/stop` in Telegram. For Codex it also ends
+every shell command this conversation left running.
+A daemon started by an older bridge
 still belongs to the bridge unit. Once no task is running in any Codex client
 that shares `CODEX_HOME`, run `systemctl --user stop <unit>` (find it with
 `systemctl --user list-units 'thc-*'`), `codex app-server daemon stop`, then

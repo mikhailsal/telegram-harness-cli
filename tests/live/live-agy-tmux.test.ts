@@ -7,8 +7,8 @@ import { expect, it } from "vitest";
 import {
   descriptorSchema,
   guardLaunch,
-  liveProcess,
 } from "../../src/adapters/agy-tmux/identity.ts";
+import { liveProcess } from "../../src/adapters/pane-process.ts";
 import { idle } from "../../src/adapters/agy-tmux/pane.ts";
 import {
   requestMatches,

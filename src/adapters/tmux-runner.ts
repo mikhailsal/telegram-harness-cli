@@ -158,6 +158,11 @@ export class TmuxRunner {
     requireOpen?.();
     await this.run("send-keys", "-t", identity.paneId, key);
   }
+  /** Types text as keystrokes: Codex runs no slash command from a paste. */
+  async type(identity: PaneIdentity, text: string): Promise<void> {
+    await this.guard(identity);
+    await this.run("send-keys", "-l", "-t", identity.paneId, text);
+  }
   async load(text: string): Promise<void> {
     await new Promise<void>((resolve, reject) => {
       const child = spawn("tmux", ["-L", this.server, "load-buffer", "-"], {

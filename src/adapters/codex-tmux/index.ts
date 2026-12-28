@@ -1,6 +1,5 @@
 import { randomUUID } from "node:crypto";
 import { realpath } from "node:fs/promises";
-import { join } from "node:path";
 import { UnsupportedCapabilityError } from "../contract.ts";
 import type {
   AdapterAttachment,
@@ -11,12 +10,15 @@ import type {
   HarnessAdapter,
   HarnessSettings,
 } from "../contract.ts";
-import { matchingRollout, rolloutIdentity, rolloutPaths } from "./files.ts";
+import { liveProcess } from "../pane-process.ts";
+import { findRollout, rolloutIdentity } from "./files.ts";
 import { isCleanBusyPane, isExpectedPaste, parsePane } from "./pane.ts";
 import { isAbort, readRollout } from "./rollout.ts";
-import { validateDescriptor } from "./restore.ts";
+import { reopenPane } from "./reopen.ts";
+import { validateDescriptor, validateSaved } from "./restore.ts";
+import { stopBackgroundTerminals } from "./terminals.ts";
 import { TmuxRunner, type PaneIdentity } from "../tmux-runner.ts";
-import { codexLaunch } from "./launch.ts";
+import { codexLaunch, startPane } from "./launch.ts";
 import { waitForEmptyComposer, waitForExpectedPaste } from "./ui.ts";
 
 export interface PendingSubmission {
@@ -41,6 +43,8 @@ export interface TmuxOptions {
   sandbox: "read-only" | "workspace-write" | "danger-full-access";
   env?: NodeJS.ProcessEnv;
   persistSubmission: (submission: PendingSubmission) => Promise<void>;
+  /** Called when the session continues in a new pane. */
+  saveDescriptor?: (descriptor: TmuxDescriptor) => void;
   ackTimeoutMs?: number;
   pollMs?: number;
   /** Model and effort a new session starts with; unset keeps Codex's config. */
@@ -102,15 +106,10 @@ export class CodexTmuxAdapter implements HarnessAdapter {
     this.localId = randomUUID();
     this.originator = `thc-${randomUUID()}`;
     this.startedAt = Date.now();
-    try {
-      this.identity = await this.runner.start(
-        codexLaunch(this.options, this.cwd, this.originator),
-      );
-    } catch (error) {
-      // Nothing else uses this server; a failed start must not leave Codex behind.
-      await this.runner.run("kill-server").catch(() => undefined);
-      throw error;
-    }
+    this.identity = await startPane(
+      this.runner,
+      codexLaunch(this.options, this.cwd, this.originator),
+    );
     this.running = true;
     return { id: this.localId, cursor: "0" };
   }
@@ -203,29 +202,14 @@ export class CodexTmuxAdapter implements HarnessAdapter {
   }
   private async discoverRollout(): Promise<void> {
     if (this.rollout) return;
-    const paths = await rolloutPaths(
-      join(this.options.codexHome, "sessions"),
-      this.startedAt,
-    );
-    const candidates = await Promise.all(
-      paths.map(async (path) => ({
-        path,
-        id: await matchingRollout(
-          path,
-          this.cwd,
-          this.originator,
-          this.startedAt,
-        ),
-      })),
-    );
-    const matches = candidates.filter(
-      (candidate) => candidate.id !== undefined,
-    );
-    if (matches.length > 1) throw new Error("Ambiguous rollout identity");
-    const candidate = matches[0];
-    if (!candidate?.id) return;
-    this.threadId = candidate.id;
-    this.rollout = candidate.path;
+    const found = await findRollout(this.options.codexHome, {
+      cwd: this.cwd,
+      originator: this.originator,
+      startedAt: this.startedAt,
+    });
+    if (!found) return;
+    this.threadId = found.threadId;
+    this.rollout = found.rolloutPath;
   }
   async *observe(): AsyncIterable<AdapterEvent> {
     while (this.running) {
@@ -239,13 +223,27 @@ export class CodexTmuxAdapter implements HarnessAdapter {
         for (const event of result.events) yield this.correlate(event);
         this.offset = result.offset;
       }
+      await this.assertPaneRuns();
       await delay(this.options.pollMs ?? 250);
     }
+  }
+  private async assertPaneRuns(): Promise<void> {
+    // close() may have ended the pane while observe() was reading.
+    if (this.running && !(await liveProcess(this.requireIdentity())))
+      throw new Error("The Codex pane has exited");
+  }
+  async reopen(): Promise<boolean> {
+    const saved = this.snapshot();
+    if (await liveProcess(saved.identity)) return false;
+    this.adopt(await reopenPane(this.options, saved));
+    this.options.saveDescriptor?.(this.snapshot());
+    return true;
   }
   async reconcile(cursor = "0"): Promise<AdapterEvent[]> {
     await this.discoverRollout();
     if (!this.rollout) return [];
-    const offset = Number(cursor);
+    // A turn that the bridge itself closed has no position in the rollout.
+    const offset = /^\d+$/u.test(cursor) ? Number(cursor) : this.offset;
     const events: AdapterEvent[] = [];
     let current = offset;
     for (;;) {
@@ -280,6 +278,13 @@ export class CodexTmuxAdapter implements HarnessAdapter {
       throw new Error("Requested turn is no longer active");
     await this.runner.key(identity, "Escape");
     await this.waitForAbort(turnId, confirmed.cursor);
+    await stopBackgroundTerminals({
+      runner: this.runner,
+      identity,
+      cwd: this.cwd,
+      timeoutMs: this.options.ackTimeoutMs ?? 10000,
+      pollMs: this.options.pollMs ?? 250,
+    });
   }
   private async activeTurn(): Promise<{
     turnId: string | undefined;
@@ -359,21 +364,26 @@ export class CodexTmuxAdapter implements HarnessAdapter {
     if (!/^thc-[0-9a-f-]{36}$/u.test(descriptor.server))
       throw new Error("Invalid dedicated tmux server name");
     const adapter = new CodexTmuxAdapter(options);
-    adapter.serverName = descriptor.server;
-    adapter.runner = new TmuxRunner(descriptor.server, options.env);
-    await validateDescriptor(options, descriptor, adapter.runner);
-    adapter.identity = descriptor.identity;
-    adapter.localId = descriptor.localId;
-    adapter.cwd = descriptor.cwd;
-    adapter.threadId = descriptor.threadId;
-    adapter.rollout = descriptor.rolloutPath;
-    adapter.offset = descriptor.cursor;
-    adapter.startedAt = descriptor.startedAt;
-    adapter.originator = descriptor.originator;
+    adapter.adopt(descriptor);
+    if (await liveProcess(descriptor.identity))
+      await validateDescriptor(options, descriptor, adapter.runner);
+    else await validateSaved(options, descriptor);
     for (const item of pending)
       adapter.sent.set(item.correlationId, item.envelope);
     adapter.running = true;
     return adapter;
+  }
+  private adopt(descriptor: TmuxDescriptor): void {
+    this.serverName = descriptor.server;
+    this.runner = new TmuxRunner(descriptor.server, this.options.env);
+    this.identity = descriptor.identity;
+    this.localId = descriptor.localId;
+    this.cwd = descriptor.cwd;
+    this.threadId = descriptor.threadId;
+    this.rollout = descriptor.rolloutPath;
+    this.offset = descriptor.cursor;
+    this.startedAt = descriptor.startedAt;
+    this.originator = descriptor.originator;
   }
   getThreadIdentity(): { threadId: string; rolloutPath: string } | undefined {
     return this.threadId

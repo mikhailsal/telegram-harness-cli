@@ -4,6 +4,23 @@ All notable changes to `thc` are listed here. Versions follow
 [Semantic Versioning](https://semver.org/). Releases up to 0.4.0 are
 in [older releases](docs/changelog-archive.md).
 
+## [Unreleased]
+
+### Fixed
+
+- `/stop` ends the shell command Codex was running. It used to stop only the
+  answer, and the command went on in the background. Commands that earlier
+  tasks of the same conversation left running end too.
+- In Codex tmux mode the conversation continues after the bridge or the
+  computer restarts. The bridge used to reconnect without end. A task that the
+  restart cut off is reported as interrupted.
+- After you change `codex.adapter`, the bridge starts a new conversation in the
+  new mode instead of reconnecting without end. If a task is not finished, the
+  bot says what to do.
+- `thc init` no longer fails with `E_INTERNAL` when you switch from Antigravity
+  tmux or Codex tmux to another agent.
+- `thc tail` shows why the connection to the agent was lost.
+
 ## [0.7.0] - 2026-12-28
 
 ### Added

@@ -1,7 +1,10 @@
 import { ProtocolAdapter } from "../adapters/codex-protocol/index.js";
 import { RpcError } from "../adapters/codex-protocol/transport.js";
 import { CodexTmuxAdapter } from "../adapters/codex-tmux/index.js";
-import type { HarnessAdapter } from "../adapters/contract.js";
+import {
+  SessionEndedError,
+  type HarnessAdapter,
+} from "../adapters/contract.js";
 import { sandboxPolicy } from "../core/codex.js";
 import { withoutBotToken, type Config } from "../core/config.js";
 import type { Store } from "../store/index.js";
@@ -10,6 +13,7 @@ import {
   protocolAdapter,
   tmuxAdapter,
 } from "./codex-adapters.js";
+import { changedMode, CodexModeBusyError, freshCodex } from "./codex-mode.js";
 import type { HarnessContext, HarnessDefinition } from "./contract.js";
 import { codexTelegram } from "./telegram.js";
 
@@ -34,10 +38,7 @@ async function open(context: HarnessContext): Promise<HarnessAdapter> {
   const stored = context.store.getCursor("adapter-descriptor");
   const saved = stored ? parseDescriptor(stored) : undefined;
   const mode = context.config.codex.adapter;
-  if (saved && saved.kind !== mode)
-    throw new Error(
-      "Configured adapter differs from the saved session; finish the session before switching",
-    );
+  if (saved && saved.kind !== mode) return changedMode(context, saved);
   if (mode === "tmux") return tmuxAdapter(context, saved);
   return protocolAdapter(
     context,
@@ -89,10 +90,7 @@ export const codexHarness: HarnessDefinition = {
   sessionKind: (config: Config) => `codex-${config.codex.adapter}`,
   ownsSession: (kind) => sessionKinds.has(kind),
   open,
-  fresh: async (context) =>
-    context.config.codex.adapter === "protocol"
-      ? protocolAdapter(context)
-      : tmuxAdapter(context),
+  fresh: freshCodex,
   describe: snapshot,
   persist,
   externalId: (descriptor) => {
@@ -103,10 +101,15 @@ export const codexHarness: HarnessDefinition = {
   },
   // A protocol thread whose rollout Codex deleted cannot be resumed.
   sessionLost: (error, externalId, config) =>
-    error instanceof RpcError &&
-    error.code === -32600 &&
-    config.codex.adapter === "protocol" &&
-    error.message === `no rollout found for thread id ${externalId}`,
+    error instanceof SessionEndedError ||
+    (error instanceof RpcError &&
+      error.code === -32600 &&
+      config.codex.adapter === "protocol" &&
+      error.message === `no rollout found for thread id ${externalId}`),
+  blocked: (error, strings) =>
+    error instanceof CodexModeBusyError
+      ? strings.codexModeBusy.replace("{mode}", error.mode)
+      : undefined,
   mayStartService: (error, config) =>
     config.codex.adapter === "protocol" &&
     config.codex.daemon_autostart &&

@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
 import { CodexTmuxAdapter } from "../../../src/adapters/codex-tmux/index.ts";
+import * as paneProcess from "../../../src/adapters/pane-process.ts";
 import { TmuxRunner } from "../../../src/adapters/tmux-runner.ts";
 import * as restore from "../../../src/adapters/codex-tmux/restore.ts";
 
@@ -19,6 +20,7 @@ it("restores a validated descriptor and never resubmits a persisted envelope", a
   });
   const guard = vi.spyOn(TmuxRunner.prototype, "guard").mockResolvedValue();
   const run = vi.spyOn(TmuxRunner.prototype, "run").mockResolvedValue("");
+  vi.spyOn(paneProcess, "liveProcess").mockResolvedValue(true);
   const validate = vi.spyOn(restore, "validateDescriptor").mockResolvedValue();
   const options = {
     cwd: home,

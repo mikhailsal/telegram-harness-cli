@@ -136,10 +136,11 @@ it.each(["busy", "busy-dynamic-header"])(
         "another-originator",
       );
       await writeStartedRollout(path, home, descriptor.originator);
-      vi.spyOn(TmuxRunner.prototype, "capture").mockResolvedValue(
-        await screen(pane),
-      );
+      const capture = vi
+        .spyOn(TmuxRunner.prototype, "capture")
+        .mockResolvedValue(await screen(pane));
       key.mockImplementation(async () => {
+        capture.mockResolvedValue(await screen("empty"));
         await appendFile(
           path,
           JSON.stringify({

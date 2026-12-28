@@ -171,6 +171,13 @@ export class InputNotSentError extends Error {
     this.name = "InputNotSentError";
   }
 }
+/** The saved session and its unfinished turns are over; a new one replaces it. */
+export class SessionEndedError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "SessionEndedError";
+  }
+}
 export interface LiveRequest {
   /** Absent when the harness did not name the turn. */
   turnId?: string;
@@ -186,6 +193,11 @@ export interface HarnessAdapter {
   approve(decision: ApprovalDecision): Promise<void>;
   /** The request this ID stands for now, if the harness waits on one. */
   liveRequest?(requestId: string): LiveRequest | undefined;
+  /** The bridge calls this before reconcile() on a saved session. It restarts
+   * an agent process that has ended and returns true if it did: the turns that
+   * process was running are lost. Throws SessionEndedError if the session
+   * cannot continue. */
+  reopen?(): Promise<boolean>;
   reconcile(cursor?: string): Promise<AdapterEvent[]>;
   attach(): Promise<AdapterAttachment>;
   /** Release idle resources before replacing the session. */

@@ -2,6 +2,7 @@ import { readFile, writeFile } from "node:fs/promises";
 import { expect, it, vi } from "vitest";
 import * as history from "../../../src/adapters/agy-tmux/transcript.ts";
 import { AgyTmuxAdapter } from "../../../src/adapters/agy-tmux/index.ts";
+import * as paneProcess from "../../../src/adapters/pane-process.ts";
 import {
   conversation,
   fakePane,
@@ -111,6 +112,17 @@ it("fences initialization and tears down only an owned pane", async () => {
   await expect(adapter.interrupt()).rejects.toThrow("interrupt");
   await adapter.terminate();
   expect(fixture.run).toHaveBeenLastCalledWith("kill-server");
+});
+
+it("treats a pane that the service stop already ended as terminated", async () => {
+  const fixture = fakePane();
+  const adapter = new AgyTmuxAdapter(fixture.options);
+  await adapter.newSession();
+  fixture.run.mockRejectedValue(new Error("no server running"));
+  const ends = vi.spyOn(paneProcess, "processEnds").mockResolvedValue(true);
+  await expect(adapter.terminate()).resolves.toBeUndefined();
+  ends.mockResolvedValue(false);
+  await expect(adapter.terminate()).rejects.toThrow("no server running");
 });
 
 it("submits a follow-up against a bound transcript and refuses to replay an unconfirmed Enter", async () => {

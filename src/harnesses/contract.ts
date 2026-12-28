@@ -2,7 +2,7 @@ import type { HarnessAdapter } from "../adapters/contract.js";
 import type { Config } from "../core/config.js";
 import type { Store } from "../store/index.js";
 import type { HarnessId } from "./ids.js";
-import type { HarnessTelegram } from "./telegram.js";
+import type { HarnessTelegram, Strings } from "./telegram.js";
 
 export interface HarnessContext {
   directory: string;
@@ -44,6 +44,8 @@ export interface HarnessDefinition {
   mayStartService(error: unknown, config: Config): boolean;
   /** The harness service is down and only the owner can start it. */
   serviceDown(error: unknown, config: Config): boolean;
+  /** What the owner has to do before the saved session can go on. */
+  blocked?(error: unknown, strings: Strings): string | undefined;
   /** Ends the harness session behind an adapter that is being replaced. */
   terminate(adapter: HarnessAdapter): Promise<void>;
   /** Runs `thc search` inside the agent context for `thc doctor`. */

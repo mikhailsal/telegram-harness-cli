@@ -1,4 +1,5 @@
 import { join } from "node:path";
+import { liveProcess, processEnds } from "../adapters/pane-process.js";
 import type { Config } from "../core/config.js";
 import {
   processIdentity,
@@ -73,9 +74,16 @@ async function releaseCodex(
   );
   if (descriptor.kind !== "tmux")
     throw new Error("The saved Codex tmux descriptor is missing");
-  const { pid, startTime } = descriptor.descriptor.identity;
-  if ((await processIdentity(Number(pid)))?.start !== startTime) return;
-  await terminatePrevious(directory, config, store, deps);
+  const { identity } = descriptor.descriptor;
+  if (!(await liveProcess(identity))) return;
+  // The configuration may already name the other mode.
+  const codex = { ...config.codex, adapter: "tmux" as const };
+  try {
+    await terminatePrevious(directory, { ...config, codex }, store, deps);
+  } catch (error) {
+    // Stopping the bridge service ends the same tmux server at this moment.
+    if (!(await processEnds(identity, 10_000))) throw error;
+  }
 }
 
 async function terminatePrevious(

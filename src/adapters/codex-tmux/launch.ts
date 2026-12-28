@@ -1,5 +1,5 @@
 import type { HarnessSettings } from "../contract.ts";
-import type { TmuxLaunch } from "../tmux-runner.ts";
+import type { PaneIdentity, TmuxLaunch, TmuxRunner } from "../tmux-runner.ts";
 
 interface CodexLaunchOptions {
   codexHome: string;
@@ -12,6 +12,7 @@ export function codexLaunch(
   options: CodexLaunchOptions,
   cwd: string,
   originator: string,
+  threadId?: string,
 ): TmuxLaunch {
   return {
     cwd,
@@ -32,8 +33,22 @@ export function codexLaunch(
       "-s",
       options.sandbox,
       ...settingsArguments(options.settings ?? {}),
+      ...(threadId ? ["resume", threadId] : []),
     ],
   };
+}
+
+export async function startPane(
+  runner: TmuxRunner,
+  launch: TmuxLaunch,
+): Promise<PaneIdentity> {
+  try {
+    return await runner.start(launch);
+  } catch (error) {
+    // Nothing else uses this server; a failed start must not leave Codex behind.
+    await runner.run("kill-server").catch(() => undefined);
+    throw error;
+  }
 }
 
 /** A JSON string is also a valid TOML string. */

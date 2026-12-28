@@ -1,8 +1,10 @@
 import { join } from "node:path";
 import { z } from "zod";
 import { ProtocolAdapter } from "../adapters/codex-protocol/index.js";
-import { CodexTmuxAdapter } from "../adapters/codex-tmux/index.js";
-import type { HarnessAdapter } from "../adapters/contract.js";
+import {
+  CodexTmuxAdapter,
+  type TmuxDescriptor,
+} from "../adapters/codex-tmux/index.js";
 import { nativeCodex } from "../core/codex.js";
 import { codexHome, withoutBotToken } from "../core/config.js";
 import { unsentOutcome } from "../core/pending-answer.js";
@@ -84,6 +86,12 @@ async function tmuxOptions({ directory, config, store }: HarnessContext) {
     env,
     ackTimeoutMs: config.submit_ack_timeout * 1000,
     persistSubmission: submissionSaver(store),
+    saveDescriptor: (descriptor: TmuxDescriptor) => {
+      store.setCursor(
+        "adapter-descriptor",
+        JSON.stringify({ kind: "tmux", descriptor }),
+      );
+    },
   };
 }
 /** Saves a tmux submission so that a restarted bridge can match its echo. */
@@ -99,7 +107,7 @@ export function submissionSaver(store: Store) {
 export async function tmuxAdapter(
   context: HarnessContext,
   saved?: CodexDescriptor,
-): Promise<HarnessAdapter> {
+): Promise<CodexTmuxAdapter> {
   const options = await tmuxOptions(context);
   return saved?.kind === "tmux"
     ? CodexTmuxAdapter.restore(
