@@ -2,6 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { ProtocolAdapter } from "../../src/adapters/codex-protocol/index.js";
 import { CodexTmuxAdapter } from "../../src/adapters/codex-tmux/index.js";
 import {
   SessionEndedError,
@@ -105,6 +106,28 @@ it("does not leave a running daemon task behind", async () => {
   await expect(adapter.reopen?.()).rejects.toEqual(
     new CodexModeBusyError("protocol"),
   );
+  await adapter.close();
+});
+it("does not leave a daemon task that the bridge has not seen", async () => {
+  vi.spyOn(ProtocolAdapter.prototype, "reconcile").mockResolvedValue([
+    started("typed"),
+  ]);
+  const adapter = await change(protocol, "tmux");
+  await expect(adapter.reopen?.()).rejects.toEqual(
+    new CodexModeBusyError("protocol"),
+  );
+  await adapter.close();
+});
+it("hands over an unseen answer of the daemon", async () => {
+  vi.spyOn(ProtocolAdapter.prototype, "reconcile").mockResolvedValue([
+    started("typed"),
+    finished,
+  ]);
+  const adapter = await change(protocol, "tmux");
+  await expect(adapter.reopen?.()).rejects.toMatchObject({
+    name: "SessionEndedError",
+    unseen: [started("typed"), finished],
+  });
   await adapter.close();
 });
 it("ends the terminal of an idle tmux session", async () => {

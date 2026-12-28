@@ -29,8 +29,6 @@ function connectionMessage(
 ): string | undefined {
   const { strings } = recipient(ctx);
   const harness = harnessDefinition(ctx.config);
-  const blocked = harness.blocked?.(error, strings);
-  if (blocked) return blocked;
   if (!/login|auth/i.test(error.message))
     return harness.serviceDown(error, ctx.config) ? strings.down : undefined;
   const login = harness.loginCommand?.(ctx.config);
@@ -43,9 +41,11 @@ export async function noticeConnection(
   error: unknown,
 ): Promise<void> {
   if (!(error instanceof Error) || stopped(ctx.signal)) return;
-  const message = connectionMessage(ctx, error);
+  const { strings, chat } = recipient(ctx);
+  const blocked = harnessDefinition(ctx.config).blocked?.(error, strings);
+  const message = blocked ?? connectionMessage(ctx, error);
   if (!message) return;
   await ctx.notice
-    .show("startup/startup", recipient(ctx).chat, message)
+    .show(blocked ? "startup/blocked" : "startup/startup", chat, message)
     .catch(() => undefined);
 }

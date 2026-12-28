@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import {
   SessionEndedError,
+  type AdapterEvent,
   type HarnessAdapter,
 } from "../adapters/contract.js";
 import { harnessDefinition } from "../harnesses/registry.js";
@@ -14,7 +15,7 @@ import { SupervisorAttach } from "./supervisor-attach.js";
 const reopenedCursor = "adapter-reopened";
 type AdapterPromise = Promise<HarnessAdapter>;
 export type AdapterFactory = (context: RuntimeContext) => AdapterPromise;
-type AdapterEvents = import("../adapters/contract.js").AdapterEvent[];
+type AdapterEvents = AdapterEvent[];
 const activeStatuses: TurnStatus[] = ["submitting", "active", "uncertain"];
 const pendingRequestStatuses: RequestStatus[] = ["pending", "answering"];
 export interface SupervisorOptions {
@@ -86,12 +87,7 @@ export class Supervisor {
     if (stopped(this.ctx.signal)) throw new Error("Runtime stopped");
     await sendWelcome(this.ctx);
     if (stopped(this.ctx.signal)) throw new Error("Runtime stopped");
-    // The replay may add a turn from the terminal, or complete a known one.
-    const reopened =
-      this.ctx.store.getCursor(reopenedCursor) === this.ctx.sessionId;
-    await this.engine.recover(replay, () => (reopened ? this.lostTurns() : []));
-    if (this.ctx.store.getCursor(reopenedCursor))
-      this.ctx.store.setCursor(reopenedCursor, "");
+    await this.engine.recover(replay, () => this.endReopened());
     if (stopped(this.ctx.signal)) throw new Error("Runtime stopped");
     if (this.ctx.store.getCursor("poll-conflict") !== "1")
       await this.ctx.notice.healthy().catch(() => undefined);
@@ -172,6 +168,15 @@ export class Supervisor {
         correlationId: turn.id,
         outcome: "interrupted",
       }));
+  }
+  /** Runs after the replay, which may add a turn from the terminal or complete
+   * a known one. */
+  private *endReopened(): Iterable<AdapterEvent> {
+    const reopened = this.ctx.store.getCursor(reopenedCursor);
+    if (reopened === this.ctx.sessionId) yield* this.lostTurns();
+    // Reached when the last turn has ended and before a new one is sent, which
+    // a later connection would otherwise take for a lost one.
+    if (reopened) this.ctx.store.setCursor(reopenedCursor, "");
   }
   private async interruptLostTurns(): Promise<void> {
     for (const event of this.lostTurns()) await this.engine.event(event);

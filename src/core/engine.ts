@@ -105,7 +105,7 @@ export class TurnEngine {
   /** `lost` ends the turns still open after the replay, before a new one. */
   recover(
     events: AdapterEvent[],
-    lost: () => AdapterEvent[] = () => [],
+    lost: () => Iterable<AdapterEvent> = () => [],
   ): Promise<void> {
     return this.serial(async () => {
       // Not earlier: an action still in the queue would send a new turn first.

@@ -236,7 +236,10 @@ it("delivers an answer of the ended session that the bridge had not seen", async
 it("tells the owner which mode an unfinished task needs", async () => {
   seed();
   const adapter = new Reopened();
-  adapter.reopen.mockRejectedValue(new CodexModeBusyError("protocol"));
+  // An earlier notice about the connection must not hide this one.
+  adapter.reopen
+    .mockRejectedValueOnce(new Error("authentication required"))
+    .mockRejectedValue(new CodexModeBusyError("protocol"));
   const { fake, stop } = run(adapter);
   try {
     await waitFor(() =>
@@ -244,8 +247,37 @@ it("tells the owner which mode an unfinished task needs", async () => {
         text.includes('codex.adapter back to "protocol"'),
       ),
     );
+    expect(fake.notices.length).toBeGreaterThan(1);
     expect(status()).toBe("active");
   } finally {
+    await stop();
+  }
+});
+it("does not take a turn sent after the replay for a lost one", async () => {
+  seed((db) => {
+    db.transitionTurn("active", "active", "completed", {});
+  });
+  const adapter = new Reopened();
+  const marker = () => inspect((db) => db.getCursor("adapter-reopened"));
+  const seen: unknown[] = [];
+  const submit = adapter.submit.bind(adapter);
+  vi.spyOn(adapter, "submit").mockImplementation((input) => {
+    seen.push(marker());
+    return submit(input);
+  });
+  const started = Promise.withResolvers<boolean>();
+  adapter.reopen.mockReturnValue(started.promise);
+  const { fake, stop } = run(adapter);
+  fake.updates.push(event);
+  try {
+    await waitFor(
+      () => (inspect((db) => db.listTurns(["queued"]).length) ?? 0) > 0,
+    );
+    started.resolve(true);
+    await waitFor(() => fake.deliveries.length > 0);
+    expect(seen).toEqual([""]);
+  } finally {
+    started.resolve(true);
     await stop();
   }
 });

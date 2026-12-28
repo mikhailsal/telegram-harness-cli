@@ -13,9 +13,9 @@ Run `thc start` in the foreground or `thc init` for the user service.
 
 A conversation cannot move between the modes. Wait until the bot is idle, edit
 `codex.adapter`, and run `thc stop && thc init`. The bridge ends the old
-conversation and starts a new one. An answer that Codex finished in the
-terminal while the bridge was off is still delivered. If a task is not
-finished, the bot asks you to set the old value back until it is.
+conversation and starts a new one. An answer that Codex finished while the
+bridge was off is still delivered. If a task is not finished, also one you
+started in Codex itself, the bot asks you to set the old value back until it is.
 
 ## Restarts
 

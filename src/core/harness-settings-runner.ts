@@ -138,7 +138,9 @@ export const holdCursor = "settings-blocked";
 // Queued turns wait while the model Codex rejected is still the one desired.
 export function settingsHeld(ctx: RuntimeContext): boolean {
   const blocked = ctx.store.getCursor(holdCursor);
-  return Boolean(blocked) && desiredSettings(ctx)?.model === blocked;
+  // Codex in tmux does not use the desired model.
+  if (!blocked || !ctx.adapter.capabilities.has("configure")) return false;
+  return desiredSettings(ctx)?.model === blocked;
 }
 export function releaseHold(ctx: RuntimeContext): void {
   if (ctx.store.getCursor(holdCursor)) ctx.store.setCursor(holdCursor, "");

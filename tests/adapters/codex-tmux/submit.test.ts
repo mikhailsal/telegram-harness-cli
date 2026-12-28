@@ -139,8 +139,14 @@ it.each(["busy", "busy-dynamic-header"])(
       const capture = vi
         .spyOn(TmuxRunner.prototype, "capture")
         .mockResolvedValue(await screen(pane));
-      key.mockImplementation(async () => {
+      const type = vi
+        .spyOn(TmuxRunner.prototype, "type")
+        .mockImplementation(async () => {
+          capture.mockResolvedValue(await screen("background-stop-typed"));
+        });
+      key.mockImplementation(async (_identity, name) => {
         capture.mockResolvedValue(await screen("empty"));
+        if (name === "Enter") return;
         await appendFile(
           path,
           JSON.stringify({
@@ -158,8 +164,11 @@ it.each(["busy", "busy-dynamic-header"])(
       );
       expect(key).not.toHaveBeenCalled();
       await expect(adapter.interrupt("turn-1")).resolves.toBeUndefined();
-      expect(key).toHaveBeenCalledTimes(1);
-      expect(key).toHaveBeenCalledWith(descriptor.identity, "Escape");
+      expect(key.mock.calls.map(([, name]) => name)).toEqual([
+        "Escape",
+        "Enter",
+      ]);
+      expect(type.mock.calls).toEqual([[descriptor.identity, "/stop"]]);
       expect(await adapter.reconcile()).toContainEqual(
         expect.objectContaining({
           kind: "turn-completed",

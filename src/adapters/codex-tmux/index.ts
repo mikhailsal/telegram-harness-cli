@@ -13,9 +13,13 @@ import type {
 import { liveProcess } from "../pane-process.ts";
 import { findRollout, rolloutIdentity } from "./files.ts";
 import { isCleanBusyPane, isExpectedPaste, parsePane } from "./pane.ts";
-import { isAbort, readRollout } from "./rollout.ts";
+import { isAbort, readRollout, replayRollout } from "./rollout.ts";
 import { reopenPane } from "./reopen.ts";
-import { validateDescriptor, validateSaved } from "./restore.ts";
+import {
+  validateDescriptor,
+  validateRollout,
+  validateSaved,
+} from "./restore.ts";
 import { stopBackgroundTerminals } from "./terminals.ts";
 import { TmuxRunner, type PaneIdentity } from "../tmux-runner.ts";
 import { codexLaunch, startPane } from "./launch.ts";
@@ -242,16 +246,11 @@ export class CodexTmuxAdapter implements HarnessAdapter {
   async reconcile(cursor = "0"): Promise<AdapterEvent[]> {
     await this.discoverRollout();
     if (!this.rollout) return [];
+    await validateRollout(this.options, this.snapshot());
     // A turn that the bridge itself closed has no position in the rollout.
     const offset = /^\d+$/u.test(cursor) ? Number(cursor) : this.offset;
-    const events: AdapterEvent[] = [];
-    let current = offset;
-    for (;;) {
-      const result = await readRollout(this.rollout, this.localId, current);
-      events.push(...result.events.map((event) => this.correlate(event)));
-      if (result.offset === current) return events;
-      current = result.offset;
-    }
+    const events = await replayRollout(this.rollout, this.localId, offset);
+    return events.map((event) => this.correlate(event));
   }
   private correlate(event: AdapterEvent): AdapterEvent {
     if (event.kind !== "input") return event;

@@ -3,6 +3,7 @@ import {
   type AdapterEvent,
   type HarnessAdapter,
 } from "../adapters/contract.js";
+import { CodexTmuxAdapter } from "../adapters/codex-tmux/index.js";
 import { liveProcess } from "../adapters/pane-process.js";
 import type { Store } from "../store/index.js";
 import {
@@ -11,8 +12,6 @@ import {
   type CodexDescriptor,
 } from "./codex-adapters.js";
 import type { HarnessContext } from "./contract.js";
-
-type SavedPane = Extract<CodexDescriptor, { kind: "tmux" }>;
 
 /** codex.adapter changed while a task of the previous mode was running. */
 export class CodexModeBusyError extends Error {
@@ -57,41 +56,49 @@ async function endPrevious(
   context: HarnessContext,
   saved: CodexDescriptor,
 ): Promise<AdapterEvent[]> {
-  if (saved.kind === "tmux") return endPane(context, saved);
-  // A task ends with its pane, but the Codex daemon would keep running it.
-  if (isBusy(context.store)) throw new CodexModeBusyError(saved.kind);
-  return [];
-}
-
-async function endPane(
-  context: HarnessContext,
-  saved: SavedPane,
-): Promise<AdapterEvent[]> {
-  const unseenEvents = (previous: Previous): Promise<AdapterEvent[]> => {
-    const cursor = context.store.getCursor("adapter-cursor");
-    return previous.reconcile(cursor === "" ? undefined : cursor);
-  };
-  // The session is over: a rollout that cannot be read must not hold up the
-  // new one, and its turns are then reported as interrupted.
-  if (!(await liveProcess(saved.descriptor.identity)))
-    return withPrevious(context, saved, unseenEvents).catch(() => []);
-  if (isBusy(context.store)) throw new CodexModeBusyError(saved.kind);
+  const { store } = context;
+  if (
+    saved.kind === "tmux" &&
+    !(await liveProcess(saved.descriptor.identity))
+  ) {
+    // The task is over with its pane, whatever the store says. A rollout that
+    // cannot be read must not hold up the new session.
+    return withPrevious(context, saved, (previous) =>
+      unseenEvents(store, previous),
+    ).catch(() => []);
+  }
+  // The Codex daemon would keep running the task without the bridge.
+  if (isBusy(store)) throw new CodexModeBusyError(saved.kind);
   return withPrevious(context, saved, async (previous) => {
-    const unseen = await unseenEvents(previous);
-    if (runsUnseenTask(context.store, unseen))
-      throw new CodexModeBusyError(saved.kind);
-    await previous.terminateSession();
+    const unseen = await unseenEvents(store, previous);
+    if (runsUnseenTask(store, unseen)) throw new CodexModeBusyError(saved.kind);
+    if (previous instanceof CodexTmuxAdapter) await previous.terminateSession();
     return unseen;
+  }).catch((error: unknown) => {
+    // The owner may leave the daemon because it does not answer.
+    if (saved.kind === "tmux" || error instanceof CodexModeBusyError)
+      throw error;
+    return [];
   });
 }
 
-type Previous = Awaited<ReturnType<typeof tmuxAdapter>>;
+function unseenEvents(
+  store: Store,
+  previous: HarnessAdapter,
+): Promise<AdapterEvent[]> {
+  const cursor = store.getCursor("adapter-cursor");
+  return previous.reconcile(cursor === "" ? undefined : cursor);
+}
+
 async function withPrevious<T>(
   context: HarnessContext,
-  saved: SavedPane,
-  action: (previous: Previous) => Promise<T>,
+  saved: CodexDescriptor,
+  action: (previous: HarnessAdapter) => Promise<T>,
 ): Promise<T> {
-  const previous = await tmuxAdapter(context, saved);
+  const previous =
+    saved.kind === "tmux"
+      ? await tmuxAdapter(context, saved)
+      : protocolAdapter(context, saved.sessionId);
   try {
     return await action(previous);
   } finally {
@@ -99,7 +106,7 @@ async function withPrevious<T>(
   }
 }
 
-/** The owner started a task in the terminal while the bridge was off. */
+/** The owner started a task in Codex itself while the bridge was off. */
 function runsUnseenTask(store: Store, events: AdapterEvent[]): boolean {
   let running: string | undefined;
   for (const { kind, turnId } of events) {

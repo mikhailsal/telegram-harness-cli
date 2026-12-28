@@ -168,3 +168,19 @@ export async function readRollout(
 export function isAbort(event: AdapterEvent): boolean {
   return event.kind === "turn-completed" && event.outcome === "interrupted";
 }
+
+/** Everything from the offset to the end of the rollout. */
+export async function replayRollout(
+  path: string,
+  sessionId: string,
+  offset: number,
+): Promise<AdapterEvent[]> {
+  const events: AdapterEvent[] = [];
+  let current = offset;
+  for (;;) {
+    const result = await readRollout(path, sessionId, current);
+    events.push(...result.events);
+    if (result.offset === current) return events;
+    current = result.offset;
+  }
+}

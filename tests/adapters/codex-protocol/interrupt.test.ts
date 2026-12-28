@@ -22,21 +22,11 @@ it("ends the shell commands of the thread after the turn", async () => {
     ["thread/backgroundTerminals/clean", { threadId: "thread" }],
   ]);
 });
-it("accepts a Codex that cannot clean background terminals", async () => {
-  const { transport, call } = setup();
-  call
-    .mockResolvedValueOnce({})
-    .mockRejectedValueOnce(
-      new RpcError(
-        "Invalid request: unknown variant `thread/backgroundTerminals/clean`, expected one of `initialize`",
-        -32600,
-      ),
-    );
-  await expect(
-    interruptTurn(transport, "thread", "turn"),
-  ).resolves.toBeUndefined();
-});
 it.each([
+  new RpcError(
+    "Invalid request: unknown variant `thread/backgroundTerminals/clean`",
+    -32600,
+  ),
   new RpcError("thread not found: thread", -32600),
   new RpcError("internal error", -32603),
   new DisconnectedError(),
