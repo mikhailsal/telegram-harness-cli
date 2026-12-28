@@ -86,7 +86,6 @@ export class Supervisor {
     if (stopped(this.ctx.signal)) throw new Error("Runtime stopped");
     await sendWelcome(this.ctx);
     if (stopped(this.ctx.signal)) throw new Error("Runtime stopped");
-    this.ctx.adapterReady = true;
     // The replay may add a turn from the terminal, or complete a known one.
     const reopened =
       this.ctx.store.getCursor(reopenedCursor) === this.ctx.sessionId;
@@ -194,6 +193,8 @@ export class Supervisor {
       return { adapter, replay };
     } catch (error) {
       if (!this.sessionLost(error)) throw error;
+      if (error instanceof SessionEndedError)
+        for (const event of error.unseen) await this.engine.event(event);
       await this.clearLostTurns(error);
       const prior = this.ctx.sessionId;
       const replacement = await this.options.freshFactory(this.ctx);

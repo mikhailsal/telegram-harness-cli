@@ -2,7 +2,10 @@ import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it } from "vitest";
-import type { HarnessAdapter } from "../../src/adapters/contract.js";
+import {
+  CommandsNotStoppedError,
+  type HarnessAdapter,
+} from "../../src/adapters/contract.js";
 import { run, type CliDependencies } from "../../src/cli/main.js";
 import { openStore } from "../../src/store/index.js";
 
@@ -221,40 +224,47 @@ it("checks the bot token in doctor and omits it from Codex and tmux children", a
   );
 });
 
-it("interrupts only the identified active turn before attaching", async () => {
-  const writable = openStore(join(directory, ".thc", "store.db"));
-  writable.transitionTurn("private-turn", "queued", "active", {
-    externalTurnId: "external-turn",
-  });
-  writable.close();
-  const events: string[] = [];
-  const adapter: HarnessAdapter = {
-    capabilities: new Set(["attach", "reconcile", "interrupt"]),
-    newSession: () => Promise.resolve({ id: "unused" }),
-    submit: () => Promise.resolve({}),
-    observe: async function* () {
-      await Promise.resolve();
-      yield* [];
-    },
-    approve: () => Promise.resolve(),
-    reconcile: () => {
-      events.push("reconcile");
-      return Promise.resolve([]);
-    },
-    interrupt: (id) => {
-      events.push(id);
-      const db = openStore(join(directory, ".thc", "store.db"));
-      db.transitionTurn("private-turn", "active", "interrupted");
-      db.close();
-      return Promise.resolve();
-    },
-    attach: () => Promise.resolve({ command: "tmux", args: ["attach"] }),
-    close: () => Promise.resolve(),
-  };
-  deps.openAdapter = () => Promise.resolve(adapter);
-  expect(await run(["attach", "--now"], deps)).toBe(0);
-  expect(events).toEqual(["reconcile", "external-turn"]);
-});
+it.each([
+  [undefined, ""],
+  [new CommandsNotStoppedError(new Error("busy")), "may still be running"],
+])(
+  "interrupts only the identified active turn before attaching, %s",
+  async (failure, warning) => {
+    const writable = openStore(join(directory, ".thc", "store.db"));
+    writable.transitionTurn("private-turn", "queued", "active", {
+      externalTurnId: "external-turn",
+    });
+    writable.close();
+    const events: string[] = [];
+    const adapter: HarnessAdapter = {
+      capabilities: new Set(["attach", "reconcile", "interrupt"]),
+      newSession: () => Promise.resolve({ id: "unused" }),
+      submit: () => Promise.resolve({}),
+      observe: async function* () {
+        await Promise.resolve();
+        yield* [];
+      },
+      approve: () => Promise.resolve(),
+      reconcile: () => {
+        events.push("reconcile");
+        return Promise.resolve([]);
+      },
+      interrupt: (id) => {
+        events.push(id);
+        const db = openStore(join(directory, ".thc", "store.db"));
+        db.transitionTurn("private-turn", "active", "interrupted");
+        db.close();
+        return failure ? Promise.reject(failure) : Promise.resolve();
+      },
+      attach: () => Promise.resolve({ command: "tmux", args: ["attach"] }),
+      close: () => Promise.resolve(),
+    };
+    deps.openAdapter = () => Promise.resolve(adapter);
+    expect(await run(["attach", "--now"], deps)).toBe(0);
+    expect(events).toEqual(["reconcile", "external-turn"]);
+    expect(errors).toContain(warning);
+  },
+);
 
 it("rejects attach interruption if the active turn has no verified external ID", async () => {
   const db = openStore(join(directory, ".thc", "store.db"));

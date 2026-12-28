@@ -19,6 +19,7 @@ import type { CommandDelivery } from "./commands.js";
 import { AdapterEvents, activeTurn, queueRequestSummaries } from "./events.js";
 import { withOwner } from "./request-owner.js";
 import { recordReaction } from "./interactions.js";
+import { interruptTurn } from "./interrupt.js";
 import { answerQuestion } from "./question-answer.js";
 import {
   collectMessages,
@@ -107,6 +108,8 @@ export class TurnEngine {
     lost: () => AdapterEvent[] = () => [],
   ): Promise<void> {
     return this.serial(async () => {
+      // Not earlier: an action still in the queue would send a new turn first.
+      this.ctx.adapterReady = true;
       this.replayedRequests.clear();
       for (const event of events) await this.apply(event);
       for (const event of lost()) await this.apply(event);
@@ -324,7 +327,7 @@ export class TurnEngine {
     externalId: string,
   ): Promise<void> {
     try {
-      await this.ctx.adapter.interrupt(externalId);
+      await interruptTurn(this.ctx, turn.id, externalId);
     } catch (error) {
       if (!(error instanceof ClaudeProcessCleanupError)) throw error;
       const session = this.ctx.store.getSession(this.ctx.sessionId);
@@ -375,7 +378,7 @@ export class TurnEngine {
       const externalId = this.ctx.store.getCursor(key);
       if (!externalId) continue;
       try {
-        await this.ctx.adapter.interrupt(externalId);
+        await interruptTurn(this.ctx, turn.id, externalId);
         this.ctx.store.setCursor(key, "");
       } catch {
         this.ctx.log("secret_interrupt_failed", { code: "unconfirmed" });

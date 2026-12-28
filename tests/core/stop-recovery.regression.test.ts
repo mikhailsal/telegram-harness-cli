@@ -1,4 +1,5 @@
 import { afterEach, expect, it, vi } from "vitest";
+import { CommandsNotStoppedError } from "../../src/adapters/contract.js";
 import { ClaudeProcessCleanupError } from "../../src/adapters/claudecode/process.js";
 import { TelegramChannel, TransientManager } from "../../src/channels/index.js";
 import { Delivery } from "../../src/core/delivery.js";
@@ -148,6 +149,38 @@ it("retains and retries cancelled-preview cleanup after Telegram retry_after", a
     expect(f.store.getCursor(`status-draft/${f.id}`)).toBe("");
     expect(f.interrupt).toHaveBeenCalledTimes(1);
     expect(f.store.listOutbox(["pending", "sent"])).toHaveLength(0);
+  } finally {
+    await f.engine.close();
+    f.store.close();
+  }
+});
+
+it("says that a stopped Codex command may still run", async () => {
+  const f = setup();
+  const log = vi.fn();
+  f.context.log = log;
+  f.interrupt.mockRejectedValueOnce(
+    new CommandsNotStoppedError(new Error("still running")),
+  );
+  try {
+    await f.engine.accept([f.command], 2);
+    expect(f.store.getCursor("stop-pending")).toBe("0");
+    await f.engine.event({
+      kind: "turn-completed",
+      sessionId: "s",
+      turnId: "turn",
+      correlationId: f.id,
+      cursor: "turn/end",
+      outcome: "interrupted",
+    });
+    expect(f.interrupt).toHaveBeenCalledTimes(1);
+    expect(f.store.getTurn(f.id)).toMatchObject({ status: "cancelled" });
+    const replies = f.store.messagesForTurn(f.id);
+    expect(replies).toHaveLength(1);
+    expect(replies[0]?.text).toContain("could not confirm");
+    expect(log).toHaveBeenCalledWith("stop.command-not-stopped", {
+      turn: f.id,
+    });
   } finally {
     await f.engine.close();
     f.store.close();

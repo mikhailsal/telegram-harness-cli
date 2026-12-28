@@ -12,6 +12,7 @@ import {
   channel,
   config,
   directory,
+  event,
   FakeAdapter,
   FakeChannel,
   inspect,
@@ -144,6 +145,41 @@ it("ends a terminal turn that only the replay reveals", async () => {
     await stop();
   }
 });
+it("keeps a message that arrives while the agent process starts", async () => {
+  seed((db) => {
+    db.transitionTurn("active", "active", "completed", {});
+    db.putTransient({
+      id: "card",
+      kind: "command",
+      chatId: "7",
+      createdAt: at,
+      expiresAt: null,
+    });
+    db.setTransientMessage("card", 40, at);
+  });
+  const adapter = new Reopened();
+  const started = Promise.withResolvers<boolean>();
+  adapter.reopen.mockReturnValue(started.promise);
+  const { fake, stop } = run(adapter);
+  const removed = Promise.withResolvers<undefined>();
+  const remove = vi
+    .spyOn(fake, "delete")
+    .mockImplementation(() => removed.promise);
+  fake.updates.push(event);
+  try {
+    // Telegram has not answered yet when the agent becomes ready.
+    await waitFor(() => remove.mock.calls.length > 0);
+    started.resolve(true);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    removed.resolve(undefined);
+    await waitFor(() => fake.deliveries.length > 0);
+    expect(fake.deliveries).toEqual(["visible answer"]);
+    expect(inspect((db) => db.listTurns(["interrupted"]))).toEqual([]);
+  } finally {
+    removed.resolve(undefined);
+    await stop();
+  }
+});
 it("still closes the lost turns when the first reconnection fails after the restart", async () => {
   seed();
   const adapter = new Reopened();
@@ -169,6 +205,30 @@ it("replaces a session that has ended together with its recent turn", async () =
   try {
     await waitFor(() => fresh.sessions === 1 && status() === "interrupted");
     await waitFor(() => inspect((db) => db.getSession("s")?.endedAt) !== null);
+  } finally {
+    await stop();
+  }
+});
+it("delivers an answer of the ended session that the bridge had not seen", async () => {
+  seed();
+  const adapter = new Reopened();
+  adapter.reopen.mockRejectedValue(
+    new SessionEndedError("mode has changed", [
+      {
+        kind: "turn-completed",
+        sessionId: "thread",
+        turnId: "old-active",
+        cursor: "20",
+        text: "late answer",
+      },
+    ]),
+  );
+  const fresh = new FakeAdapter("next");
+  const { fake, stop } = run(adapter, fresh);
+  try {
+    await waitFor(() => fresh.sessions === 1 && fake.deliveries.length > 0);
+    expect(fake.deliveries).toEqual(["late answer"]);
+    expect(status()).toBe("completed");
   } finally {
     await stop();
   }

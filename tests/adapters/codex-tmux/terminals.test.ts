@@ -1,5 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { afterEach, expect, it, vi } from "vitest";
+import { CommandsNotStoppedError } from "../../../src/adapters/contract.ts";
 import { stopBackgroundTerminals } from "../../../src/adapters/codex-tmux/terminals.ts";
 import { TmuxRunner } from "../../../src/adapters/tmux-runner.ts";
 
@@ -47,11 +48,15 @@ it("ends the commands an interrupted turn left running", async () => {
   expect(type.mock.calls).toEqual([[identity, "/stop"]]);
   expect(key.mock.calls).toEqual([[identity, "Enter"]]);
 });
-it("types nothing when no command is left", async () => {
-  const { stop, type, key } = await pane("empty", "empty", "empty");
+it("does not wait for Codex to report the commands", async () => {
+  const { stop, type, key } = await pane(
+    "empty",
+    "background-stop-typed",
+    "empty",
+  );
   await stop();
-  expect(type).not.toHaveBeenCalled();
-  expect(key).not.toHaveBeenCalled();
+  expect(type.mock.calls).toEqual([[identity, "/stop"]]);
+  expect(key.mock.calls).toEqual([[identity, "Enter"]]);
 });
 it("reports commands that keep running after /stop", async () => {
   const { stop } = await pane(
@@ -59,7 +64,11 @@ it("reports commands that keep running after /stop", async () => {
     "background-stop-typed",
     "background-terminal",
   );
-  await expect(stop(10)).rejects.toThrow("still running");
+  await expect(stop(10)).rejects.toEqual(
+    new CommandsNotStoppedError(
+      new Error("Codex background commands are still running"),
+    ),
+  );
 });
 it("does not press Enter on a composer that shows something else", async () => {
   vi.useFakeTimers({ toFake: ["Date"] });
@@ -68,7 +77,9 @@ it("does not press Enter on a composer that shows something else", async () => {
     "typed",
     "background-stopped",
   );
-  const stopped = expect(stop()).rejects.toThrow("does not show the typed");
+  const stopped = expect(stop()).rejects.toBeInstanceOf(
+    CommandsNotStoppedError,
+  );
   await vi.waitFor(() => {
     expect(type).toHaveBeenCalled();
   });

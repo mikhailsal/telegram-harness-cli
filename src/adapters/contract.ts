@@ -173,9 +173,21 @@ export class InputNotSentError extends Error {
 }
 /** The saved session and its unfinished turns are over; a new one replaces it. */
 export class SessionEndedError extends Error {
-  constructor(message: string) {
+  /** What the session did that the bridge has not seen. */
+  readonly unseen: AdapterEvent[];
+  constructor(message: string, unseen: AdapterEvent[] = []) {
     super(message);
     this.name = "SessionEndedError";
+    this.unseen = unseen;
+  }
+}
+/** interrupt() ended the turn, but a command it started may still run. */
+export class CommandsNotStoppedError extends Error {
+  constructor(cause: unknown) {
+    super("The task has stopped, but its command may still be running", {
+      cause,
+    });
+    this.name = "CommandsNotStoppedError";
   }
 }
 export interface LiveRequest {

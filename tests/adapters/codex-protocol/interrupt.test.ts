@@ -1,4 +1,5 @@
 import { expect, it, vi } from "vitest";
+import { CommandsNotStoppedError } from "../../../src/adapters/contract.ts";
 import { interruptTurn } from "../../../src/adapters/codex-protocol/interrupt.ts";
 import {
   DisconnectedError,
@@ -25,10 +26,26 @@ it("accepts a Codex that cannot clean background terminals", async () => {
   const { transport, call } = setup();
   call
     .mockResolvedValueOnce({})
-    .mockRejectedValueOnce(new RpcError("unknown method", -32600));
+    .mockRejectedValueOnce(
+      new RpcError(
+        "Invalid request: unknown variant `thread/backgroundTerminals/clean`, expected one of `initialize`",
+        -32600,
+      ),
+    );
   await expect(
     interruptTurn(transport, "thread", "turn"),
   ).resolves.toBeUndefined();
+});
+it.each([
+  new RpcError("thread not found: thread", -32600),
+  new RpcError("internal error", -32603),
+  new DisconnectedError(),
+])("reports commands that may still run after %s", async (cause) => {
+  const { transport, call } = setup();
+  call.mockResolvedValueOnce({}).mockRejectedValueOnce(cause);
+  await expect(interruptTurn(transport, "thread", "turn")).rejects.toEqual(
+    new CommandsNotStoppedError(cause),
+  );
 });
 it("reports a refused interrupt and a lost connection", async () => {
   const { transport, call } = setup();
@@ -36,9 +53,9 @@ it("reports a refused interrupt and a lost connection", async () => {
   await expect(interruptTurn(transport, "thread", "turn")).rejects.toThrow(
     "no active turn",
   );
-  expect(call).toHaveBeenCalledTimes(1);
-  call.mockResolvedValueOnce({}).mockRejectedValueOnce(new DisconnectedError());
+  call.mockRejectedValueOnce(new DisconnectedError());
   await expect(
     interruptTurn(transport, "thread", "turn"),
   ).rejects.toBeInstanceOf(DisconnectedError);
+  expect(call).toHaveBeenCalledTimes(2);
 });

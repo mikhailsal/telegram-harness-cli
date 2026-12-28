@@ -1,5 +1,6 @@
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { CommandsNotStoppedError } from "../adapters/contract.js";
 import { Store } from "../store/index.js";
 import { withoutBotToken, type Config } from "../core/config.js";
 import { harnessDefinition } from "../harnesses/registry.js";
@@ -122,11 +123,28 @@ async function runAgyTui(
   );
 }
 
+type OpenAdapter = NonNullable<CliDependencies["openAdapter"]>;
+type Adapter = Awaited<ReturnType<OpenAdapter>>;
+async function interruptNow(
+  adapter: Adapter,
+  turnId: string,
+  deps: CliDependencies,
+): Promise<void> {
+  try {
+    await adapter.interrupt(turnId);
+  } catch (error) {
+    if (!(error instanceof CommandsNotStoppedError)) throw error;
+    // The terminal that opens next shows what still runs.
+    deps.stderr(`${error.message}.\n`);
+  }
+}
+
 async function waitForTurn(
   store: Store,
-  adapter: Awaited<ReturnType<NonNullable<CliDependencies["openAdapter"]>>>,
+  adapter: Adapter,
   args: Arguments,
   timeout: number,
+  deps: CliDependencies,
 ): Promise<void> {
   const deadline = Date.now() + timeout * 1000;
   let active = store.listTurns(["submitting", "active", "uncertain"]);
@@ -139,7 +157,7 @@ async function waitForTurn(
         "Wait for the turn or use thc status",
         4,
       );
-    await adapter.interrupt(turn.externalTurnId);
+    await interruptNow(adapter, turn.externalTurnId, deps);
   }
   while (active.length) {
     if (Date.now() >= deadline)
@@ -189,7 +207,13 @@ export async function attach(
     try {
       if (!tmuxAgy) {
         await adapter.reconcile(store.getCursor("adapter-cursor"));
-        await waitForTurn(store, adapter, args, config.attach_wait_timeout);
+        await waitForTurn(
+          store,
+          adapter,
+          args,
+          config.attach_wait_timeout,
+          deps,
+        );
       }
       const target = await adapter.attach();
       await deps.exec(target.command, target.args, {

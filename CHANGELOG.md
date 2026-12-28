@@ -10,7 +10,8 @@ in [older releases](docs/changelog-archive.md).
 
 - `/stop` ends the shell command Codex was running. It used to stop only the
   answer, and the command went on in the background. Commands that earlier
-  tasks of the same conversation left running end too.
+  tasks of the same conversation left running end too. If the bridge cannot
+  confirm that they ended, the bot says so.
 - In Codex tmux mode the conversation continues after the bridge or the
   computer restarts. The bridge used to reconnect without end. A task that the
   restart cut off is reported as interrupted.

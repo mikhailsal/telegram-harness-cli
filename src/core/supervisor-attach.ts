@@ -1,6 +1,7 @@
 import type { RuntimeContext } from "./context.js";
 import type { TurnEngine } from "./engine.js";
 import { offlineAdapter } from "./runtime-util.js";
+import { interruptTurn } from "./interrupt.js";
 
 /** Serializes ACP opening with the exclusive Antigravity TUI handoff. */
 export class SupervisorAttach {
@@ -64,7 +65,7 @@ export class SupervisorAttach {
       "uncertain",
     ])) {
       if (turn.externalTurnId)
-        await this.ctx.adapter.interrupt(turn.externalTurnId);
+        await interruptTurn(this.ctx, turn.id, turn.externalTurnId);
     }
   }
 }

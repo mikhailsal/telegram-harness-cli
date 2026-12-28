@@ -1,4 +1,5 @@
 import { setTimeout as sleep } from "node:timers/promises";
+import { CommandsNotStoppedError } from "../contract.ts";
 import type { PaneIdentity, TmuxRunner } from "../tmux-runner.ts";
 import { hasBackgroundTerminals, isTypedCommand, parsePane } from "./pane.ts";
 import { waitForEmptyComposer } from "./ui.ts";
@@ -17,10 +18,18 @@ export interface PaneAccess {
 export async function stopBackgroundTerminals(
   access: PaneAccess,
 ): Promise<void> {
+  try {
+    await typeStop(access);
+  } catch (error) {
+    throw new CommandsNotStoppedError(error);
+  }
+}
+
+// Typed each time: the status line that names the commands may appear late,
+// and /stop does nothing when no command runs.
+async function typeStop(access: PaneAccess): Promise<void> {
   const { runner, identity, cwd, timeoutMs, pollMs } = access;
   await waitForEmptyComposer(runner, identity, cwd, timeoutMs, pollMs);
-  // The status line may appear shortly after the composer.
-  if (!(await shows(access, hasBackgroundTerminals, 1000))) return;
   await runner.type(identity, command);
   if (!(await shows(access, (pane) => isTypedCommand(pane, command), 5000)))
     throw new Error("Codex composer does not show the typed command");

@@ -3,7 +3,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { CodexTmuxAdapter } from "../../src/adapters/codex-tmux/index.js";
-import { SessionEndedError } from "../../src/adapters/contract.js";
+import {
+  SessionEndedError,
+  type AdapterEvent,
+} from "../../src/adapters/contract.js";
 import * as paneProcess from "../../src/adapters/pane-process.js";
 import { openAdapter } from "../../src/core/adapter.js";
 import { parseConfig } from "../../src/core/config.js";
@@ -61,7 +64,20 @@ function startTurn(): void {
   });
   store.transitionTurn("t", "queued", "submitting");
 }
-function previousPane(alive: boolean) {
+const started = (turnId: string): AdapterEvent => ({
+  kind: "turn-started",
+  sessionId: "thread",
+  turnId,
+  cursor: "10",
+});
+const finished: AdapterEvent = {
+  kind: "turn-completed",
+  sessionId: "thread",
+  turnId: "typed",
+  cursor: "20",
+  text: "answer",
+};
+function previousPane(alive: boolean, replay: AdapterEvent[] = []) {
   vi.spyOn(paneProcess, "liveProcess").mockResolvedValue(alive);
   const previous = new CodexTmuxAdapter({
     cwd: directory,
@@ -73,8 +89,9 @@ function previousPane(alive: boolean) {
   const terminate = vi
     .spyOn(previous, "terminateSession")
     .mockResolvedValue(undefined);
+  const reconcile = vi.spyOn(previous, "reconcile").mockResolvedValue(replay);
   vi.spyOn(CodexTmuxAdapter, "restore").mockResolvedValue(previous);
-  return terminate;
+  return Object.assign(terminate, { reconcile });
 }
 
 it("ends an idle session of the other mode", async () => {
@@ -113,5 +130,51 @@ it("gives up a task whose terminal has already ended", async () => {
   const adapter = await change(tmux(), "protocol");
   await expect(adapter.reopen?.()).rejects.toBeInstanceOf(SessionEndedError);
   expect(terminate).not.toHaveBeenCalled();
+  await adapter.close();
+});
+it.each([true, false])(
+  "hands over an answer the bridge has not seen, live pane: %s",
+  async (alive) => {
+    store.setCursor("adapter-cursor", "5");
+    const terminate = previousPane(alive, [started("typed"), finished]);
+    const adapter = await change(tmux(), "protocol");
+    await expect(adapter.reopen?.()).rejects.toMatchObject({
+      name: "SessionEndedError",
+      unseen: [started("typed"), finished],
+    });
+    expect(terminate.reconcile).toHaveBeenCalledWith("5");
+    expect(terminate).toHaveBeenCalledTimes(alive ? 1 : 0);
+    await adapter.close();
+  },
+);
+it("keeps the terminal while a task typed there is running", async () => {
+  const terminate = previousPane(true, [started("typed")]);
+  const adapter = await change(tmux(), "protocol");
+  await expect(adapter.reopen?.()).rejects.toEqual(
+    new CodexModeBusyError("tmux"),
+  );
+  expect(terminate).not.toHaveBeenCalled();
+  await adapter.close();
+});
+it("does not wait for a task that ended with an earlier terminal", async () => {
+  startTurn();
+  store.transitionTurn("t", "submitting", "active", {
+    externalTurnId: "typed",
+  });
+  store.transitionTurn("t", "active", "interrupted");
+  const terminate = previousPane(true, [started("typed")]);
+  const adapter = await change(tmux(), "protocol");
+  await expect(adapter.reopen?.()).rejects.toBeInstanceOf(SessionEndedError);
+  expect(terminate).toHaveBeenCalledTimes(1);
+  await adapter.close();
+});
+it("changes the mode although the old rollout cannot be read", async () => {
+  const { reconcile } = previousPane(false);
+  reconcile.mockRejectedValue(new Error("unreadable"));
+  const adapter = await change(tmux(), "protocol");
+  await expect(adapter.reopen?.()).rejects.toMatchObject({
+    name: "SessionEndedError",
+    unseen: [],
+  });
   await adapter.close();
 });
