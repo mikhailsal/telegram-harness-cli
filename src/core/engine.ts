@@ -101,10 +101,15 @@ export class TurnEngine {
       this.statuses.refresh();
     });
   }
-  recover(events: AdapterEvent[]): Promise<void> {
+  /** `lost` ends the turns still open after the replay, before a new one. */
+  recover(
+    events: AdapterEvent[],
+    lost: () => AdapterEvent[] = () => [],
+  ): Promise<void> {
     return this.serial(async () => {
       this.replayedRequests.clear();
       for (const event of events) await this.apply(event);
+      for (const event of lost()) await this.apply(event);
       forgetExpectedCompaction(this.ctx);
       await this.events.repairFollowups();
       const state = this.ctx.adapter.pendingState

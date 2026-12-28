@@ -117,6 +117,33 @@ it("keeps an answer that was finished before the agent process ended", async () 
     await stop();
   }
 });
+it("ends a terminal turn that only the replay reveals", async () => {
+  seed((db) => {
+    db.transitionTurn("active", "active", "completed", {});
+  });
+  const adapter = new Reopened();
+  adapter.replay = [
+    {
+      kind: "turn-started",
+      sessionId: "thread",
+      turnId: "typed-in-terminal",
+      cursor: "10",
+    },
+  ];
+  const { stop } = run(adapter);
+  const typed = () =>
+    inspect(
+      (db) =>
+        db
+          .listTurns(["active", "interrupted"])
+          .find((turn) => turn.externalTurnId === "typed-in-terminal")?.status,
+    );
+  try {
+    await waitFor(() => typed() === "interrupted");
+  } finally {
+    await stop();
+  }
+});
 it("still closes the lost turns when the first reconnection fails after the restart", async () => {
   seed();
   const adapter = new Reopened();
