@@ -147,17 +147,7 @@ it.each(["busy", "busy-dynamic-header"])(
       key.mockImplementation(async (_identity, name) => {
         capture.mockResolvedValue(await screen("empty"));
         if (name === "Enter") return;
-        await appendFile(
-          path,
-          JSON.stringify({
-            type: "event_msg",
-            payload: {
-              type: "turn_aborted",
-              turn_id: "turn-1",
-              reason: "interrupted",
-            },
-          }) + "\n",
-        );
+        await appendAbort(path);
       });
       await expect(adapter.interrupt("other-turn")).rejects.toThrow(
         "not active",
@@ -183,6 +173,14 @@ it.each(["busy", "busy-dynamic-header"])(
   },
 );
 
+async function appendAbort(path: string): Promise<void> {
+  const payload = {
+    type: "turn_aborted",
+    turn_id: "turn-1",
+    reason: "interrupted",
+  };
+  await appendFile(path, JSON.stringify({ type: "event_msg", payload }) + "\n");
+}
 async function writeStartedRollout(
   path: string,
   cwd: string,

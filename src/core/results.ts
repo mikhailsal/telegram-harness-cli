@@ -33,7 +33,7 @@ export function stopNotice(
 ): string {
   if (event?.errorCode === "processCleanupFailed")
     return completionText(ctx, turn, event, "failed");
-  if (!commandMayRun(ctx, turn.id)) return "";
+  if (!commandMayRun(ctx, turn.externalTurnId)) return "";
   return catalog[ctx.store.getCursor("language") === "ru" ? "ru" : "en"]
     .commandNotStopped;
 }

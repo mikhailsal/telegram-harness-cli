@@ -165,6 +165,8 @@ it("says that a stopped Codex command may still run", async () => {
   try {
     await f.engine.accept([f.command], 2);
     expect(f.store.getCursor("stop-pending")).toBe("0");
+    // Messages added to the running turn share the Codex ID, not the own one.
+    expect(f.store.getCursor("command-not-stopped/turn")).toBe("1");
     await f.engine.event({
       kind: "turn-completed",
       sessionId: "s",

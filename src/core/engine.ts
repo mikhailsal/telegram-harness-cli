@@ -376,7 +376,8 @@ export class TurnEngine {
     for (const turn of this.ctx.store.listTurns(["failed"])) {
       const key = `secret-interrupt/${turn.id}`;
       const externalId = this.ctx.store.getCursor(key);
-      if (!externalId) continue;
+      // The adapter cannot reach a turn of an earlier session.
+      if (!externalId || turn.sessionId !== this.ctx.sessionId) continue;
       try {
         await interruptTurn(this.ctx, turn.id, externalId);
         this.ctx.store.setCursor(key, "");

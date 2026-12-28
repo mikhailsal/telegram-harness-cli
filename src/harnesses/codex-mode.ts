@@ -3,9 +3,10 @@ import {
   type AdapterEvent,
   type HarnessAdapter,
 } from "../adapters/contract.js";
+import { ProtocolAdapter } from "../adapters/codex-protocol/index.js";
 import { CodexTmuxAdapter } from "../adapters/codex-tmux/index.js";
 import { liveProcess } from "../adapters/pane-process.js";
-import type { Store } from "../store/index.js";
+import type { Store, Turn } from "../store/index.js";
 import {
   protocolAdapter,
   tmuxAdapter,
@@ -67,18 +68,19 @@ async function endPrevious(
       unseenEvents(store, previous),
     ).catch(() => []);
   }
-  // The Codex daemon would keep running the task without the bridge.
-  if (isBusy(store)) throw new CodexModeBusyError(saved.kind);
   return withPrevious(context, saved, async (previous) => {
-    const unseen = await unseenEvents(store, previous);
-    if (runsUnseenTask(store, unseen)) throw new CodexModeBusyError(saved.kind);
+    const unseen = await unseenEvents(store, previous).catch(
+      (error: unknown) => {
+        // The owner may leave a daemon that does not answer.
+        if (saved.kind === "tmux" && !isBusy(store, [])) throw error;
+        return [];
+      },
+    );
+    // The Codex daemon would keep running the task without the bridge.
+    if (isBusy(store, unseen) || runsUnseenTask(store, unseen))
+      throw new CodexModeBusyError(saved.kind);
     if (previous instanceof CodexTmuxAdapter) await previous.terminateSession();
     return unseen;
-  }).catch((error: unknown) => {
-    // The owner may leave the daemon because it does not answer.
-    if (saved.kind === "tmux" || error instanceof CodexModeBusyError)
-      throw error;
-    return [];
   });
 }
 
@@ -87,7 +89,10 @@ function unseenEvents(
   previous: HarnessAdapter,
 ): Promise<AdapterEvent[]> {
   const cursor = store.getCursor("adapter-cursor");
-  return previous.reconcile(cursor === "" ? undefined : cursor);
+  // The daemon returns its whole history anyway, and the engine skips what it
+  // has seen. A cursor the bridge made up itself is not in that history.
+  const whole = cursor === "" || previous instanceof ProtocolAdapter;
+  return previous.reconcile(whole ? undefined : cursor);
 }
 
 async function withPrevious<T>(
@@ -123,9 +128,32 @@ function runsUnseenTask(store: Store, events: AdapterEvent[]): boolean {
   );
 }
 
-function isBusy(store: Store): boolean {
+/** The bridge knows of a task, and the replayed events do not end it. */
+function isBusy(store: Store, events: AdapterEvent[]): boolean {
+  const ended = endedTurns(events);
+  const open = (turn: Turn | undefined): boolean =>
+    !turn || !(ended.has(turn.id) || ended.has(turn.externalTurnId));
+  // A task that asked for a secret has failed here, but may still run in Codex.
+  const unstopped = store
+    .listTurns(["failed"])
+    .filter((turn) => store.getCursor(`secret-interrupt/${turn.id}`));
   return (
-    store.listTurns(["submitting", "active", "uncertain"]).length > 0 ||
-    store.listRequests(["pending", "answering"]).length > 0
+    [
+      ...store.listTurns(["submitting", "active", "uncertain"]),
+      ...unstopped,
+    ].some(open) ||
+    store
+      .listRequests(["pending", "answering"])
+      .some((request) => open(store.getTurn(request.turnId)))
   );
+}
+
+/** Codex IDs of the turns that ended, and the bridge's own IDs for them. */
+function endedTurns(events: AdapterEvent[]): Set<string | null> {
+  const ended = new Set<string | null>();
+  for (const { kind, turnId } of events)
+    if (kind === "turn-completed" && turnId) ended.add(turnId);
+  for (const { turnId, correlationId } of events)
+    if (turnId && correlationId && ended.has(turnId)) ended.add(correlationId);
+  return ended;
 }

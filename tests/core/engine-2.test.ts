@@ -303,6 +303,36 @@ it("treats unrecognized slash commands as user input", async () => {
     store.close();
   }
 });
+it("does not wait to stop a secret question of an earlier session", async () => {
+  const { engine, store, context, adapter, submit } = setup();
+  (context.adapter.capabilities as Set<string>).add("approve");
+  adapter.interrupt.mockRejectedValue(new Error("unknown turn"));
+  try {
+    await engine.accept([message(1, "first")], 2);
+    await engine.event({
+      kind: "question-requested",
+      sessionId: "thread",
+      turnId: "turn-1",
+      requestId: "secret",
+      cursor: "q2",
+      questions: [{ id: "q", question: "secret", isSecret: true }],
+    });
+    context.sessionId = "next-session";
+    store.putSession({
+      id: "next-session",
+      entityId: context.entityId,
+      harness: "codex",
+      externalId: "next-thread",
+      startedAt: new Date().toISOString(),
+      endedAt: null,
+    });
+    await engine.accept([message(2, "second")], 3);
+    expect(submit).toHaveBeenCalledTimes(2);
+  } finally {
+    await engine.close();
+    store.close();
+  }
+});
 it("fails visibly and interrupts an unsupported secret question", async () => {
   const { engine, store, context, adapter, deliverChunk } = setup();
   (context.adapter.capabilities as Set<string>).add("approve");

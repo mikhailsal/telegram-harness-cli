@@ -39,16 +39,21 @@ export class DownNotice {
     );
   }
   async show(key: string, chatId: string, text: string): Promise<void> {
-    const status: { send: boolean; retained: boolean } = {
-      send: false,
-      retained: false,
-    };
+    const status: {
+      send: boolean;
+      retained: boolean;
+      replaced?: NoticeState["notice"];
+    } = { send: false, retained: false };
     await this.state.update((current) => {
       if (current.notice?.key === key) return current;
       status.send = true;
+      status.replaced = current.notice;
       return { ...current, notice: { key, chatId } };
     });
     if (!status.send) return;
+    const old = status.replaced;
+    if (old?.messageId !== undefined)
+      await this.api.delete(old.chatId, old.messageId).catch(() => undefined);
     const messageId = await this.api.send(chatId, text);
     await this.state.update((current) => {
       if (current.notice?.key !== key) return current;

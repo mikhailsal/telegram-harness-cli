@@ -225,8 +225,8 @@ it("checks the bot token in doctor and omits it from Codex and tmux children", a
 });
 
 it.each([
-  [undefined, ""],
-  [new CommandsNotStoppedError(new Error("busy")), "may still be running"],
+  [undefined, /^$/],
+  [new CommandsNotStoppedError(new Error("busy")), /may still be running/],
 ])(
   "interrupts only the identified active turn before attaching, %s",
   async (failure, warning) => {
@@ -262,7 +262,7 @@ it.each([
     deps.openAdapter = () => Promise.resolve(adapter);
     expect(await run(["attach", "--now"], deps)).toBe(0);
     expect(events).toEqual(["reconcile", "external-turn"]);
-    expect(errors).toContain(warning);
+    expect(errors).toMatch(warning);
   },
 );
 

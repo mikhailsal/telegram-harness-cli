@@ -4,6 +4,7 @@ import {
   mkdtemp,
   realpath,
   rm,
+  stat,
   writeFile,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -153,7 +154,12 @@ it("reads from the saved position after the bridge itself closed a turn", async 
   const rolloutPath = await rollout(saved);
   const adapter = await CodexTmuxAdapter.restore(
     options(),
-    { ...saved, threadId: "thread-1", rolloutPath },
+    {
+      ...saved,
+      threadId: "thread-1",
+      rolloutPath,
+      cursor: (await stat(rolloutPath)).size,
+    },
     [],
   );
   await appendFile(
@@ -161,6 +167,6 @@ it("reads from the saved position after the bridge itself closed a turn", async 
     line("event_msg", { ...started, turn_id: "turn-2" }),
   );
   const events = await adapter.reconcile("lost/turn");
-  expect(events.map((event) => event.turnId)).toEqual(["turn-1", "turn-2"]);
+  expect(events.map((event) => event.turnId)).toEqual(["turn-2"]);
   await adapter.close();
 });

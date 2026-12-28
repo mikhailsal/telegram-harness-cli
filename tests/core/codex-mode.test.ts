@@ -130,6 +130,47 @@ it("hands over an unseen answer of the daemon", async () => {
   });
   await adapter.close();
 });
+it("hands over a known task that the daemon finished meanwhile", async () => {
+  startTurn();
+  // The bridge never learned the Codex ID of this submission.
+  store.createRequest({
+    id: "r",
+    turnId: "t",
+    kind: "approval",
+    payload: "{}",
+    createdAt: at,
+  });
+  const replay: AdapterEvent[] = [
+    started("typed"),
+    { ...started("typed"), kind: "input", cursor: "15", correlationId: "t" },
+    finished,
+  ];
+  // A cursor that only the bridge knows must not hide the history.
+  store.setCursor("adapter-cursor", "lost/t");
+  const reconcile = vi
+    .spyOn(ProtocolAdapter.prototype, "reconcile")
+    .mockResolvedValue(replay);
+  const adapter = await change(protocol, "tmux");
+  await expect(adapter.reopen?.()).rejects.toMatchObject({
+    name: "SessionEndedError",
+    unseen: replay,
+  });
+  expect(reconcile).toHaveBeenCalledWith(undefined);
+  await adapter.close();
+});
+it("does not leave a task whose safety stop is unconfirmed", async () => {
+  startTurn();
+  store.transitionTurn("t", "submitting", "active", {
+    externalTurnId: "typed",
+  });
+  store.transitionTurn("t", "active", "failed");
+  store.setCursor("secret-interrupt/t", "typed");
+  const adapter = await change(protocol, "tmux");
+  await expect(adapter.reopen?.()).rejects.toEqual(
+    new CodexModeBusyError("protocol"),
+  );
+  await adapter.close();
+});
 it("ends the terminal of an idle tmux session", async () => {
   const terminate = previousPane(true);
   const adapter = await change(tmux(), "protocol");
