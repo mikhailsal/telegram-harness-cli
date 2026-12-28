@@ -62,14 +62,21 @@ it("does not hand off a prompt when the worker selects API authentication", asyn
 
 it("accepts a worker that Claude Code updated after the version probe", async () => {
   vi.stubEnv("THC_TEST_CLAUDE_WORKER_VERSION", "2.2.0");
+  vi.stubEnv("CLAUDE_CONFIG_DIR", join(context.directory, "claude-config"));
+  vi.stubEnv("CLAUDE_CODE_PROJECT_DIR_NAME", undefined);
   await writeFile(executable, fakeClaudeExecutable, { mode: 0o700 });
   const adapter = await claudeCodeHarness.open(context);
   try {
-    const observed = adapter.observe()[Symbol.asyncIterator]();
+    const { id } = await adapter.newSession();
+    claudeCodeHarness.persist(adapter, context.store, id);
     await adapter.submit({ correlationId: "first-turn", text: "fixture" });
-    expect(await observed.next()).toMatchObject({
-      value: { kind: "turn-completed", outcome: "completed" },
-    });
+    let outcome: string | undefined;
+    for await (const event of adapter.observe()) {
+      if (event.kind !== "turn-completed") continue;
+      outcome = event.outcome;
+      break;
+    }
+    expect(outcome).toBe("completed");
   } finally {
     await adapter.close();
   }
