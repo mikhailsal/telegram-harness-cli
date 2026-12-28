@@ -168,7 +168,7 @@ it.each([
     store.putSession({
       id: "s",
       entityId: "e",
-      harness: "codex",
+      harness: "codex-protocol",
       externalId: "thread",
       startedAt: at,
       endedAt: null,
