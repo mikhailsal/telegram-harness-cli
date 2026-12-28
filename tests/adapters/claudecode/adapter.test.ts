@@ -319,7 +319,7 @@ it("does not create a fresh transcript for a previously started session with mis
 });
 
 it("refuses prompt handoff when the worker reports an unsupported version", async () => {
-  vi.stubEnv("THC_TEST_CLAUDE_WORKER_VERSION", "2.1.338");
+  vi.stubEnv("THC_TEST_CLAUDE_WORKER_VERSION", "2.1.336");
   const ctx = await setup();
   expect(await turn(ctx.adapter, "first prompt")).toMatchObject({
     outcome: "failed",

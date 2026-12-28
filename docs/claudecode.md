@@ -1,9 +1,11 @@
 # Claude Code setup
 
 Claude Code connects your private Telegram bot to a local Claude Code CLI
-conversation through Claude Agent SDK. Install Claude Code 2.1.337 as the
-Linux user who runs the bridge. The Claude Code setup guide shows how to
-[install a specific version](https://code.claude.com/docs/en/setup#install-a-specific-version).
+conversation through Claude Agent SDK. [Install Claude Code](https://code.claude.com/docs/en/setup)
+as the Linux user who runs the bridge. Any version from 2.1.337 works, and you
+can keep updating Claude Code as usual. The bridge refuses an older version,
+because it may silently ignore the options that restrict Claude's tools. Run
+`claude update` to get the current one.
 
 Check the installed version and login status. Run `claude auth login` if
 Claude Code requires sign-in.
@@ -64,11 +66,9 @@ THC resolves the `PATH` directories for Claude subprocesses and keeps only
 existing directories outside the project. If none remain, it tries the
 system directories `/usr/bin` and `/bin`. Use trusted custom wrappers and
 dependencies.
-THC disables Claude Code background updates in its own subprocesses.
-Point the bridge at a dedicated, pinned executable if you update the
-interactive CLI separately. For a shared native installation,
-[disable background updates](https://code.claude.com/docs/en/setup#disable-auto-updates)
-for that installation too.
+THC disables Claude Code background updates in its own subprocesses. When you
+update Claude Code, the bridge uses the new version for the next process it
+starts.
 Switching away from Claude Code clears the executable override for
 compatibility with older THC releases. Reapply it when switching back.
 
@@ -113,9 +113,8 @@ fast, and quota controls are unavailable for Claude Code.
 
 Use `thc doctor --json` to check the executable, compatible version, SDK
 availability, and CLI login status. `claudeLoginScope: "cli"` identifies
-the login status reported by the installed CLI. If Telegram reports a version
-mismatch, select the compatible executable reported by
-`thc doctor` and retry with a new message. For an authentication failure,
+the login status reported by the installed CLI. If Telegram says that Claude
+Code is too old, run `claude update` and send the message again. For an authentication failure,
 renew the bridge user's subscription sign-in. Use
 `thc tail --lines 50` to inspect bridge errors, including reports that the
 bridge could not confirm the previous worker's exit.

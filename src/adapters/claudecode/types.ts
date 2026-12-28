@@ -13,7 +13,7 @@ export interface ClaudeCodeOptions {
   cwd: string;
   env: NodeJS.ProcessEnv;
   policy: ClaudePolicy;
-  version: string;
+  supportsVersion(version: string): boolean;
   sessionId?: string;
   beforeSpawn(): Promise<string | undefined>;
   wasHandedOff(sessionId: string): boolean;
