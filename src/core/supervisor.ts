@@ -309,8 +309,9 @@ export class Supervisor {
   ): Promise<boolean> {
     if (adapter && this.ctx.adapter !== adapter) return true;
     this.ctx.adapterReady = false;
+    // Only the kind of error: its message may carry private text.
     this.ctx.log("adapter.disconnected", {
-      reason: error instanceof Error ? error.message.slice(0, 300) : "unknown",
+      reason: error instanceof Error ? error.name : "unknown",
     });
     await noticeConnection(this.ctx, error);
     if (!adapter) await this.ctx.adapter.close().catch(() => undefined);

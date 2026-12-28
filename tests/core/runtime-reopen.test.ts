@@ -128,10 +128,7 @@ it("still closes the lost turns when the first reconnection fails after the rest
   try {
     await waitFor(() => status() === "interrupted");
     expect(reconcile).toHaveBeenCalledTimes(2);
-    expect(logs).toContainEqual([
-      "adapter.disconnected",
-      { reason: "rollout is busy" },
-    ]);
+    expect(logs).toContainEqual(["adapter.disconnected", { reason: "Error" }]);
   } finally {
     await stop();
   }
