@@ -103,7 +103,9 @@ export type Outbox = OutboxInput & {
 };
 export interface TransientInput {
   id: string;
-  kind: "status" | "approval" | "question" | "welcome" | "command";
+  /** `undeleted`: the message is due for deletion, but Telegram did not do it. */
+  kind:
+    "status" | "approval" | "question" | "welcome" | "command" | "undeleted";
   chatId: string;
   createdAt: string;
   expiresAt: string | null;

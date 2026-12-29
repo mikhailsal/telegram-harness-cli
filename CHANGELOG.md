@@ -12,6 +12,10 @@ in [older releases](docs/changelog-archive.md).
   the chat after `/stop`, `/compact` or a message added to a running task. The
   status text now stays in the chat for two to three seconds before it is
   deleted, or longer while the agent is slow to accept a message.
+- A temporary message (status text, command confirmation, approval card and so
+  on) no longer stays in the chat for good when the network fails, Telegram
+  limits the requests or the bridge stops while the message is being deleted.
+  The bridge tries again for up to 48 hours, also after a restart.
 
 ## [0.7.1] - 2026-12-29
 
