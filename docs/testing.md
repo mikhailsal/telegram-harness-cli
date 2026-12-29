@@ -111,8 +111,10 @@ test bot in a Telegram client, or decides to release without it this time (see
   It must disappear immediately with the final answer, without a lingering timer
   or stop button. Observe the reply for another 35 seconds: its message must not
   disappear and reappear.
-- Run a delayed task and send `/stop`: the preview must disappear without an AI
-  answer or a lasting acknowledgement. Repeat with the native stop button.
+- Run a delayed task and send `/stop`: the status text must disappear within
+  about three seconds, without an AI answer or a lasting acknowledgement. Repeat
+  with the native stop button. In Telegram Web A the message field must stay: a
+  **START** button must not replace it, and the chat must stay in the list.
   Check `/stop` in the command menu, including a client language other than
   English or Russian.
 - Queue two messages: each answer must replace its preview without a redundant

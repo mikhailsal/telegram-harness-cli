@@ -110,21 +110,21 @@ export class TransientManager {
     visibleMs: number,
     send: () => Promise<number>,
   ): Promise<number | undefined> {
-    // An earlier one that is still visible must not stand in for this one.
-    const earlier = this.store
-      .listTransients()
-      .find((row) => row.id === intent.id);
-    if (earlier?.messageId != null) await this.remove(intent.id);
     const messageId = await this.create(intent, send);
     if (messageId === undefined) return undefined;
-    const now = this.now();
-    this.store.replaceTransientMessage(
-      intent.id,
+    const now = this.now().getTime();
+    // A record of its own: the next message with this id must neither reuse
+    // this one nor delete it before its time.
+    this.registerExisting(
+      {
+        ...intent,
+        id: `${intent.id}/${String(messageId)}`,
+        createdAt: new Date(now).toISOString(),
+        expiresAt: new Date(now + visibleMs).toISOString(),
+      },
       messageId,
-      messageId,
-      now.toISOString(),
-      new Date(now.getTime() + visibleMs).toISOString(),
     );
+    this.store.deleteTransient(intent.id);
     return messageId;
   }
   private recordRejection(key: string, error: unknown): void {

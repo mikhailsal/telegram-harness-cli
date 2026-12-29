@@ -54,6 +54,9 @@ it("confirms completed compaction once and removes the notice on the next reques
       outcome: "completed",
     });
     expect(f.api.visible).toBe(false);
+    expect([...f.api.messages.values()]).toContainEqual(
+      expect.objectContaining({ text: "Context compacted." }),
+    );
     await sweepDiscarded(f.engine);
     expect(f.api.messages.size).toBe(1);
     expect([...f.api.messages.values()][0]).toMatchObject({
