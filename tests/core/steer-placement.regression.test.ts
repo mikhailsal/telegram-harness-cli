@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { setup } from "./stop-status-fixture.js";
+import { setup, sweepDiscarded } from "./stop-status-fixture.js";
 import { SteerRejectedError } from "../../src/adapters/contract.js";
 import type { ChannelEvent } from "../../src/channels/index.js";
 
@@ -83,6 +83,7 @@ it("places a steered answer after its accepted follow-up rather than at the pare
     await f.engine.accept([f.followup], 3);
     await vi.advanceTimersByTimeAsync(1000);
     await f.complete();
+    await sweepDiscarded(f.engine);
     const answerId = f.store.listOutbox(["sent"])[0]?.messageId;
     expect(f.steer).toHaveBeenCalledTimes(1);
     expect(f.order).toEqual([1, 2, answerId]);
@@ -90,6 +91,28 @@ it("places a steered answer after its accepted follow-up rather than at the pare
     expect(
       f.store.listTransients().filter((row) => row.kind === "status"),
     ).toHaveLength(0);
+  } finally {
+    await f.engine.close();
+    f.store.close();
+  }
+});
+
+it("moves the preview again while the message of the first move is still visible", async () => {
+  const f = placement();
+  try {
+    await f.progress();
+    await vi.advanceTimersByTimeAsync(1);
+    f.order.push(2);
+    await f.engine.accept([f.followup], 3);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(f.order).toEqual([1, 101, 2, "draft"]);
+    f.order.push(3);
+    await f.engine.accept([{ ...f.followup, updateId: 3, messageId: 3 }], 4);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(f.order).toEqual([1, 2, 102, 3, "draft"]);
+    await sweepDiscarded(f.engine);
+    expect(f.order).toEqual([1, 2, 3, "draft"]);
+    expect(f.api.messages.size).toBe(0);
   } finally {
     await f.engine.close();
     f.store.close();
@@ -127,6 +150,7 @@ it("does not deliver at the old position when moving the preview is rate limited
     expect(f.store.listOutbox(["pending"])).toHaveLength(1);
     await vi.advanceTimersByTimeAsync(2000);
     await f.engine.tick();
+    await sweepDiscarded(f.engine);
     const answerId = f.store.listOutbox(["sent"])[0]?.messageId;
     expect(f.order).toEqual([1, 2, answerId]);
     expect(f.api.messages.size).toBe(1);

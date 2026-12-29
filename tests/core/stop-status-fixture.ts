@@ -113,6 +113,12 @@ function stopCommand(now: Date): ChannelEvent {
   };
 }
 
+/** Lets the engine delete the service message that cleared a draft. */
+export async function sweepDiscarded(engine: TurnEngine): Promise<void> {
+  await vi.advanceTimersByTimeAsync(2000);
+  await engine.tick();
+}
+
 export function setup() {
   vi.useFakeTimers();
   vi.setSystemTime(new Date("2026-11-01T12:00:00Z"));

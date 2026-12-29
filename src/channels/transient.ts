@@ -104,6 +104,29 @@ export class TransientManager {
       throw error;
     }
   }
+  /** Sends a message that `sweep` deletes once `visibleMs` have passed. */
+  async createBrief(
+    intent: TransientInput,
+    visibleMs: number,
+    send: () => Promise<number>,
+  ): Promise<number | undefined> {
+    // An earlier one that is still visible must not stand in for this one.
+    const earlier = this.store
+      .listTransients()
+      .find((row) => row.id === intent.id);
+    if (earlier?.messageId != null) await this.remove(intent.id);
+    const messageId = await this.create(intent, send);
+    if (messageId === undefined) return undefined;
+    const now = this.now();
+    this.store.replaceTransientMessage(
+      intent.id,
+      messageId,
+      messageId,
+      now.toISOString(),
+      new Date(now.getTime() + visibleMs).toISOString(),
+    );
+    return messageId;
+  }
   private recordRejection(key: string, error: unknown): void {
     if (
       !(error instanceof GrammyError) ||
