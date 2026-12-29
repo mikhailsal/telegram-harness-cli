@@ -35,6 +35,7 @@ function setup() {
   const store = openStore(":memory:");
   stores.push(store);
   const calls: string[] = [];
+  const messageIds: unknown[] = [];
   const telegram = { answer: offline };
   let time = START;
   const now = (): Date => new Date(time);
@@ -48,6 +49,10 @@ function setup() {
         fetch: (input, init) => {
           const url = input instanceof Request ? input.url : String(input);
           calls.push(url.split("/").at(-1) ?? "");
+          const body = JSON.parse(init?.body as string) as {
+            message_id: unknown;
+          };
+          messageIds.push(body.message_id);
           return telegram.answer(init?.signal);
         },
       }),
@@ -64,7 +69,7 @@ function setup() {
     return calls.length - before;
   };
   const card = transientIntent("request/a", "approval", "1", now());
-  return { store, calls, telegram, start, sweepAt, card };
+  return { store, calls, messageIds, telegram, start, sweepAt, card };
 }
 
 it("deletes the message after a restart when the network was down", async () => {
@@ -131,7 +136,9 @@ it("deletes the message after a crash during the request", async () => {
     { id: "undeleted/1/7", messageId: 7 },
   ]);
   f.telegram.answer = deleted;
-  expect(await f.sweepAt(f.start(), 5000)).toBe(1);
+  // Not while the first request can still be on its way.
+  expect(await f.sweepAt(f.start(), 34_999)).toBe(0);
+  expect(await f.sweepAt(f.start(), 35_000)).toBe(1);
   expect(f.store.listTransients()).toEqual([]);
 });
 
@@ -184,6 +191,20 @@ it("makes one attempt at a time and pauses all of them after a failure", async (
   }
 });
 
+it("lets a rate limit hold up the retries of other messages", async () => {
+  const f = setup();
+  const manager = f.start();
+  manager.registerExisting(f.card, 7);
+  await manager.remove(f.card.id);
+  f.telegram.answer = rejected(429, 60);
+  manager.registerExisting(f.card, 8);
+  await manager.remove(f.card.id);
+  f.telegram.answer = deleted;
+  expect(await f.sweepAt(manager, 59_999)).toBe(0);
+  expect(await f.sweepAt(manager, 60_000)).toBe(1);
+  expect(f.messageIds).toEqual([7, 8, 7]);
+});
+
 it("does not hold up a new message with the same ID", async () => {
   const f = setup();
   const manager = f.start();
@@ -192,6 +213,7 @@ it("does not hold up a new message with the same ID", async () => {
   expect(await manager.create(f.card, () => Promise.resolve(8))).toBe(8);
   f.telegram.answer = deleted;
   await f.sweepAt(manager, 5000);
+  expect(f.messageIds).toEqual([7, 7]);
   expect(f.store.listTransients()).toMatchObject([
     { id: "request/a", messageId: 8 },
   ]);

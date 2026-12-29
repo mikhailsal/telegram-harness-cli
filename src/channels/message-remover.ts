@@ -2,6 +2,8 @@ import type { Store, Transient, UndeletedMessage } from "../store/index.js";
 import { classifyTelegramError } from "./telegram.js";
 import type { TelegramChannel } from "./telegram.js";
 
+// Longer than a request can last, so no retry starts while the first one runs.
+const UNANSWERED_MS = 35 * 1000;
 const FIRST_RETRY_MS = 5000;
 const LONGEST_RETRY_MS = 5 * 60 * 1000;
 // A bot cannot delete a message older than 48 hours.
@@ -42,7 +44,7 @@ export class MessageRemover {
       id: `undeleted/${chatId}/${String(messageId)}`,
       chatId,
       createdAt: now.toISOString(),
-      expiresAt: new Date(now.getTime() + FIRST_RETRY_MS).toISOString(),
+      expiresAt: new Date(now.getTime() + UNANSWERED_MS).toISOString(),
       messageId,
     };
     this.store.putUndeleted(row, recordId);
@@ -63,10 +65,9 @@ export class MessageRemover {
           : [],
       )
       .sort((a, b) => a.expiresAt.localeCompare(b.expiresAt));
-    if (row) this.pausedUntil = (await this.attempt(row)) ?? "";
+    if (row) await this.attempt(row);
   }
-  /** Returns the time of the next attempt if there has to be one. */
-  private async attempt(row: UndeletedMessage): Promise<string | undefined> {
+  private async attempt(row: UndeletedMessage): Promise<void> {
     const age = (): number => this.now().getTime() - Date.parse(row.createdAt);
     try {
       if (age() >= GIVE_UP_MS) await this.removeButtons(row);
@@ -76,12 +77,12 @@ export class MessageRemover {
       if (delay !== undefined) {
         const expiresAt = new Date(this.now().getTime() + delay).toISOString();
         this.store.putUndeleted({ ...row, expiresAt });
-        return expiresAt;
+        if (expiresAt > this.pausedUntil) this.pausedUntil = expiresAt;
+        return;
       }
       await this.removeButtons(row);
     }
     this.store.deleteTransient(row.id);
-    return undefined;
   }
   private async removeButtons(row: UndeletedMessage): Promise<void> {
     try {
