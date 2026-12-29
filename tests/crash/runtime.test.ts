@@ -240,7 +240,9 @@ async function expireCommands(f: Awaited<ReturnType<typeof fixture>>) {
   await waitUntil(
     () =>
       deleted(f.server.calls, commands) &&
-      !transients(f.root).some((row) => row.kind === "command"),
+      !transients(f.root).some(
+        (row) => row.kind === "command" || row.kind === "undeleted",
+      ),
   );
   expect(transients(f.root).map((row) => row.kind)).toEqual(["welcome"]);
   expect(deleted(f.server.calls, [1])).toBe(false);

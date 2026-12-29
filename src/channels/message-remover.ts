@@ -1,4 +1,4 @@
-import type { Store, Transient } from "../store/index.js";
+import type { Store, Transient, UndeletedMessage } from "../store/index.js";
 import { classifyTelegramError } from "./telegram.js";
 import type { TelegramChannel } from "./telegram.js";
 
@@ -11,15 +11,15 @@ const GIVE_UP_MS = 48 * 60 * 60 * 1000;
 function retryDelay(error: unknown, ageMs: number): number | undefined {
   const { kind, retryAfter = 0 } = classifyTelegramError(error);
   if (kind !== "network" && kind !== "server" && kind !== "rate-limit") return;
-  if (ageMs >= GIVE_UP_MS) return;
   // The age doubles with each attempt, so a long outage costs few requests.
   const pause = Math.min(Math.max(ageMs, FIRST_RETRY_MS), LONGEST_RETRY_MS);
   return Math.max(pause, retryAfter * 1000);
 }
 
 /**
- * Deletes messages. One that could not be deleted because of a passing error
- * gets a record of its own, so the caller can drop or reuse the old record.
+ * Deletes messages. Each one first gets a record of its own, which stays until
+ * Telegram has deleted the message or refused for good. So the message is not
+ * forgotten when the request fails or the bridge dies while it waits.
  */
 export class MessageRemover {
   private readonly channel: TelegramChannel;
@@ -31,8 +31,22 @@ export class MessageRemover {
     this.store = store;
     this.now = now;
   }
-  async delete(chatId: string, messageId: number): Promise<void> {
-    await this.attempt(chatId, messageId);
+  /** `recordId` is the record the message had until now; it goes away. */
+  async delete(
+    chatId: string,
+    messageId: number,
+    recordId?: string,
+  ): Promise<void> {
+    const now = this.now();
+    const row: UndeletedMessage = {
+      id: `undeleted/${chatId}/${String(messageId)}`,
+      chatId,
+      createdAt: now.toISOString(),
+      expiresAt: new Date(now.getTime() + FIRST_RETRY_MS).toISOString(),
+      messageId,
+    };
+    this.store.putUndeleted(row, recordId);
+    await this.attempt(row);
   }
   /**
    * Tries again to delete the message that has waited longest. Only one: the
@@ -43,61 +57,39 @@ export class MessageRemover {
     const time = now.toISOString();
     if (time < this.pausedUntil) return;
     const [row] = rows
-      .flatMap(({ chatId, messageId, expiresAt }) =>
+      .flatMap(({ id, chatId, createdAt, messageId, expiresAt }) =>
         messageId !== null && expiresAt && expiresAt <= time
-          ? [{ chatId, messageId, expiresAt }]
+          ? [{ id, chatId, createdAt, messageId, expiresAt }]
           : [],
       )
       .sort((a, b) => a.expiresAt.localeCompare(b.expiresAt));
-    if (row)
-      this.pausedUntil = (await this.attempt(row.chatId, row.messageId)) ?? "";
+    if (row) this.pausedUntil = (await this.attempt(row)) ?? "";
   }
   /** Returns the time of the next attempt if there has to be one. */
-  private async attempt(
-    chatId: string,
-    messageId: number,
-  ): Promise<string | undefined> {
-    const id = `undeleted/${chatId}/${String(messageId)}`;
+  private async attempt(row: UndeletedMessage): Promise<string | undefined> {
+    const age = (): number => this.now().getTime() - Date.parse(row.createdAt);
     try {
-      await this.channel.delete(chatId, messageId);
+      if (age() >= GIVE_UP_MS) await this.removeButtons(row);
+      else await this.channel.delete(row.chatId, row.messageId);
     } catch (error) {
-      const next = this.keep(id, chatId, messageId, error);
-      if (next) return next;
-      await this.removeButtons(chatId, messageId);
+      const delay = retryDelay(error, age());
+      if (delay !== undefined) {
+        const expiresAt = new Date(this.now().getTime() + delay).toISOString();
+        this.store.putUndeleted({ ...row, expiresAt });
+        return expiresAt;
+      }
+      await this.removeButtons(row);
     }
-    this.store.deleteTransient(id);
+    this.store.deleteTransient(row.id);
     return undefined;
   }
-  private keep(
-    id: string,
-    chatId: string,
-    messageId: number,
-    error: unknown,
-  ): string | undefined {
-    const now = this.now();
-    const known = this.store.listTransients().find((row) => row.id === id);
-    const createdAt = known?.createdAt ?? now.toISOString();
-    const delay = retryDelay(error, now.getTime() - Date.parse(createdAt));
-    if (delay === undefined) return undefined;
-    const expiresAt = new Date(now.getTime() + delay).toISOString();
-    this.store.putUndeleted({
-      id,
-      kind: "undeleted",
-      chatId,
-      createdAt,
-      expiresAt,
-      messageId,
-    });
-    return expiresAt;
-  }
-  private async removeButtons(
-    chatId: string,
-    messageId: number,
-  ): Promise<void> {
+  private async removeButtons(row: UndeletedMessage): Promise<void> {
     try {
-      await this.channel.bot.api.editMessageReplyMarkup(chatId, messageId, {
-        reply_markup: { inline_keyboard: [] },
-      });
+      await this.channel.bot.api.editMessageReplyMarkup(
+        row.chatId,
+        row.messageId,
+        { reply_markup: { inline_keyboard: [] } },
+      );
     } catch {
       /* the message stays: Telegram does not let the bot change it */
     }

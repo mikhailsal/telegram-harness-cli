@@ -187,7 +187,7 @@ export class TransientManager {
         continue;
       const oldId = Number(replacement.id.slice(prefix.length));
       if (Number.isSafeInteger(oldId))
-        await this.remover.delete(replacement.chatId, oldId);
+        await this.remover.delete(replacement.chatId, oldId, replacement.id);
       this.store.deleteTransient(replacement.id);
     }
   }
@@ -211,14 +211,17 @@ export class TransientManager {
         replacement.messageId !== null &&
         replacement.messageId !== row.messageId
       )
-        await this.remover.delete(replacement.chatId, replacement.messageId);
+        await this.remover.delete(
+          replacement.chatId,
+          replacement.messageId,
+          replacement.id,
+        );
       this.store.deleteTransient(replacement.id);
       this.store.setCursor(`transient-retry/${replacement.id}`, "");
     }
-    if (row.messageId !== null)
-      await this.remover.delete(row.chatId, row.messageId);
-    this.store.deleteTransient(id);
     this.clearRetry(id);
+    if (row.messageId === null) this.store.deleteTransient(id);
+    else await this.remover.delete(row.chatId, row.messageId, id);
   }
   /** Only if it is set: an ID used once must not leave an empty row for good. */
   private clearRetry(id: string): void {

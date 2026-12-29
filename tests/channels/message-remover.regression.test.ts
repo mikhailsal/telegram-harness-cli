@@ -1,4 +1,4 @@
-import { afterEach, expect, it } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 import {
   TelegramChannel,
   TransientManager,
@@ -117,6 +117,24 @@ it("deletes the message after a stop that cut the request off", async () => {
   expect(f.store.listTransients()).toEqual([]);
 });
 
+it("deletes the message after a crash during the request", async () => {
+  const f = setup();
+  f.telegram.answer = () => new Promise<Response>(() => undefined);
+  const crashed = f.start();
+  crashed.registerExisting(f.card, 7);
+  void crashed.remove(f.card.id);
+  await vi.waitFor(() => {
+    expect(f.calls).toEqual(["deleteMessage"]);
+  });
+  // One record: a second one could delete a message that is in use again.
+  expect(f.store.listTransients()).toMatchObject([
+    { id: "undeleted/1/7", messageId: 7 },
+  ]);
+  f.telegram.answer = deleted;
+  expect(await f.sweepAt(f.start(), 5000)).toBe(1);
+  expect(f.store.listTransients()).toEqual([]);
+});
+
 it.each([400, 403])(
   "does not repeat a deletion that Telegram refused with %i",
   async (code) => {
@@ -142,8 +160,9 @@ it("makes ever fewer attempts and gives up after 48 hours", async () => {
   expect(attempts).toEqual([5, 10, 20, 40, 80, 160, 320, 620, 920]);
   expect(await f.sweepAt(manager, 48 * HOUR - 1)).toBe(1);
   expect(f.store.listTransients()).toHaveLength(1);
-  // The last attempt is followed by one that only removes the buttons.
-  expect(await f.sweepAt(manager, 49 * HOUR)).toBe(2);
+  // Telegram refuses to delete the message by now; the buttons can still go.
+  expect(await f.sweepAt(manager, 49 * HOUR)).toBe(1);
+  expect(f.calls.at(-1)).toBe("editMessageReplyMarkup");
   expect(f.store.listTransients()).toEqual([]);
 });
 

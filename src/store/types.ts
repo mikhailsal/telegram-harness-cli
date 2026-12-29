@@ -103,7 +103,7 @@ export type Outbox = OutboxInput & {
 };
 export interface TransientInput {
   id: string;
-  /** `undeleted`: the message is due for deletion, but Telegram did not do it. */
+  /** `undeleted`: Telegram has not confirmed the deletion of the message yet. */
   kind:
     "status" | "approval" | "question" | "welcome" | "command" | "undeleted";
   chatId: string;
@@ -114,6 +114,14 @@ export type Transient = TransientInput & {
   messageId: number | null;
   sentAt: string | null;
 };
+/** A message to delete; `createdAt` is the time of the first attempt. */
+export interface UndeletedMessage {
+  id: string;
+  chatId: string;
+  createdAt: string;
+  expiresAt: string;
+  messageId: number;
+}
 export interface AttachmentInput {
   updateId: number;
   fileUniqueId: string;
