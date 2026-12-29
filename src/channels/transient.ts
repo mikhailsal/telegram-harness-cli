@@ -104,6 +104,23 @@ export class TransientManager {
       throw error;
     }
   }
+  /** Sends a message that `sweep` deletes once `visibleMs` have passed. */
+  async createBrief(
+    intent: TransientInput,
+    visibleMs: number,
+    send: () => Promise<number>,
+  ): Promise<number | undefined> {
+    const messageId = await this.create(intent, send);
+    if (messageId === undefined) return undefined;
+    // The next message with this id must neither reuse this one nor delete it
+    // before its time.
+    this.store.moveTransient(
+      intent.id,
+      `${intent.id}/${String(messageId)}`,
+      new Date(this.now().getTime() + visibleMs).toISOString(),
+    );
+    return messageId;
+  }
   private recordRejection(key: string, error: unknown): void {
     if (
       !(error instanceof GrammyError) ||
@@ -214,7 +231,12 @@ export class TransientManager {
     if (row.messageId !== null)
       await this.deleteMessage(row.chatId, row.messageId);
     this.store.deleteTransient(id);
-    this.store.setCursor(`transient-retry/${id}`, "");
+    this.clearRetry(id);
+  }
+  /** Only if it is set: an ID used once must not leave an empty row for good. */
+  private clearRetry(id: string): void {
+    const key = `transient-retry/${id}`;
+    if (this.store.getCursor(key)) this.store.setCursor(key, "");
   }
   async sweep(now: Date): Promise<void> {
     for (const row of this.store.listTransients())

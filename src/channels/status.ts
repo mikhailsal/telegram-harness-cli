@@ -11,6 +11,10 @@ function updateInterval(ageMs: number): number {
   if (ageMs < 60_000) return 1000;
   return ageMs < 600_000 ? 5000 : 20_000;
 }
+// Telegram Web A notes a new message as the last one only 350 ms after it comes,
+// or a second later in a background tab. If the message is deleted before that,
+// the client takes the chat for an empty one: START replaces the message field.
+const DISCARD_VISIBLE_MS = 2000;
 export class ChannelStatus {
   private readonly channel: TelegramChannel;
   private readonly chatId: number;
@@ -273,19 +277,18 @@ export class ChannelStatus {
       );
     try {
       if (this.transient && this.transientId) {
-        const id = `${this.transientId}/discard`;
-        const messageId = await this.transient.create(
+        const messageId = await this.transient.createBrief(
           {
-            id,
+            id: `${this.transientId}/discard`,
             kind: "status",
             chatId: String(this.chatId),
             createdAt: this.now().toISOString(),
             expiresAt: new Date(now + 30000).toISOString(),
           },
+          DISCARD_VISIBLE_MS,
           send,
         );
         if (messageId === undefined) return false;
-        await this.transient.remove(id);
       } else this.messageId = await send();
       return true;
     } catch {

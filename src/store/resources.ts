@@ -41,6 +41,15 @@ export class ResourceStore extends OutboxStore {
         .run(messageId, sentAt, expiresAt, id, previousMessageId).changes === 1
     );
   }
+  /** Gives a sent message a record of its own, in one step: a crash in between
+   * must not lose the message ID. */
+  moveTransient(id: string, nextId: string, expiresAt: string): boolean {
+    return (
+      this.db
+        .prepare("UPDATE transient SET id=?,expiresAt=? WHERE id=?")
+        .run(nextId, expiresAt, id).changes === 1
+    );
+  }
   listTransients(): Transient[] {
     return this.db
       .prepare("SELECT * FROM transient ORDER BY createdAt,id")

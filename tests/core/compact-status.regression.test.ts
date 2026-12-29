@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { setup } from "./stop-status-fixture.js";
+import { setup, sweepDiscarded } from "./stop-status-fixture.js";
 
 afterEach(() => vi.useRealTimers());
 
@@ -54,6 +54,10 @@ it("confirms completed compaction once and removes the notice on the next reques
       outcome: "completed",
     });
     expect(f.api.visible).toBe(false);
+    expect([...f.api.messages.values()]).toContainEqual(
+      expect.objectContaining({ text: "Context compacted." }),
+    );
+    await sweepDiscarded(f.engine);
     expect(f.api.messages.size).toBe(1);
     expect([...f.api.messages.values()][0]).toMatchObject({
       text: "Context compacted.",

@@ -4,6 +4,15 @@ All notable changes to `thc` are listed here. Versions follow
 [Semantic Versioning](https://semver.org/). Releases up to 0.4.0 are
 in [older releases](docs/changelog-archive.md).
 
+## [Unreleased]
+
+### Fixed
+
+- Telegram Web A no longer replaces the message field with **START** and hides
+  the chat after `/stop`, `/compact` or a message added to a running task. The
+  status text now stays in the chat for two to three seconds before it is
+  deleted, or longer while the agent is slow to accept a message.
+
 ## [0.7.1] - 2026-12-29
 
 ### Fixed

@@ -6,7 +6,7 @@ import { Delivery } from "../../src/core/delivery.js";
 import { TurnEngine } from "../../src/core/engine.js";
 import { turnDraftId } from "../../src/core/turn-draft.js";
 import { collectMessages, recordEvent } from "../../src/core/queue.js";
-import { setup } from "./stop-status-fixture.js";
+import { setup, sweepDiscarded } from "./stop-status-fixture.js";
 
 afterEach(() => vi.useRealTimers());
 
@@ -85,6 +85,7 @@ it("clears an older cancelled preview before submitting queued work on recovery"
       f.api.calls.indexOf("submit-next"),
     );
     expect(f.api.visible).toBe(true);
+    await sweepDiscarded(resumed);
     expect(f.api.messages.size).toBe(0);
   } finally {
     await resumed?.close();
@@ -117,6 +118,7 @@ it("clears a status update that applies after the native stop button hid the dra
     f.api.release?.();
     await stopped;
     expect(f.api.visible).toBe(false);
+    await sweepDiscarded(f.engine);
     expect(f.api.messages.size).toBe(0);
   } finally {
     f.api.release?.();
@@ -145,6 +147,7 @@ it("retains and retries cancelled-preview cleanup after Telegram retry_after", a
     await vi.advanceTimersByTimeAsync(2000);
     await f.engine.tick();
     expect(f.api.visible).toBe(false);
+    await sweepDiscarded(f.engine);
     expect(f.api.messages.size).toBe(0);
     expect(f.store.getCursor(`status-draft/${f.id}`)).toBe("");
     expect(f.interrupt).toHaveBeenCalledTimes(1);

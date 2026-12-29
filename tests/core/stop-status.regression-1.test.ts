@@ -3,7 +3,7 @@ import { TelegramChannel, TransientManager } from "../../src/channels/index.js";
 import { Delivery } from "../../src/core/delivery.js";
 import { TurnEngine } from "../../src/core/engine.js";
 import { turnDraftId } from "../../src/core/turn-draft.js";
-import { setup } from "./stop-status-fixture.js";
+import { setup, sweepDiscarded } from "./stop-status-fixture.js";
 
 afterEach(() => vi.useRealTimers());
 
@@ -16,10 +16,7 @@ it("closes a native preview on typed stop without persisting an answer or acknow
     await f.engine.accept([f.command], 2);
     expect(f.interrupt).toHaveBeenCalledWith("turn");
     expect(f.api.visible).toBe(false);
-    expect(f.api.messages.size).toBe(0);
     expect(f.api.calls).toContain("sendRichMessage");
-    expect(f.store.listTransients()).toHaveLength(0);
-    expect(f.store.listOutbox(["pending", "sending", "sent"])).toHaveLength(0);
     await f.engine.event({
       kind: "turn-completed",
       sessionId: "s",
@@ -28,6 +25,16 @@ it("closes a native preview on typed stop without persisting an answer or acknow
       text: "racing answer",
       outcome: "interrupted",
     });
+    // Deleting it at once makes Telegram Web A show START (issue 87).
+    expect(f.api.calls).not.toContain("deleteMessage");
+    await vi.advanceTimersByTimeAsync(1900);
+    await f.engine.tick();
+    expect(f.api.messages.size).toBe(1);
+    await vi.advanceTimersByTimeAsync(100);
+    await f.engine.tick();
+    expect(f.api.messages.size).toBe(0);
+    expect(f.store.listTransients()).toHaveLength(0);
+    expect(f.store.listOutbox(["pending", "sending", "sent"])).toHaveLength(0);
     expect(f.store.getTurn(f.id)?.status).toBe("cancelled");
     expect(f.store.getTurn(f.id)?.result).toBe("");
     expect(f.store.messagesForTurn(f.id)).toHaveLength(0);
@@ -55,6 +62,7 @@ it.each(Array.from({ length: 8 }, (_, i) => i + 1))(
       f.api.release?.();
       await stopped;
       expect(f.api.visible).toBe(false);
+      await sweepDiscarded(f.engine);
       expect(f.api.messages.size).toBe(0);
     } finally {
       f.api.release?.();
@@ -97,6 +105,7 @@ it("does not interrupt twice when the native button arrives after typed stop", a
       3,
     );
     expect(f.interrupt).toHaveBeenCalledTimes(1);
+    await sweepDiscarded(f.engine);
     expect(f.api.messages.size).toBe(0);
   } finally {
     await f.engine.close();
@@ -121,6 +130,7 @@ it("honors a native stop without leaving an answer or acknowledgement", async ()
       2,
     );
     expect(f.interrupt).toHaveBeenCalledTimes(1);
+    await sweepDiscarded(f.engine);
     expect(f.api.messages.size).toBe(0);
     await vi.advanceTimersByTimeAsync(40000);
     expect(f.api.visible).toBe(false);
@@ -173,6 +183,7 @@ it("clears a fresh native draft as well as a fallback persisted by an older proc
     await vi.advanceTimersByTimeAsync(1);
     await f.engine.accept([f.command], 2);
     expect(f.api.visible).toBe(false);
+    await sweepDiscarded(f.engine);
     expect(f.api.messages.size).toBe(0);
   } finally {
     await f.engine.close();
@@ -197,6 +208,7 @@ it("clears a surviving preview when stop is the first input after bridge restart
     await resumed.accept([f.command], 2);
     expect(f.interrupt).toHaveBeenCalledTimes(1);
     expect(f.api.visible).toBe(false);
+    await sweepDiscarded(resumed);
     expect(f.api.messages.size).toBe(0);
     expect(f.store.getCursor(`status-draft/${f.id}`)).toBe("");
   } finally {
@@ -223,6 +235,7 @@ it("recovers a preview after a stored cancellation even without a new Telegram c
     resumed = new TurnEngine(f.context, new Delivery(f.context));
     await resumed.tick();
     expect(f.api.visible).toBe(false);
+    await sweepDiscarded(resumed);
     expect(f.api.messages.size).toBe(0);
     expect(f.interrupt).not.toHaveBeenCalled();
   } finally {
