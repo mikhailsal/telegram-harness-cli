@@ -25,52 +25,70 @@ export class MessageRemover {
   private readonly channel: TelegramChannel;
   private readonly store: Store;
   private readonly now: () => Date;
+  private pausedUntil = "";
   constructor(channel: TelegramChannel, store: Store, now: () => Date) {
     this.channel = channel;
     this.store = store;
     this.now = now;
   }
   async delete(chatId: string, messageId: number): Promise<void> {
+    await this.attempt(chatId, messageId);
+  }
+  /**
+   * Tries again to delete the message that has waited longest. Only one: the
+   * engine waits for the answer, up to 30 seconds on a hanging connection. A
+   * failure holds up the other messages too, as they would likely fail as well.
+   */
+  async retry(rows: Transient[], now: Date): Promise<void> {
+    const time = now.toISOString();
+    if (time < this.pausedUntil) return;
+    const [row] = rows
+      .flatMap(({ chatId, messageId, expiresAt }) =>
+        messageId !== null && expiresAt && expiresAt <= time
+          ? [{ chatId, messageId, expiresAt }]
+          : [],
+      )
+      .sort((a, b) => a.expiresAt.localeCompare(b.expiresAt));
+    if (row)
+      this.pausedUntil = (await this.attempt(row.chatId, row.messageId)) ?? "";
+  }
+  /** Returns the time of the next attempt if there has to be one. */
+  private async attempt(
+    chatId: string,
+    messageId: number,
+  ): Promise<string | undefined> {
     const id = `undeleted/${chatId}/${String(messageId)}`;
     try {
       await this.channel.delete(chatId, messageId);
     } catch (error) {
-      if (this.keep(id, chatId, messageId, error)) return;
+      const next = this.keep(id, chatId, messageId, error);
+      if (next) return next;
       await this.removeButtons(chatId, messageId);
     }
     this.store.deleteTransient(id);
-  }
-  /** Tries again to delete the messages whose time has come. */
-  async retry(rows: Transient[], now: Date): Promise<void> {
-    for (const row of rows) {
-      if (!row.expiresAt || row.expiresAt > now.toISOString()) continue;
-      if (row.messageId === null) this.store.deleteTransient(row.id);
-      else await this.delete(row.chatId, row.messageId);
-    }
+    return undefined;
   }
   private keep(
     id: string,
     chatId: string,
     messageId: number,
     error: unknown,
-  ): boolean {
+  ): string | undefined {
     const now = this.now();
     const known = this.store.listTransients().find((row) => row.id === id);
     const createdAt = known?.createdAt ?? now.toISOString();
     const delay = retryDelay(error, now.getTime() - Date.parse(createdAt));
-    if (delay === undefined) return false;
+    if (delay === undefined) return undefined;
     const expiresAt = new Date(now.getTime() + delay).toISOString();
-    if (known) this.store.moveTransient(id, id, expiresAt);
-    else
-      this.store.putTransient({
-        id,
-        kind: "undeleted",
-        chatId,
-        createdAt,
-        expiresAt,
-      });
-    this.store.setTransientMessage(id, messageId, createdAt);
-    return true;
+    this.store.putUndeleted({
+      id,
+      kind: "undeleted",
+      chatId,
+      createdAt,
+      expiresAt,
+      messageId,
+    });
+    return expiresAt;
   }
   private async removeButtons(
     chatId: string,

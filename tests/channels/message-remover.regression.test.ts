@@ -147,6 +147,24 @@ it("makes ever fewer attempts and gives up after 48 hours", async () => {
   expect(f.store.listTransients()).toEqual([]);
 });
 
+it("makes one attempt at a time and pauses all of them after a failure", async () => {
+  const f = setup();
+  const manager = f.start();
+  for (const messageId of [7, 8, 9]) {
+    const id = `request/${String(messageId)}`;
+    manager.registerExisting({ ...f.card, id }, messageId);
+    await manager.remove(id);
+  }
+  // A hanging connection must not hold the engine once per message.
+  expect(await f.sweepAt(manager, 5000)).toBe(1);
+  expect(await f.sweepAt(manager, 9999)).toBe(0);
+  f.telegram.answer = deleted;
+  for (const left of [2, 1, 0]) {
+    expect(await f.sweepAt(manager, 10_000)).toBe(1);
+    expect(f.store.listTransients()).toHaveLength(left);
+  }
+});
+
 it("does not hold up a new message with the same ID", async () => {
   const f = setup();
   const manager = f.start();

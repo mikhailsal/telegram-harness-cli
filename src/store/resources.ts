@@ -50,6 +50,24 @@ export class ResourceStore extends OutboxStore {
         .run(nextId, expiresAt, id).changes === 1
     );
   }
+  /** Records a message to delete later, or a new time for it, in one step: a
+   * crash in between must not lose the message ID. */
+  putUndeleted(row: TransientInput & { messageId: number }): void {
+    this.db
+      .prepare(
+        `INSERT INTO transient(id,kind,chatId,createdAt,expiresAt,messageId,sentAt) VALUES (?,?,?,?,?,?,?)
+         ON CONFLICT(id) DO UPDATE SET expiresAt=excluded.expiresAt`,
+      )
+      .run(
+        row.id,
+        row.kind,
+        row.chatId,
+        row.createdAt,
+        row.expiresAt,
+        row.messageId,
+        row.createdAt,
+      );
+  }
   listTransients(): Transient[] {
     return this.db
       .prepare("SELECT * FROM transient ORDER BY createdAt,id")
