@@ -16,8 +16,16 @@ it("closes a native preview on typed stop without persisting an answer or acknow
     await f.engine.accept([f.command], 2);
     expect(f.interrupt).toHaveBeenCalledWith("turn");
     expect(f.api.visible).toBe(false);
-    // Deleting it at once makes Telegram Web A show START (issue 87).
     expect(f.api.calls).toContain("sendRichMessage");
+    await f.engine.event({
+      kind: "turn-completed",
+      sessionId: "s",
+      turnId: "turn",
+      cursor: "cancelled",
+      text: "racing answer",
+      outcome: "interrupted",
+    });
+    // Deleting it at once makes Telegram Web A show START (issue 87).
     expect(f.api.calls).not.toContain("deleteMessage");
     await vi.advanceTimersByTimeAsync(1900);
     await f.engine.tick();
@@ -27,14 +35,6 @@ it("closes a native preview on typed stop without persisting an answer or acknow
     expect(f.api.messages.size).toBe(0);
     expect(f.store.listTransients()).toHaveLength(0);
     expect(f.store.listOutbox(["pending", "sending", "sent"])).toHaveLength(0);
-    await f.engine.event({
-      kind: "turn-completed",
-      sessionId: "s",
-      turnId: "turn",
-      cursor: "cancelled",
-      text: "racing answer",
-      outcome: "interrupted",
-    });
     expect(f.store.getTurn(f.id)?.status).toBe("cancelled");
     expect(f.store.getTurn(f.id)?.result).toBe("");
     expect(f.store.messagesForTurn(f.id)).toHaveLength(0);

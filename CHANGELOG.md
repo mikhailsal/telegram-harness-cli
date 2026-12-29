@@ -11,7 +11,7 @@ in [older releases](docs/changelog-archive.md).
 - Telegram Web A no longer replaces the message field with **START** and hides
   the chat after `/stop`, `/compact` or a message added to a running task. The
   status text now stays in the chat for two to three seconds before it is
-  deleted.
+  deleted, or longer while the agent is slow to accept a message.
 
 ## [0.7.1] - 2026-12-29
 
