@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { catalog } from "../channels/index.js";
 import type { ChannelEvent, InlineButton } from "../channels/index.js";
 import type { TurnInput } from "../store/index.js";
+import { acknowledge } from "./callback.js";
 import type { RuntimeContext } from "./context.js";
 import { buttonLabel, questionKey, questionRecord } from "./async-question.js";
 import type { QuestionRecord } from "./async-question.js";
@@ -127,15 +128,7 @@ async function stale(
   id: string,
   record: QuestionRecord | undefined,
 ): Promise<true> {
-  await quietly(
-    ctx,
-    () =>
-      ctx.channel.answerCallback(
-        event.callbackId,
-        catalog[event.language].stale,
-      ),
-    "callback_ack_failed",
-  );
+  await acknowledge(ctx, event.callbackId, catalog[event.language].stale);
   // The collapsed button already shows the answer.
   if (event.data.endsWith(":-")) return true;
   if (record?.answer !== undefined)
@@ -168,11 +161,7 @@ export async function answerQuestion(
     !commit(ctx, event, { key, raw, record, answer })
   )
     return stale(ctx, event, id, record);
-  await quietly(
-    ctx,
-    () => ctx.channel.answerCallback(event.callbackId),
-    "callback_ack_failed",
-  );
+  await acknowledge(ctx, event.callbackId);
   await setButtons(ctx, event, answeredRow(id, answer));
   return true;
 }

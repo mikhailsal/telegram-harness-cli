@@ -1,5 +1,6 @@
 import { catalog, transientIntent } from "../channels/index.js";
 import type { ChannelEvent } from "../channels/index.js";
+import { acknowledge } from "./callback.js";
 import type { RuntimeContext } from "./context.js";
 import { applySetting } from "./settings-audit.js";
 
@@ -88,15 +89,12 @@ export async function decideFormat(
         row.messageId === event.messageId,
     );
   if (!card) {
-    await ctx.channel.answerCallback(
-      event.callbackId,
-      catalog[event.language].stale,
-    );
+    await acknowledge(ctx, event.callbackId, catalog[event.language].stale);
     return true;
   }
   const value = match[1] === "rich" ? "rich" : "regular";
   applySetting(ctx, event, "format", value);
-  await ctx.channel.answerCallback(event.callbackId);
+  await acknowledge(ctx, event.callbackId);
   try {
     await ctx.channel.bot.api.editMessageText(
       event.chatId,
