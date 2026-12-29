@@ -1,5 +1,6 @@
 import { GrammyError } from "grammy";
 import type { Store, TransientInput } from "../store/index.js";
+import { MessageRemover } from "./message-remover.js";
 import type { TelegramChannel } from "./telegram.js";
 
 export function transientIntent(
@@ -29,6 +30,7 @@ export class TransientManager {
   private readonly channel: TelegramChannel;
   private readonly store: Store;
   private readonly now: () => Date;
+  private readonly remover: MessageRemover;
   constructor(
     channel: TelegramChannel,
     store: Store,
@@ -37,6 +39,7 @@ export class TransientManager {
     this.channel = channel;
     this.store = store;
     this.now = now;
+    this.remover = new MessageRemover(channel, store, now);
   }
   registerExisting(intent: TransientInput, messageId: number): void {
     if (this.store.putTransient(intent))
@@ -95,7 +98,7 @@ export class TransientManager {
           .listTransients()
           .find((row) => row.id === intent.id);
         if (current?.messageId !== messageId)
-          await this.deleteMessage(intent.chatId, messageId);
+          await this.remover.delete(intent.chatId, messageId);
         return current?.messageId ?? undefined;
       }
       return messageId;
@@ -184,24 +187,8 @@ export class TransientManager {
         continue;
       const oldId = Number(replacement.id.slice(prefix.length));
       if (Number.isSafeInteger(oldId))
-        await this.deleteMessage(replacement.chatId, oldId);
+        await this.remover.delete(replacement.chatId, oldId, replacement.id);
       this.store.deleteTransient(replacement.id);
-    }
-  }
-  private async deleteMessage(
-    chatId: string,
-    messageId: number,
-  ): Promise<void> {
-    try {
-      await this.channel.delete(chatId, messageId);
-    } catch {
-      try {
-        await this.channel.bot.api.editMessageReplyMarkup(chatId, messageId, {
-          reply_markup: { inline_keyboard: [] },
-        });
-      } catch {
-        /* deletion is best effort */
-      }
     }
   }
   async remove(id: string): Promise<void> {
@@ -224,14 +211,17 @@ export class TransientManager {
         replacement.messageId !== null &&
         replacement.messageId !== row.messageId
       )
-        await this.deleteMessage(replacement.chatId, replacement.messageId);
+        await this.remover.delete(
+          replacement.chatId,
+          replacement.messageId,
+          replacement.id,
+        );
       this.store.deleteTransient(replacement.id);
       this.store.setCursor(`transient-retry/${replacement.id}`, "");
     }
-    if (row.messageId !== null)
-      await this.deleteMessage(row.chatId, row.messageId);
-    this.store.deleteTransient(id);
     this.clearRetry(id);
+    if (row.messageId === null) this.store.deleteTransient(id);
+    else await this.remover.delete(row.chatId, row.messageId, id);
   }
   /** Only if it is set: an ID used once must not leave an empty row for good. */
   private clearRetry(id: string): void {
@@ -239,8 +229,15 @@ export class TransientManager {
     if (this.store.getCursor(key)) this.store.setCursor(key, "");
   }
   async sweep(now: Date): Promise<void> {
-    for (const row of this.store.listTransients())
-      if (row.expiresAt && row.expiresAt <= now.toISOString())
+    const rows = this.store.listTransients();
+    const undeleted = rows.filter((row) => row.kind === "undeleted");
+    for (const row of rows)
+      if (
+        row.kind !== "undeleted" &&
+        row.expiresAt &&
+        row.expiresAt <= now.toISOString()
+      )
         await this.remove(row.id);
+    await this.remover.retry(undeleted, now);
   }
 }

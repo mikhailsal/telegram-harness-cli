@@ -4,6 +4,7 @@ import type {
   AttachmentInput,
   Transient,
   TransientInput,
+  UndeletedMessage,
 } from "./types.js";
 
 export class ResourceStore extends OutboxStore {
@@ -49,6 +50,28 @@ export class ResourceStore extends OutboxStore {
         .prepare("UPDATE transient SET id=?,expiresAt=? WHERE id=?")
         .run(nextId, expiresAt, id).changes === 1
     );
+  }
+  /** Records a message to delete, or a new time for it, and drops the record
+   * the message had before. One step: a crash in between must not leave the
+   * message with two records or with none. */
+  putUndeleted(row: UndeletedMessage, replacedId?: string): void {
+    this.atomic(() => {
+      this.db
+        .prepare(
+          `INSERT INTO transient(id,kind,chatId,createdAt,expiresAt,messageId,sentAt)
+           VALUES (?,'undeleted',?,?,?,?,?)
+           ON CONFLICT(id) DO UPDATE SET expiresAt=excluded.expiresAt`,
+        )
+        .run(
+          row.id,
+          row.chatId,
+          row.createdAt,
+          row.expiresAt,
+          row.messageId,
+          row.createdAt,
+        );
+      if (replacedId !== undefined) this.deleteTransient(replacedId);
+    });
   }
   listTransients(): Transient[] {
     return this.db
