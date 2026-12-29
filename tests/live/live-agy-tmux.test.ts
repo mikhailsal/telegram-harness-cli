@@ -3,7 +3,7 @@ import { existsSync } from "node:fs";
 import { mkdir, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import {
   descriptorSchema,
   guardLaunch,
@@ -22,6 +22,28 @@ import { inspect, turnFor, waitFor, type RunnerState } from "./live-runtime.ts";
 
 const scratch = process.env.THC_AGY_TMUX_LIVE_DIR;
 const budget = 55_000;
+
+/**
+ * Trusts the scratch workspace for these panes only. The bridge accepts just the
+ * native executable, so a wrapper script cannot add the flag, and the user's
+ * saved Antigravity settings stay as they are.
+ */
+function trustScratch(root: string): void {
+  const launch = Reflect.get(TmuxRunner.prototype, "start");
+  const settings = JSON.stringify({
+    trustedWorkspaces: [root],
+    toolPermission: "always-proceed",
+  });
+  vi.spyOn(TmuxRunner.prototype, "start").mockImplementation(function (
+    this: TmuxRunner,
+    options,
+  ) {
+    return launch.call(this, {
+      ...options,
+      argv: [...options.argv, "--settings", settings],
+    });
+  });
+}
 function start(root: string, config: Config, bot: FakeServices) {
   const controller = new AbortController();
   const state: RunnerState = {};
@@ -86,7 +108,7 @@ async function paneIdle(root: string, run: Bridge) {
       const runner = new TmuxRunner(saved.server);
       return idle(await runner.capture(saved.pane)) ? saved : undefined;
     },
-    "native Antigravity composer (finish onboarding and trust the scratch workspace first)",
+    "native Antigravity composer (open agy once to sign in and finish onboarding)",
     run.state,
     20_000,
   );
@@ -222,11 +244,9 @@ async function testPaneLoss(
 it.skipIf(!scratch)(
   "delivers a completed native tmux answer after restart and interrupts an abruptly closed pane",
   async () => {
-    if (!scratch || homedir() !== join(scratch, "home"))
-      throw new Error(
-        "Expected the isolated Antigravity tmux acceptance profile",
-      );
+    if (!scratch) throw new Error("Expected the acceptance workspace");
     const root = join(scratch, "workspace");
+    trustScratch(root);
     await mkdir(join(root, ".thc"));
     const token = join(root, ".thc", "acceptance-token");
     await writeFile(token, "123:synthetic", { mode: 0o600 });
@@ -257,6 +277,7 @@ it.skipIf(!scratch)(
         try {
           await terminatePane(root);
         } finally {
+          vi.restoreAllMocks();
           await bot.close();
         }
       }

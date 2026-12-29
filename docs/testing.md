@@ -83,33 +83,20 @@ adapter against recorded ACP fixtures. The default Codex acceptance command
 
 ### Antigravity tmux acceptance
 
-Use `agy` 1.5.27 and `tmux` on Linux. From the repository, set up a disposable
-profile and trust only its empty workspace. Finish any sign-in or first-run
-prompts in the terminal and exit `agy` without sending a task:
-
-```sh
-scratch=$(mktemp -d)
-mkdir "$scratch/home" "$scratch/workspace"
-agy_bin=$(command -v agy)
-(
-  cd "$scratch/workspace" &&
-  HOME="$scratch/home" XDG_CONFIG_HOME="$scratch/home/.config" \
-    XDG_DATA_HOME="$scratch/home/.local/share" \
-    XDG_CACHE_HOME="$scratch/home/.cache" "$agy_bin"
-)
-HOME="$scratch/home" THC_AGY_TMUX_LIVE_DIR="$scratch" \
-  THC_AGY_LIVE_EXECUTABLE="$agy_bin" npm run test:live -- --harness agy-tmux
-```
+Run `npm run test:live -- --harness agy-tmux` on Linux with `tmux` and an `agy`
+that is already signed in. The runner uses your normal Antigravity profile and
+needs no second sign-in. It uses the `agy` executable on PATH, or the executable
+in `THC_AGY_LIVE_EXECUTABLE`. It creates a temporary workspace and trusts it
+through `agy --settings`, which applies to that session only and does not change
+your saved settings. Your Antigravity history keeps the test conversations.
 
 The smoke test spends Antigravity model quota. It runs the native TUI and the
 actual bridge against a localhost Bot API with a synthetic token. It verifies
 one answer when the bridge stops before the answer is complete, a follow-up
 when the bridge restarts after delivery, and recovery after the owned pane
 closes during a tool call. It does not contact Telegram, verify Telegram's
-client, or write the Codex record required for tagging. If a permission or
-first-run screen blocks input, inspect the scratch profile rather than running
-against your normal Antigravity home. After the run, delete only the directory
-created by `mktemp`; use a fresh workspace for the next run.
+client, or write the Codex record required for tagging. The runner deletes the
+workspace after a pass. On failure, it keeps the workspace and prints its path.
 
 ### Manual Telegram checklist
 
