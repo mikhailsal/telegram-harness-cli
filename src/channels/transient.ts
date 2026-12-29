@@ -112,19 +112,13 @@ export class TransientManager {
   ): Promise<number | undefined> {
     const messageId = await this.create(intent, send);
     if (messageId === undefined) return undefined;
-    const now = this.now().getTime();
-    // A record of its own: the next message with this id must neither reuse
-    // this one nor delete it before its time.
-    this.registerExisting(
-      {
-        ...intent,
-        id: `${intent.id}/${String(messageId)}`,
-        createdAt: new Date(now).toISOString(),
-        expiresAt: new Date(now + visibleMs).toISOString(),
-      },
-      messageId,
+    // The next message with this id must neither reuse this one nor delete it
+    // before its time.
+    this.store.moveTransient(
+      intent.id,
+      `${intent.id}/${String(messageId)}`,
+      new Date(this.now().getTime() + visibleMs).toISOString(),
     );
-    this.store.deleteTransient(intent.id);
     return messageId;
   }
   private recordRejection(key: string, error: unknown): void {
@@ -237,7 +231,9 @@ export class TransientManager {
     if (row.messageId !== null)
       await this.deleteMessage(row.chatId, row.messageId);
     this.store.deleteTransient(id);
-    this.store.setCursor(`transient-retry/${id}`, "");
+    // Only if it is set: an ID used once must not leave an empty row for good.
+    const key = `transient-retry/${id}`;
+    if (this.store.getCursor(key)) this.store.setCursor(key, "");
   }
   async sweep(now: Date): Promise<void> {
     for (const row of this.store.listTransients())

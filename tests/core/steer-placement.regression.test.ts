@@ -115,7 +115,11 @@ it.each([200, 1000])(
       expect(f.api.calls).not.toContain("deleteMessage");
       await vi.advanceTimersByTimeAsync(1000);
       expect(f.order).toEqual([1, 101, 2, 102, 3, "draft"]);
-      await sweepDiscarded(f.engine);
+      await vi.advanceTimersByTimeAsync(1000 - pause);
+      await f.engine.tick();
+      expect(f.order).toEqual([1, 2, 102, 3, "draft"]);
+      await vi.advanceTimersByTimeAsync(pause);
+      await f.engine.tick();
       expect(f.order).toEqual([1, 2, 3, "draft"]);
       expect(f.api.messages.size).toBe(0);
       expect(f.store.listTransients()).toHaveLength(0);
