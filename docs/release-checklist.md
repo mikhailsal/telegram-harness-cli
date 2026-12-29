@@ -2,8 +2,8 @@
 
 - Run the required repository quality gate and dependency audit.
 - Test both Codex adapters against the supported Codex version with a private test bot.
-- Test Claude Code first reply, follow-up after restart, `/stop`, `/new`, and an idle
-  switch in both directions with the same private test bot. Test using the bridge's
+- With the current Claude Code release, test first reply, follow-up after restart,
+  `/stop`, `/new`, and an idle switch in both directions with the same private test bot. Test using the bridge's
   user service and an existing Claude plan sign-in. Confirm two turns keep their
   context, and confirm an authentication failure does not count as a first reply.
 - Check the Claude restricted modes and answer a single-choice Claude question in

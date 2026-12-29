@@ -21,6 +21,8 @@ in [older releases](docs/changelog-archive.md).
 - `thc init` no longer fails with `E_INTERNAL` when you switch from Antigravity
   tmux or Codex tmux to another agent.
 - `thc tail` shows why the connection to the agent was lost.
+- The bridge works with Claude Code 2.1.337 and any newer version. It used to
+  accept only 2.1.337, so every Claude Code update stopped the bot.
 
 ## [0.7.0] - 2026-12-28
 

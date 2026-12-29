@@ -68,7 +68,7 @@ it("checks the Claude binary and CLI sign-in with updates disabled in subprocess
   const deps = dependencies("2.1.337 (Claude Code)");
   expect(await diagnoseClaudeCode(config, directory, deps)).toMatchObject({
     executable,
-    version: { version: "2.1.337", required: "2.1.337", supported: true },
+    version: { version: "2.1.337", required: ">=2.1.337", supported: true },
     claudeSdk: "ok",
     claudeLogin: "ok",
     claudeLoginScope: "cli",
@@ -99,17 +99,25 @@ it("checks the Claude binary and CLI sign-in with updates disabled in subprocess
   expect(deps.env.DISABLE_AUTOUPDATER).toBe("0");
 });
 
+it.each(["2.1.338", "2.1.1000", "2.2.0", "3.0.0"])(
+  "accepts Claude Code %s, newer than the tested minimum",
+  async (version) => {
+    await expect(
+      verifyClaudeCode(
+        config,
+        directory,
+        dependencies(`${version} (Claude Code)`),
+      ),
+    ).resolves.toBeUndefined();
+  },
+);
+
 it("distinguishes unsupported Claude versions, sign-in failures and inaccessible auth checks", async () => {
   const old = dependencies("2.1.336");
   await expect(verifyClaudeCode(config, directory, old)).rejects.toThrow(
-    /requires 2\.1\.337/u,
+    /requires 2\.1\.337 or later/u,
   );
   expect(old.exec).toHaveBeenCalledTimes(1);
-  const newer = dependencies("2.2.0");
-  await expect(verifyClaudeCode(config, directory, newer)).rejects.toThrow(
-    /requires 2\.1\.337/u,
-  );
-  expect(newer.exec).toHaveBeenCalledTimes(1);
   const unsigned = dependencies("2.1.337", 1);
   await expect(verifyClaudeCode(config, directory, unsigned)).rejects.toThrow(
     /sign-in required/u,
