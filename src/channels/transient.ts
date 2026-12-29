@@ -231,7 +231,10 @@ export class TransientManager {
     if (row.messageId !== null)
       await this.deleteMessage(row.chatId, row.messageId);
     this.store.deleteTransient(id);
-    // Only if it is set: an ID used once must not leave an empty row for good.
+    this.clearRetry(id);
+  }
+  /** Only if it is set: an ID used once must not leave an empty row for good. */
+  private clearRetry(id: string): void {
     const key = `transient-retry/${id}`;
     if (this.store.getCursor(key)) this.store.setCursor(key, "");
   }
