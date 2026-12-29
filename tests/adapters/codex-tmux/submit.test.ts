@@ -136,29 +136,29 @@ it.each(["busy", "busy-dynamic-header"])(
         "another-originator",
       );
       await writeStartedRollout(path, home, descriptor.originator);
-      vi.spyOn(TmuxRunner.prototype, "capture").mockResolvedValue(
-        await screen(pane),
-      );
-      key.mockImplementation(async () => {
-        await appendFile(
-          path,
-          JSON.stringify({
-            type: "event_msg",
-            payload: {
-              type: "turn_aborted",
-              turn_id: "turn-1",
-              reason: "interrupted",
-            },
-          }) + "\n",
-        );
+      const capture = vi
+        .spyOn(TmuxRunner.prototype, "capture")
+        .mockResolvedValue(await screen(pane));
+      const type = vi
+        .spyOn(TmuxRunner.prototype, "type")
+        .mockImplementation(async () => {
+          capture.mockResolvedValue(await screen("background-stop-typed"));
+        });
+      key.mockImplementation(async (_identity, name) => {
+        capture.mockResolvedValue(await screen("empty"));
+        if (name === "Enter") return;
+        await appendAbort(path);
       });
       await expect(adapter.interrupt("other-turn")).rejects.toThrow(
         "not active",
       );
       expect(key).not.toHaveBeenCalled();
       await expect(adapter.interrupt("turn-1")).resolves.toBeUndefined();
-      expect(key).toHaveBeenCalledTimes(1);
-      expect(key).toHaveBeenCalledWith(descriptor.identity, "Escape");
+      expect(key.mock.calls.map(([, name]) => name)).toEqual([
+        "Escape",
+        "Enter",
+      ]);
+      expect(type.mock.calls).toEqual([[descriptor.identity, "/stop"]]);
       expect(await adapter.reconcile()).toContainEqual(
         expect.objectContaining({
           kind: "turn-completed",
@@ -173,6 +173,14 @@ it.each(["busy", "busy-dynamic-header"])(
   },
 );
 
+async function appendAbort(path: string): Promise<void> {
+  const payload = {
+    type: "turn_aborted",
+    turn_id: "turn-1",
+    reason: "interrupted",
+  };
+  await appendFile(path, JSON.stringify({ type: "event_msg", payload }) + "\n");
+}
 async function writeStartedRollout(
   path: string,
   cwd: string,

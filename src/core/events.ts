@@ -13,8 +13,10 @@ import {
   completionStatus,
   completionText,
   logTurnFailure,
+  stopNotice,
 } from "./results.js";
 import { acceptReaction } from "./interactions.js";
+import { interruptTurn } from "./interrupt.js";
 import { messageFormat } from "./format.js";
 import {
   confirmCompaction,
@@ -277,7 +279,7 @@ export class AdapterEvents {
       const key = `secret-interrupt/${turn.id}`;
       this.ctx.store.setCursor(key, event.turnId);
       try {
-        await this.ctx.adapter.interrupt(event.turnId);
+        await interruptTurn(this.ctx, turn.id, event.turnId);
         this.ctx.store.setCursor(key, "");
       } catch {
         this.ctx.log("secret_interrupt_failed", { code: "unconfirmed" });
@@ -330,10 +332,7 @@ export class AdapterEvents {
     event?: AdapterEvent,
   ): Promise<boolean> {
     if (this.ctx.store.getCursor(`user-stop/${turn.id}`) !== "1") return false;
-    const notice =
-      event?.errorCode === "processCleanupFailed"
-        ? completionText(this.ctx, turn, event, "failed")
-        : "";
+    const notice = stopNotice(this.ctx, turn, event);
     if (this.delivery.finish(turn, "cancelled", notice, { silent: !notice })) {
       consumeTurnInbox(this.ctx, turn.id);
       this.ctx.store.setCursor("stop-pending", "0");

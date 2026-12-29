@@ -9,6 +9,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import * as paneProcess from "../../src/adapters/pane-process.js";
 import { run, type CliDependencies } from "../../src/cli/main.js";
 import { processIdentity } from "../../src/core/agy-attach.js";
 import { offlineAdapter } from "../../src/core/runtime-util.js";
@@ -375,3 +376,17 @@ it.each([true, false])(
     }
   },
 );
+
+it("switches when stopping the service ends the pane before the bridge does", async () => {
+  const identity = await processIdentity(process.pid);
+  seedTmux(identity?.start ?? "");
+  deps.openAdapter = () => Promise.reject(new Error("no server running"));
+  deps.probeAgy = () => Promise.resolve();
+  const ends = vi.spyOn(paneProcess, "processEnds").mockResolvedValue(true);
+  try {
+    const args = ["init", "--harness", "agy", "--no-start"];
+    expect(await run(args, deps)).toBe(0);
+  } finally {
+    ends.mockRestore();
+  }
+});

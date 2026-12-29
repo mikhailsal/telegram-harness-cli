@@ -4,6 +4,7 @@ import { dirname, join } from "node:path";
 import { afterEach, beforeEach, expect, vi } from "vitest";
 import { type AgyTmuxOptions } from "../../../src/adapters/agy-tmux/index.ts";
 import * as identity from "../../../src/adapters/agy-tmux/identity.ts";
+import * as paneProcess from "../../../src/adapters/pane-process.ts";
 import type { Submission } from "../../../src/adapters/agy-tmux/submission.ts";
 import { TmuxRunner } from "../../../src/adapters/tmux-runner.ts";
 
@@ -100,7 +101,7 @@ export function fakePane() {
   let saved: Submission | undefined;
   const start = vi.spyOn(TmuxRunner.prototype, "start").mockResolvedValue(pane);
   const currentProcess = vi
-    .spyOn(identity, "liveProcess")
+    .spyOn(paneProcess, "liveProcess")
     .mockResolvedValue(true);
   vi.spyOn(identity, "guardLaunch").mockResolvedValue();
   vi.spyOn(TmuxRunner.prototype, "guardWorkspace").mockResolvedValue();

@@ -37,7 +37,7 @@ function configuration(adapter: "protocol" | "tmux") {
     },
   });
 }
-it("restores the exact protocol session and refuses an adapter mismatch", async () => {
+it("restores the exact protocol session and refuses to use it in the other mode", async () => {
   const empty = await openAdapter(directory, configuration("protocol"), store);
   expect(empty).toBeInstanceOf(ProtocolAdapter);
   expect(() => empty.attach()).toThrow(/No active session/);
@@ -57,9 +57,9 @@ it("restores the exact protocol session and refuses an adapter mismatch", async 
     ],
   });
   await restored.close();
-  await expect(
-    openAdapter(directory, configuration("tmux"), store),
-  ).rejects.toThrow(/differs/);
+  const other = await openAdapter(directory, configuration("tmux"), store);
+  await expect(other.reconcile()).rejects.toThrow(/differs/);
+  await other.close();
 });
 it("constructs a fresh adapter without clearing the persisted session", async () => {
   store.setCursor(

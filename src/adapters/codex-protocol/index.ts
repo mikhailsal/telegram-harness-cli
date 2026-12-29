@@ -20,6 +20,7 @@ import {
   SteerRejectedError,
 } from "../contract.ts";
 import { historyEvents, itemEvent } from "./events.ts";
+import { interruptTurn } from "./interrupt.ts";
 import { readHistory, readPendingState } from "./thread.ts";
 import { listModels, readSettings, turnErrorEvent } from "./settings.ts";
 import { readCodexUsage } from "./usage.ts";
@@ -194,10 +195,7 @@ export class ProtocolAdapter implements HarnessAdapter {
   }
   async interrupt(turnId: string): Promise<void> {
     if (!this.ready || !this.sessionId) throw new Error("Session is not ready");
-    await this.transport.call("turn/interrupt", {
-      threadId: this.sessionId,
-      turnId,
-    });
+    await interruptTurn(this.transport, this.sessionId, turnId);
   }
   async approve(decision: ApprovalDecision): Promise<void> {
     if (!this.ready) throw new AnswerNotSentError("Session is not ready");

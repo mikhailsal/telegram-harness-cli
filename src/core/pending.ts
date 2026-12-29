@@ -25,6 +25,7 @@ import {
   retire,
   sendAnswer,
 } from "./pending-answer.ts";
+import { interruptTurn } from "./interrupt.js";
 
 type DecisionEvent = Extract<ChannelEvent, { kind: "decision" }>;
 export class PendingManager {
@@ -314,7 +315,7 @@ export class PendingManager {
       await this.ctx.transient.remove(`request/${row.id}`);
       if (live(row, this.ctx) && !interrupted.has(externalTurnId)) {
         try {
-          await this.ctx.adapter.interrupt(externalTurnId);
+          await interruptTurn(this.ctx, row.turnId, externalTurnId);
         } catch {
           this.ctx.log("stale_interrupt_failed", { code: "unconfirmed" });
           continue;

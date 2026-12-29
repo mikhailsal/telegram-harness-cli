@@ -8,6 +8,19 @@ in [older releases](docs/changelog-archive.md).
 
 ### Fixed
 
+- `/stop` ends the shell command Codex was running. It used to stop only the
+  answer, and the command went on in the background. Commands that earlier
+  tasks of the same conversation left running end too. If the bridge cannot
+  confirm that they ended, the bot says so.
+- In Codex tmux mode the conversation continues after the bridge or the
+  computer restarts. The bridge used to reconnect without end. A task that the
+  restart cut off is reported as interrupted.
+- After you change `codex.adapter`, the bridge starts a new conversation in the
+  new mode instead of reconnecting without end. If a task is not finished, the
+  bot says what to do.
+- `thc init` no longer fails with `E_INTERNAL` when you switch from Antigravity
+  tmux or Codex tmux to another agent.
+- `thc tail` shows why the connection to the agent was lost.
 - The bridge works with Claude Code 2.1.337 and any newer version. It used to
   accept only 2.1.337, so every Claude Code update stopped the bot.
 

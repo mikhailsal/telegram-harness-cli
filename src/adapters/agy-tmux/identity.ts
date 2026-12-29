@@ -1,7 +1,6 @@
 import { readFile, realpath } from "node:fs/promises";
 import { z } from "zod";
-import { conversationId, missing, pointSchema } from "./transcript.ts";
-import type { PaneIdentity } from "../tmux-runner.ts";
+import { conversationId, pointSchema } from "./transcript.ts";
 
 const pane = z.strictObject({
   paneId: z.string().regex(/^%\d+$/u),
@@ -27,21 +26,6 @@ export const descriptorSchema = z.strictObject({
   replacement: z.enum(["resume", "fresh"]).optional(),
 });
 export type AgyTmuxDescriptor = z.infer<typeof descriptorSchema>;
-
-export async function liveProcess(identity: PaneIdentity): Promise<boolean> {
-  try {
-    const stat = await readFile(`/proc/${identity.pid}/stat`, "utf8");
-    const fields = stat
-      .slice(stat.lastIndexOf(")") + 2)
-      .trim()
-      .split(/\s+/u);
-    if (!fields[19]) throw new Error("Cannot read Antigravity pane identity");
-    return fields[0] !== "Z" && fields[19] === identity.startTime;
-  } catch (error) {
-    if (missing(error)) return false;
-    throw error;
-  }
-}
 
 export async function guardLaunch(
   saved: AgyTmuxDescriptor,

@@ -41,6 +41,34 @@ async function listDay(directory: string): Promise<string[]> {
     throw error;
   }
 }
+export interface RolloutOwner {
+  cwd: string;
+  originator: string;
+  startedAt: number;
+}
+export interface RolloutThread {
+  threadId: string;
+  rolloutPath: string;
+}
+/** The rollout a session wrote; none before its first message. */
+export async function findRollout(
+  codexHome: string,
+  { cwd, originator, startedAt }: RolloutOwner,
+): Promise<RolloutThread | undefined> {
+  const paths = await rolloutPaths(join(codexHome, "sessions"), startedAt);
+  const candidates = await Promise.all(
+    paths.map(async (path) => ({
+      path,
+      id: await matchingRollout(path, cwd, originator, startedAt),
+    })),
+  );
+  const matches = candidates.filter((candidate) => candidate.id !== undefined);
+  if (matches.length > 1) throw new Error("Ambiguous rollout identity");
+  const candidate = matches[0];
+  return candidate?.id
+    ? { threadId: candidate.id, rolloutPath: candidate.path }
+    : undefined;
+}
 export async function matchingRollout(
   path: string,
   cwd: string,
@@ -89,6 +117,6 @@ async function readMetadata(
     await file.close();
   }
 }
-function isMissing(error: unknown): boolean {
+export function isMissing(error: unknown): boolean {
   return error instanceof Error && "code" in error && error.code === "ENOENT";
 }

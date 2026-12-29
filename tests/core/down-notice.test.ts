@@ -44,6 +44,26 @@ it("records and deletes the sent notice, retaining state after failed deletion",
     await rm(root, { recursive: true, force: true });
   }
 });
+it("replaces an earlier notice about something else", async () => {
+  const root = await mkdtemp(join(tmpdir(), "thc-notice-"));
+  const api = {
+    send: vi.fn().mockResolvedValueOnce(1).mockResolvedValueOnce(2),
+    delete: vi.fn().mockRejectedValueOnce(new Error("already gone")),
+  };
+  try {
+    const notice = new DownNotice(root, api);
+    await notice.show("startup", "chat", "down");
+    await notice.show("blocked", "chat", "mode");
+    expect(api.delete.mock.calls).toEqual([["chat", 1]]);
+    expect(api.delete.mock.invocationCallOrder[0]).toBeGreaterThan(
+      api.send.mock.invocationCallOrder[1] ?? Infinity,
+    );
+    await notice.healthy();
+    expect(api.delete).toHaveBeenLastCalledWith("chat", 2);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
 it("removes a late notice after recovery during an in-flight send", async () => {
   const root = await mkdtemp(join(tmpdir(), "thc-notice-"));
   let finish: ((id: number) => void) | undefined;

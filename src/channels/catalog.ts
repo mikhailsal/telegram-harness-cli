@@ -97,6 +97,10 @@ export const catalog = {
       "Freehand could not complete the turn. Run thc doctor and thc tail --lines 50. Check the workspace before retrying.",
     nothingToCompact:
       "Nothing to compact yet: the conversation is still short.",
+    commandNotStopped:
+      "⚠️ The task has stopped, but the bridge could not confirm that its shell command ended. Check the processes before you continue.",
+    codexModeBusy:
+      '⚠️ A Codex task that started in the other mode is not finished. Set codex.adapter back to "{mode}" in .thc/config.json, restart the bridge and let the task finish, or stop it.',
     agySessionLost:
       "Antigravity no longer has the saved conversation. A new one is ready.",
     compactUncertain:
@@ -234,6 +238,10 @@ export const catalog = {
     freehandFailed:
       "Freehand не завершил задачу. Выполни thc doctor и thc tail --lines 50. Проверь рабочие файлы перед повтором.",
     nothingToCompact: "Сжимать пока нечего: разговор ещё короткий.",
+    commandNotStopped:
+      "⚠️ Задача остановлена, но мост не смог подтвердить, что её команда завершилась. Проверь процессы, прежде чем продолжать.",
+    codexModeBusy:
+      '⚠️ Задача Codex, начатая в другом режиме, не закончена. Верни codex.adapter: "{mode}" в .thc/config.json, перезапусти мост и дождись её конца или останови её.',
     agySessionLost:
       "Сохранённый разговор Antigravity больше недоступен. Открыт новый разговор.",
     compactUncertain:

@@ -19,6 +19,7 @@ import type { CommandDelivery } from "./commands.js";
 import { AdapterEvents, activeTurn, queueRequestSummaries } from "./events.js";
 import { withOwner } from "./request-owner.js";
 import { recordReaction } from "./interactions.js";
+import { interruptTurn } from "./interrupt.js";
 import { answerQuestion } from "./question-answer.js";
 import {
   collectMessages,
@@ -101,10 +102,17 @@ export class TurnEngine {
       this.statuses.refresh();
     });
   }
-  recover(events: AdapterEvent[]): Promise<void> {
+  /** `lost` ends the turns still open after the replay, before a new one. */
+  recover(
+    events: AdapterEvent[],
+    lost: () => Iterable<AdapterEvent> = () => [],
+  ): Promise<void> {
     return this.serial(async () => {
+      // Not earlier: an action still in the queue would send a new turn first.
+      this.ctx.adapterReady = true;
       this.replayedRequests.clear();
       for (const event of events) await this.apply(event);
+      for (const event of lost()) await this.apply(event);
       forgetExpectedCompaction(this.ctx);
       await this.events.repairFollowups();
       const state = this.ctx.adapter.pendingState
@@ -319,7 +327,7 @@ export class TurnEngine {
     externalId: string,
   ): Promise<void> {
     try {
-      await this.ctx.adapter.interrupt(externalId);
+      await interruptTurn(this.ctx, turn.id, externalId);
     } catch (error) {
       if (!(error instanceof ClaudeProcessCleanupError)) throw error;
       const session = this.ctx.store.getSession(this.ctx.sessionId);
@@ -368,9 +376,10 @@ export class TurnEngine {
     for (const turn of this.ctx.store.listTurns(["failed"])) {
       const key = `secret-interrupt/${turn.id}`;
       const externalId = this.ctx.store.getCursor(key);
-      if (!externalId) continue;
+      // The adapter cannot reach a turn of an earlier session.
+      if (!externalId || turn.sessionId !== this.ctx.sessionId) continue;
       try {
-        await this.ctx.adapter.interrupt(externalId);
+        await interruptTurn(this.ctx, turn.id, externalId);
         this.ctx.store.setCursor(key, "");
       } catch {
         this.ctx.log("secret_interrupt_failed", { code: "unconfirmed" });

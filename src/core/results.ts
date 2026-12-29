@@ -5,6 +5,7 @@ import type { AdapterEvent } from "../adapters/contract.js";
 import type { Turn } from "../store/index.js";
 import type { RuntimeContext } from "./context.js";
 import { continuedTurnId } from "./continuation.js";
+import { commandMayRun } from "./interrupt.js";
 
 type Completion = "completed" | "failed" | "interrupted";
 export function logTurnFailure(
@@ -22,6 +23,19 @@ export function logTurnFailure(
       ...event.diagnostics,
       sandbox: ctx.config.sandbox,
     });
+}
+
+/** What the owner has to know about a turn they stopped; usually nothing. */
+export function stopNotice(
+  ctx: RuntimeContext,
+  turn: Turn,
+  event: AdapterEvent | undefined,
+): string {
+  if (event?.errorCode === "processCleanupFailed")
+    return completionText(ctx, turn, event, "failed");
+  if (!commandMayRun(ctx, turn.externalTurnId)) return "";
+  return catalog[ctx.store.getCursor("language") === "ru" ? "ru" : "en"]
+    .commandNotStopped;
 }
 
 export function completionStatus(event: AdapterEvent): Completion {

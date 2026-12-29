@@ -10,6 +10,18 @@ export async function validateDescriptor(
   descriptor: TmuxDescriptor,
   runner: TmuxRunner,
 ): Promise<void> {
+  await validateSaved(options, descriptor);
+  if (descriptor.identity.executable !== (await realpath(options.executable)))
+    throw new Error("Invalid session descriptor");
+  await runner.guard(descriptor.identity);
+  await validateProcess(options, descriptor, runner);
+  await validateRollout(options, descriptor);
+}
+/** The checks that need no running pane. */
+export async function validateSaved(
+  options: TmuxOptions,
+  descriptor: TmuxDescriptor,
+): Promise<void> {
   if (
     !Number.isSafeInteger(descriptor.cursor) ||
     descriptor.cursor < 0 ||
@@ -18,14 +30,8 @@ export async function validateDescriptor(
     !/^thc-[0-9a-f-]{36}$/u.test(descriptor.originator)
   )
     throw new Error("Invalid session descriptor");
-  if (
-    descriptor.cwd !== (await realpath(options.cwd)) ||
-    descriptor.identity.executable !== (await realpath(options.executable))
-  )
+  if (descriptor.cwd !== (await realpath(options.cwd)))
     throw new Error("Invalid session descriptor");
-  await runner.guard(descriptor.identity);
-  await validateProcess(options, descriptor, runner);
-  await validateRollout(options, descriptor);
 }
 async function validateProcess(
   options: TmuxOptions,
@@ -51,7 +57,7 @@ async function validateProcess(
   if (!environment.includes(`CODEX_HOME=${options.codexHome}`))
     throw new Error("Codex home mismatch");
 }
-async function validateRollout(
+export async function validateRollout(
   options: TmuxOptions,
   descriptor: TmuxDescriptor,
 ): Promise<void> {

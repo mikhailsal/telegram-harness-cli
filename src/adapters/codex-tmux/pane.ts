@@ -121,9 +121,23 @@ export function isExpectedPaste(state: PaneState, text: string): boolean {
   return state.lines.join("\n") === text;
 }
 
+const splitPane = (pane: string): string[] =>
+  pane.split("\n").map((line) => line.trimEnd());
+
+/** An idle Codex names the commands that still run above its composer. */
+export function hasBackgroundTerminals(pane: string): boolean {
+  const status = currentFrame(splitPane(pane))?.previous ?? "";
+  return /^ {2}\d+ background terminals? running(?: · |$)/u.test(status);
+}
+
+/** Slash commands are never input for the agent, so parsePane rejects them. */
+export function isTypedCommand(pane: string, command: string): boolean {
+  const composer = currentFrame(splitPane(pane))?.composer ?? [];
+  return composer.filter(Boolean).join("\n") === `› ${command}`;
+}
+
 export function isCleanBusyPane(pane: string): boolean {
-  const lines = pane.split("\n").map((line) => line.trimEnd());
-  const frame = currentFrame(lines);
+  const frame = currentFrame(splitPane(pane));
   if (frame?.composer[0] !== "› Ask Codex to do anything") return false;
   if (frame.composer.slice(1).some(Boolean)) return false;
   return isBusyStatus(frame.previous);

@@ -93,6 +93,13 @@ it("keeps the hold when the owner picks an effort from a card", async () => {
   expect(settingsHeld(f.ctx)).toBe(true);
 });
 
+it("does not hold messages for an agent that ignores the model", () => {
+  const f = settingsFixture({ configure: false });
+  applySetting(f.ctx, audit, "harness", { model: "retired" });
+  f.store.setCursor("settings-blocked", "retired");
+  expect(settingsHeld(f.ctx)).toBe(false);
+});
+
 // Value: protects=an existing recovery button survives a tier change after upgrading; fails_when=the stored snapshot's old effort or tier makes the tap stale; why_new=new notices only need to store the rejected model; seam=none; no_claim=production database migration
 it("recovers from a notice that stored the previous full settings snapshot", async () => {
   const f = settingsFixture();
