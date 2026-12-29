@@ -29,10 +29,7 @@ const budget = 55_000;
  * saved Antigravity settings stay as they are.
  */
 function trustScratch(root: string): void {
-  const launch = Reflect.get(
-    TmuxRunner.prototype,
-    "start",
-  ) as TmuxRunner["start"];
+  const launch = Reflect.get(TmuxRunner.prototype, "start");
   const settings = JSON.stringify({
     trustedWorkspaces: [root],
     toolPermission: "always-proceed",
