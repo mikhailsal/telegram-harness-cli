@@ -76,7 +76,7 @@ export const catalog = {
     claudeSessionLost:
       "Claude Code could not find the saved conversation. Use /new to start a new conversation and keep the Telegram history.",
     claudeVersionMismatch:
-      "The bridge requires a different Claude Code version. Run thc doctor to find the required version.",
+      "Claude Code is too old for the bridge. Run claude update on the computer, then send the message again.",
     cleanupFailed:
       "The bridge could not verify that the previous {agent} worker stopped. Check its processes and the bridge log before retrying.",
     claudeFailed:
@@ -214,7 +214,7 @@ export const catalog = {
     claudeSessionLost:
       "Claude Code не нашёл сохранённый разговор. Используй /new, чтобы начать новый разговор и сохранить историю в Telegram.",
     claudeVersionMismatch:
-      "Мосту нужна другая версия Claude Code. Выполни thc doctor, чтобы узнать требуемую версию.",
+      "Claude Code слишком старый для моста. Выполни claude update на компьютере и отправь сообщение ещё раз.",
     cleanupFailed:
       "Мост не смог подтвердить завершение предыдущего процесса {agent}. Проверь процессы и журнал моста перед повтором.",
     claudeFailed:

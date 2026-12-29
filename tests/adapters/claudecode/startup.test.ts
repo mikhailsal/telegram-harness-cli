@@ -61,7 +61,7 @@ async function setup(
     env: { ...process.env },
     executable,
     policy: { permissionMode: "dontAsk" },
-    version: "2.1.337",
+    supportsVersion: () => true,
     beforeSpawn: vi.fn().mockResolvedValue(undefined),
     onSpawn: vi.fn(),
     wasHandedOff: () => false,

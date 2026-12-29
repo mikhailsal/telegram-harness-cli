@@ -32,7 +32,8 @@ import {
 } from "./claude-policy.js";
 
 export const claudeCodeInstallUrl = "https://code.claude.com/docs/en/setup";
-export const supportedClaudeCodeVersion = "2.1.337";
+/** The oldest version tested with the bundled SDK; an older CLI ignores options it does not know. */
+export const minimumClaudeCodeVersion = "2.1.337";
 const sessionKind = "claudecode-print";
 const processCursor = "claudecode-process";
 const startedCursor = "claudecode-started";
@@ -85,7 +86,10 @@ export function claudeCodeVersion(
 }
 
 export function supportsClaudeCode(version: string): boolean {
-  return version === supportedClaudeCodeVersion;
+  return (
+    version.localeCompare(minimumClaudeCodeVersion, "en", { numeric: true }) >=
+    0
+  );
 }
 
 export function claudeSdkAvailable(): Promise<boolean> {
@@ -146,7 +150,7 @@ async function preflight(directory: string, config: Config): Promise<void> {
     throw new ConfigurationError([
       {
         path: "claudecode.executable",
-        message: `Use Claude Code ${supportedClaudeCodeVersion} (${claudeCodeInstallUrl}) and run thc doctor`,
+        message: `Use Claude Code ${minimumClaudeCodeVersion} or later (${claudeCodeInstallUrl}) and run thc doctor`,
       },
     ]);
   if (!(await claudeSdkAvailable()))
@@ -231,7 +235,7 @@ async function checkLaunch(context: HarnessContext): Promise<string> {
   if (!version) throw new Error("Claude Code version probe failed");
   if (!supportsClaudeCode(version))
     throw new ClaudeVersionMismatchError(
-      `Claude Code ${supportedClaudeCodeVersion} is required. Run thc doctor`,
+      `Claude Code ${minimumClaudeCodeVersion} or later is required. Run thc doctor`,
     );
   return executable;
 }
@@ -246,7 +250,7 @@ function adapter(
     cwd: directory,
     env: claudeEnvironment(config, directory, process.env),
     policy: claudePolicy(config, directory),
-    version: supportedClaudeCodeVersion,
+    supportsVersion: supportsClaudeCode,
     ...(sessionId ? { sessionId } : {}),
     beforeSpawn: () => checkLaunch(context),
     wasHandedOff: (id) => store.getCursor(startedCursor) === id,

@@ -8,8 +8,8 @@ import {
   claudeCodeLogin,
   claudeCodeVersion,
   claudeSdkAvailable,
+  minimumClaudeCodeVersion,
   supportsClaudeCode,
-  supportedClaudeCodeVersion,
 } from "../harnesses/claudecode.js";
 import type { CliDependencies } from "./context.js";
 import { CliError } from "./errors.js";
@@ -31,7 +31,7 @@ export async function diagnoseClaudeCode(
     executable: claudeExecutable(config),
     version: {
       version: version ?? null,
-      required: supportedClaudeCodeVersion,
+      required: `>=${minimumClaudeCodeVersion}`,
       supported,
     },
     claudeSdk: (await claudeSdkAvailable()) ? "ok" : "unavailable",
@@ -52,8 +52,8 @@ export async function verifyClaudeCode(
   if (!checks.version.supported)
     throw new CliError(
       "E_DEPENDENCY",
-      `Claude Code executable ${checks.executable}: ${checks.version.version ?? "unavailable"} (requires ${supportedClaudeCodeVersion})`,
-      `Select the supported Claude Code version for the bridge user: ${claudeCodeInstallUrl}`,
+      `Claude Code executable ${checks.executable}: ${checks.version.version ?? "unavailable"} (requires ${minimumClaudeCodeVersion} or later)`,
+      `Run claude update as the bridge user, or install a newer Claude Code: ${claudeCodeInstallUrl}`,
       4,
     );
   if (checks.claudeSdk !== "ok")

@@ -161,16 +161,14 @@ it("delivers one cleanup notice when a Telegram stop cannot verify worker exit",
 });
 
 it("explains an incompatible Claude version in Telegram", async () => {
-  vi.stubEnv("THC_TEST_CLAUDE_WORKER_VERSION", "2.1.338");
+  vi.stubEnv("THC_TEST_CLAUDE_WORKER_VERSION", "2.1.336");
   const fake = new ClaudeTestChannel();
   fake.updates = [{ ...event, text: "hello" }];
   const stop = await launch(fake);
   try {
     await waitFor(() => fake.deliveries.length > 0);
-    expect(fake.deliveries[0]).toContain(
-      "requires a different Claude Code version",
-    );
-    expect(fake.deliveries[0]).toContain("thc doctor");
+    expect(fake.deliveries[0]).toContain("too old for the bridge");
+    expect(fake.deliveries[0]).toContain("claude update");
     expect(
       inspect((store) => store.getCursor("claudecode-started")),
     ).toBeUndefined();

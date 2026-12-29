@@ -67,7 +67,7 @@ interface WorkerOptions {
   cwd: string;
   env: NodeJS.ProcessEnv;
   policy: ClaudePolicy;
-  version: string;
+  supportsVersion(version: string): boolean;
   session: { sessionId: string } | { resume: string };
   onSpawn: (owner: ClaudeOwner) => void;
   canUseTool: NonNullable<Options["canUseTool"]>;
@@ -175,7 +175,7 @@ export function startClaudeWorker(
     },
   });
   const initialized = within(
-    verifyWorker(query, launch, options.version),
+    verifyWorker(query, launch, options),
     setupTimeoutMs,
   );
   return {
@@ -201,13 +201,15 @@ export function startClaudeWorker(
 async function verifyWorker(
   query: Query,
   launch: WorkerLaunch,
-  version: string,
+  options: Pick<WorkerOptions, "supportsVersion">,
 ) {
   const [owner, info] = await Promise.all([
     launch.owner.promise,
     query.initializationResult(),
   ]);
-  if (info.claude_code_version !== version)
+  // The CLI may update itself between the version probe and this start.
+  const version = info.claude_code_version;
+  if (!version || !options.supportsVersion(version))
     throw new ClaudeVersionMismatchError(
       "Claude Code worker version is unsupported",
     );
