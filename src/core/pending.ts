@@ -3,6 +3,7 @@ import type { AdapterEvent } from "../adapters/contract.ts";
 import { catalog, sendApproval, transientIntent } from "../channels/index.ts";
 import type { ChannelEvent, Language } from "../channels/types.ts";
 import type { PendingRequest } from "../store/index.ts";
+import { acknowledge } from "./callback.ts";
 import type { RuntimeContext } from "./context.ts";
 import {
   nextQuestion,
@@ -156,7 +157,8 @@ export class PendingManager {
     if (!parsed?.[1] || !parsed[2]) return false;
     const row = this.ctx.store.getRequest(parsed[1]);
     if (row?.status !== "pending") {
-      await this.ctx.channel.answerCallback(
+      await acknowledge(
+        this.ctx,
         event.callbackId,
         catalog[event.language].stale,
       );
@@ -178,7 +180,7 @@ export class PendingManager {
       return this.stale(event);
     // Until the answer goes out below, a new connection may still need it.
     markUnsent(this.ctx.store, row.id, "answered");
-    await this.acknowledge(event.callbackId);
+    await acknowledge(this.ctx, event.callbackId);
     await sendAnswer(
       this.ctx,
       row,
@@ -197,22 +199,16 @@ export class PendingManager {
     if (!label) return this.stale(event);
     if (!(await this.applyQuestion(row, data, label, event.updateId)))
       return this.stale(event);
-    await this.acknowledge(event.callbackId);
+    await acknowledge(this.ctx, event.callbackId);
     return true;
   }
   private async stale(event: DecisionEvent): Promise<true> {
-    await this.ctx.channel.answerCallback(
+    await acknowledge(
+      this.ctx,
       event.callbackId,
       catalog[event.language].stale,
     );
     return true;
-  }
-  private async acknowledge(id: string): Promise<void> {
-    try {
-      await this.ctx.channel.answerCallback(id);
-    } catch {
-      this.ctx.log("callback_ack_failed", { code: "unconfirmed" });
-    }
   }
   async textAnswer(
     event: Extract<ChannelEvent, { kind: "message" }>,

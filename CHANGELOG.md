@@ -16,6 +16,9 @@ in [older releases](docs/changelog-archive.md).
   on) no longer stays in the chat for good when the network fails, Telegram
   limits the requests or the bridge stops while the message is being deleted.
   The bridge tries again for up to 48 hours, also after a restart.
+- A tap on a button of a closed card can no longer block the bot. If the bridge
+  handled the tap late, for example after a restart, Telegram refused the answer
+  to it, and the bot then ignored every later message, also `/stop`.
 
 ## [0.7.1] - 2026-12-29
 

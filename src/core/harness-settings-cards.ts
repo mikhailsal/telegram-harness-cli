@@ -1,5 +1,6 @@
 import { catalog, fill } from "../channels/index.js";
 import type { ChannelEvent } from "../channels/index.js";
+import { acknowledge } from "./callback.js";
 import type { RuntimeContext } from "./context.js";
 import {
   chooseModel,
@@ -67,14 +68,11 @@ export async function decideSettingsCard(
     : undefined;
   const id = snapshot?.ids[Number(match[2])];
   if (snapshot?.kind !== match[1] || id === undefined) {
-    await ctx.channel.answerCallback(
-      event.callbackId,
-      catalog[event.language].stale,
-    );
+    await acknowledge(ctx, event.callbackId, catalog[event.language].stale);
     return true;
   }
   const blocked = precondition(ctx, event.language);
-  await ctx.channel.answerCallback(event.callbackId, blocked);
+  await acknowledge(ctx, event.callbackId, blocked);
   if (blocked) return true;
   const pick = { snapshot, id, version: desiredVersion(ctx) };
   later(
@@ -200,14 +198,11 @@ export async function decideRecover(
     ctx.store.getCursor(key) === saved &&
     modelSelectionMatches(ctx, target);
   if (!canRecover()) {
-    await ctx.channel.answerCallback(
-      event.callbackId,
-      catalog[event.language].stale,
-    );
+    await acknowledge(ctx, event.callbackId, catalog[event.language].stale);
     return true;
   }
   const blocked = precondition(ctx, event.language);
-  await ctx.channel.answerCallback(event.callbackId, blocked);
+  await acknowledge(ctx, event.callbackId, blocked);
   if (blocked) return true;
   later(
     ctx,

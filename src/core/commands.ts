@@ -4,6 +4,7 @@ import { readUpdateCache, updateCommandName } from "./update.js";
 import { catalog, transientIntent, withAgent } from "../channels/index.js";
 import type { ChannelEvent } from "../channels/index.js";
 import type { Turn } from "../store/index.js";
+import { acknowledge } from "./callback.js";
 import type { RuntimeContext } from "./context.js";
 import { consumeTurnInbox } from "./queue.js";
 import {
@@ -330,7 +331,8 @@ export class Commands {
           row.messageId === event.messageId,
       );
     if (!card || this.harness.telegram.queueOnly) {
-      await this.ctx.channel.answerCallback(
+      await acknowledge(
+        this.ctx,
         event.callbackId,
         catalog[event.language].stale,
       );
@@ -338,7 +340,7 @@ export class Commands {
     }
     const mode = match[1] === "steer" ? "steer" : "queue";
     applySetting(this.ctx, event, "mode", mode);
-    await this.ctx.channel.answerCallback(event.callbackId);
+    await acknowledge(this.ctx, event.callbackId);
     const strings = catalog[event.language];
     const current = effectiveSettings(this.ctx, event.chatId).mode;
     try {
