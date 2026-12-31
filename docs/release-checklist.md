@@ -24,3 +24,24 @@
   and Freehand report attach as unavailable.
 - Check all `agent-ready-v1` errors and confirm that tokens are absent from logs and traces.
 - Record the acceptance-week and manual agent-behavior checks required by the design.
+- Switch the test bot off as described below.
+
+## The test bot stays off outside tests
+
+Start the bridge of the test bot only for a check. After the last check, leave
+the current release installed in its folder, not an older version or a source
+build, then stop the bridge and take it out of autostart. Run this in the test
+bot's folder:
+
+```bash
+thc update
+thc stop
+systemctl --user disable "thc-$(printf %s "$(pwd -P)" | sha256sum | cut -c1-24).service"
+```
+
+The service name holds the first 24 digits of the folder path's SHA-256.
+
+Keep this order: `thc init`, and `thc update` when it installs a newer release,
+start the service and enable it again. A bridge that is stopped but still
+enabled comes back after a reboot. To switch the bot on for the next check, run
+`thc init` in the same folder.
