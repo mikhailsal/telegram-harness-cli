@@ -36,9 +36,10 @@ bot's folder:
 ```bash
 thc update
 thc stop
-unit=$(grep -lxF "WorkingDirectory=$(pwd -P)" ~/.config/systemd/user/thc-*.service)
-systemctl --user disable "$(basename "$unit")"
+systemctl --user disable "thc-$(printf %s "$(pwd -P)" | sha256sum | cut -c1-24).service"
 ```
+
+The service name holds the first 24 digits of the folder path's SHA-256.
 
 Keep this order: `thc init`, and `thc update` when it installs a newer release,
 start the service and enable it again. A bridge that is stopped but still
