@@ -98,10 +98,12 @@ release brings new commands or only fixes.
    tagging record.
 3. **Manual Telegram checklist** from the [testing guide](testing.md), with a
    separate test bot. The [release checklist](release-checklist.md) lists the
-   Claude Code checks. The owner does the manual checks. The agent has no
-   Telegram client and must leave use of the test bot to the owner. The agent
-   tags only after the owner says the checks passed or says to release without
-   them this time, and states which in its report.
+   Claude Code checks. The owner does the manual checks or asks the agent to do
+   them. An agent that was asked uses the owner's signed-in Telegram Web, opens
+   only the test bot's chat, and reports which checks it ran and which it did
+   not. The agent tags only after the owner says the checks passed, accepts the
+   agent's report, or says to release without them this time, and states which
+   in its report. Afterwards, [switch the test bot off](release-checklist.md#the-test-bot-stays-off-outside-tests).
 4. **Tag.** Within 24 hours of the acceptance record,
    `node scripts/release.ts` creates the annotated tag, then
    `git push origin vX.Y.Z`. The `release.yml` workflow verifies it.
