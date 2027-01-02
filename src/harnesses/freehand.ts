@@ -200,22 +200,28 @@ export function adoptFreehandSession(
   store: Store,
   session: FreehandSession,
   startedAt: string,
-): boolean {
+): void {
   const sessionId = randomUUID();
   const active = store.getCursor("active-session");
-  store.setCursor(sessionCursor, JSON.stringify({ sessionId, ...session }));
-  return store.activateSession(
-    {
-      id: randomUUID(),
-      entityId: store.getCursor("entity-id") ?? "",
-      harness: sessionKind,
-      externalId: sessionId,
-      startedAt,
-      endedAt: null,
-    },
-    describeSession(sessionId),
-    active === "" ? undefined : active,
-  );
+  const row = {
+    id: randomUUID(),
+    entityId: store.getCursor("entity-id") ?? "",
+    harness: sessionKind,
+    externalId: sessionId,
+    startedAt,
+    endedAt: null,
+  };
+  store.atomic(() => {
+    store.setCursor(sessionCursor, JSON.stringify({ sessionId, ...session }));
+    if (
+      !store.activateSession(
+        row,
+        describeSession(sessionId),
+        active === "" ? undefined : active,
+      )
+    )
+      throw new Error("The bridge state changed before the conversation did");
+  });
 }
 
 function adapter(

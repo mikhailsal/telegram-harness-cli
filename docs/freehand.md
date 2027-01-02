@@ -128,7 +128,7 @@ What to expect:
   for the terminal: the bridge reports that the conversation is busy, and you
   send the message again.
 - An open terminal takes in the work done from Telegram when you send the next
-  message there.
+  message there, but it does not show that work.
 - Tasks from the terminal do not appear in Telegram or in `thc search`.
 - A model or effort chosen with `/model` or `/effort` in Telegram also applies
   to the continued conversation, but only to tasks from Telegram.

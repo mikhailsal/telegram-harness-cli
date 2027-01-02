@@ -5,7 +5,10 @@ import { join } from "node:path";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import type { CommandResult } from "../../src/cli/context.js";
 import { run, type CliDependencies } from "../../src/cli/main.js";
-import { currentFreehandSession } from "../../src/harnesses/freehand.js";
+import {
+  adoptFreehandSession,
+  currentFreehandSession,
+} from "../../src/harnesses/freehand.js";
 import { openStore, type Store } from "../../src/store/index.js";
 import { bridge, killBridges } from "./bridge-process.js";
 
@@ -154,6 +157,19 @@ it("does not interrupt a task of the bridge", async () => {
   expect(await run(["resume", second], deps)).toBe(3);
   expect(errors).toContain("while a task is active");
   expect(calls).toEqual(["show"]);
+  expect(current()).toBe(first);
+});
+
+it("keeps the previous conversation when the change cannot be saved", async () => {
+  await terminalSession(first);
+  expect(await run(["resume", first], deps)).toBe(0);
+  startTurn();
+  inStore((store) => {
+    const session = { id: second, path: sessionPath(second) };
+    expect(() => {
+      adoptFreehandSession(store, session, created);
+    }).toThrow("state changed");
+  });
   expect(current()).toBe(first);
 });
 

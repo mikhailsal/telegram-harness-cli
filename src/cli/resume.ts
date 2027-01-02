@@ -88,7 +88,7 @@ async function adopt(
     // The lock keeps the bridge away from here on.
     release();
     const now = new Date(deps.now()).toISOString();
-    if (!adoptFreehandSession(store, session, now)) throw busy();
+    adoptFreehandSession(store, session, now);
   } finally {
     await lock.release();
   }
