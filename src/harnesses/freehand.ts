@@ -168,9 +168,9 @@ async function listModels(
     offered = await offeredModels(context, signal);
   } catch (error) {
     // Vertex AI has no list, and the network may be down. The saved models
-    // still have the levels that /effort needs.
+    // have the levels that /effort needs, but may be of another service.
     if (!saved.length) throw error;
-    return saved;
+    offered = new Set();
   }
   return readFreehandModels(home, offered);
 }

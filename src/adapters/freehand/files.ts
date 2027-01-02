@@ -18,7 +18,7 @@ const settingsSchema = z.object({
   reasoning_effort: text,
   provider: text,
   api_base: text,
-  gateway: z.unknown(),
+  gateway: z.unknown().optional(),
 });
 const openAi = "https://api.openai.com/v1";
 const objectSchema = z.record(z.string(), z.unknown());

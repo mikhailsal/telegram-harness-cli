@@ -113,7 +113,7 @@ it.each([
   },
 );
 
-it("uses the saved models when Freehand cannot list them", async () => {
+it("offers no models but keeps their efforts when Freehand cannot list them", async () => {
   const { open, home } = await setup();
   await writeFile(join(home, "no-model-list"), "");
   await writeFile(
@@ -130,7 +130,7 @@ it("uses the saved models when Freehand cannot list them", async () => {
     }),
   );
   expect(await adapter.listModels?.(signal)).toMatchObject([
-    { id: "saved", hidden: false },
+    { id: "saved", hidden: true },
     { id: "catalog", hidden: true, defaultReasoningEffort: "low" },
   ]);
 });
