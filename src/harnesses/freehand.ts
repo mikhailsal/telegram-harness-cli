@@ -187,6 +187,37 @@ function savedSession(
     return { id: session.id, path: session.path };
 }
 
+/** The conversation that the next task continues. */
+export function currentFreehandSession(
+  store: Store,
+): FreehandSession | undefined {
+  const descriptor = store.getCursor("adapter-descriptor");
+  return descriptor ? savedSession(store, externalId(descriptor)) : undefined;
+}
+
+/** Makes a conversation that Freehand already has the current one. */
+export function adoptFreehandSession(
+  store: Store,
+  session: FreehandSession,
+  startedAt: string,
+): boolean {
+  const sessionId = randomUUID();
+  const active = store.getCursor("active-session");
+  store.setCursor(sessionCursor, JSON.stringify({ sessionId, ...session }));
+  return store.activateSession(
+    {
+      id: randomUUID(),
+      entityId: store.getCursor("entity-id") ?? "",
+      harness: sessionKind,
+      externalId: sessionId,
+      startedAt,
+      endedAt: null,
+    },
+    describeSession(sessionId),
+    active === "" ? undefined : active,
+  );
+}
+
 function adapter(
   context: HarnessContext,
   sessionId: string = randomUUID(),
@@ -224,16 +255,16 @@ function adapter(
 function externalId(descriptor: string): string {
   return descriptorSchema.parse(JSON.parse(descriptor)).sessionId;
 }
-function describe(_adapter: HarnessAdapter, sessionId: string): string {
+function describeSession(sessionId: string): string {
   return JSON.stringify({ kind: "print", sessionId });
 }
 function persist(
-  current: HarnessAdapter,
+  _current: HarnessAdapter,
   store: Store,
   sessionId?: string,
 ): void {
   if (sessionId)
-    store.setCursor("adapter-descriptor", describe(current, sessionId));
+    store.setCursor("adapter-descriptor", describeSession(sessionId));
   else if (!store.getCursor("adapter-descriptor"))
     throw new Error("Freehand session ID is required before persistence");
 }
@@ -288,7 +319,7 @@ export const freehandHarness: HarnessDefinition = {
     return adapter(context, descriptor ? externalId(descriptor) : undefined);
   },
   fresh: (context) => Promise.resolve(adapter(context)),
-  describe,
+  describe: (_adapter, sessionId) => describeSession(sessionId),
   persist,
   externalId,
   sessionLost: () => false,

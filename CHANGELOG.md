@@ -6,6 +6,12 @@ in [older releases](docs/changelog-archive.md).
 
 ## [Unreleased]
 
+### Added
+
+- `thc resume ID` continues in Telegram a Freehand conversation that began in
+  the terminal. The [Freehand guide](docs/freehand.md) now describes how to move
+  a conversation in both directions.
+
 ### Fixed
 
 - Freehand 0.2: a conversation that is open in a terminal, or whose folder was

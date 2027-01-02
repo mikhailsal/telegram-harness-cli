@@ -150,7 +150,8 @@ that shares `CODEX_HOME`, run `systemctl --user stop <unit>` (find it with
 `thc init`. For Codex and Antigravity ACP, `thc attach` waits for the active
 turn; `thc attach --now` requests an interrupt when the turn is known. In
 Antigravity tmux, `thc attach` is read-only even during an active turn, and
-`--now` is rejected. Continue Claude Code and Freehand conversations in Telegram.
+`--now` is rejected. Claude Code and Freehand lack it. `thc resume ID` continues
+a [Freehand terminal conversation](freehand.md#move-between-telegram-and-the-terminal).
 
 With the Codex protocol adapter or Antigravity ACP, send `/usage` in Telegram
 to see the percentage used for each subscription quota window. When the

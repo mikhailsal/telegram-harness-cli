@@ -67,6 +67,7 @@ it("provides two examples for each command without external side effects", async
     "day",
     "explain",
     "attach",
+    "resume",
   ]) {
     output = "";
     expect(await run([command, "--help"], deps)).toBe(0);

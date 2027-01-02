@@ -152,6 +152,33 @@ async function unitHolds(
     return false;
   }
 }
+/** Which of `directories` names the active service whose main process is `pid`. */
+export async function activeService(
+  directories: readonly string[],
+  deps: CliDependencies,
+  pid: number,
+): Promise<string | undefined> {
+  for (const directory of directories)
+    if (await unitHolds(directory, deps, pid, "active")) return directory;
+}
+/** Starts the service again; systemd first waits for a stop to finish. */
+export async function startService(
+  directory: string,
+  deps: CliDependencies,
+): Promise<void> {
+  try {
+    await deps.exec("systemctl", ["--user", "start", unitName(directory)], {
+      env: deps.env,
+    });
+  } catch {
+    throw new CliError(
+      "E_DEPENDENCY",
+      "The bridge service did not start again",
+      "thc init",
+      4,
+    );
+  }
+}
 /**
  * Stops the bridge `pid` through systemd when it is the running service of the
  * folder under one of the names in `directories`, so the unit reports
@@ -167,10 +194,8 @@ export async function requestServiceStop(
   deps: CliDependencies,
   pid: number,
 ): Promise<boolean> {
-  for (const directory of directories)
-    if (await unitHolds(directory, deps, pid, "active"))
-      return stopUnit(directory, deps);
-  return false;
+  const directory = await activeService(directories, deps, pid);
+  return directory !== undefined && stopUnit(directory, deps);
 }
 async function stopUnit(
   directory: string,
