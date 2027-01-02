@@ -96,6 +96,16 @@ it("echoes an unknown id and lists the valid ones in monospace", async () => {
   expect(desired(f)).toBeUndefined();
 });
 
+it("lists only the first ids of a service with hundreds of models", async () => {
+  const models = Array.from({ length: 300 }, (_, index) =>
+    model(`service/model-${String(index)}`),
+  );
+  const f = settingsFixture({ models });
+  await run(f, command("model", "gpt-9"));
+  expect(f.lastEntities()).toHaveLength(24);
+  expect(f.texts()[0]?.length).toBeLessThan(4096);
+});
+
 it("pins Codex's default and resets the override without listing models", async () => {
   const f = settingsFixture();
   await run(f, command("model", "default"));

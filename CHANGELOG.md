@@ -15,6 +15,8 @@ in [older releases](docs/changelog-archive.md).
   adds a public catalog with thousands of models of other services to the file
   the bridge reads, and the bridge offered those too. With an API key or a
   gateway, `/model` now asks Freehand for the list.
+- A wrong name after `/model` is answered also when the service has hundreds of
+  models. The reply with all their names was too long for Telegram, so none came.
 
 ### Security
 

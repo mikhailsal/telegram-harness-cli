@@ -1,6 +1,7 @@
 /**
  * A stand-in for `freehand`. The prompt selects what a turn does, and
- * `compaction-mode` in FREEHAND_HOME what a forced compaction does.
+ * `compaction-mode` in FREEHAND_HOME what a forced compaction does. With a file
+ * `no-model-list` there, `models` fails.
  */
 export const fakeFreehandExecutable = String.raw`#!/usr/bin/env node
 const { spawn } = require("node:child_process");
@@ -14,6 +15,7 @@ if (args[0] === "--version") {
   process.exit(0);
 }
 if (args[0] === "models") {
+  if (fs.existsSync(join(home, "no-model-list"))) process.exit(1);
   console.log("fetched  (Fetched)\nservice/plain\nA note that is not a model.");
   process.exit(0);
 }

@@ -8,6 +8,7 @@ import {
   defaultModel,
   effortCard,
   findVisible,
+  maxModelButtons,
   modelCard,
   supports,
   visibleModels,
@@ -125,7 +126,8 @@ async function modelCommand(
       ctx,
       event,
       fill(event.language, "unknownModel", { input: argument }),
-      models.map((item) => item.id),
+      // All ids of a large service do not fit into one message.
+      models.slice(0, maxModelButtons).map((item) => item.id),
     );
     return;
   }

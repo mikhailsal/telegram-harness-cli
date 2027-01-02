@@ -9,6 +9,7 @@ import {
 import {
   freehandHome,
   readFreehandModels,
+  usesDefaultService,
 } from "../adapters/freehand/files.js";
 import {
   FreehandAdapter,
@@ -138,25 +139,40 @@ export async function recoverStoppedFreehand(
   if (forced) await restoreCompaction(forced);
 }
 
-async function listModels(
+/** Asks the service. Freehand prints "id" or "id  (name)" on each line. */
+async function offeredModels(
   { config, directory }: HarnessContext,
   signal: AbortSignal,
-): Promise<HarnessModel[]> {
-  const home = freehandHome(process.env, directory);
-  const saved = await readFreehandModels(home);
-  if (saved.some((model) => !model.hidden)) return saved;
-  // This command asks the service. It prints "id" or "id  (name)" on each line
-  // and saves the list only for some services.
+): Promise<Set<string>> {
   const { stdout } = await promisify(execFile)(
     freehandExecutable(config),
     ["models"],
     { cwd: directory, env: withoutBotToken(config.token), signal },
   );
   const printed = stdout.matchAll(/^(\S+)(?: {2}\(.*\))?$/gmu);
-  return readFreehandModels(
-    home,
-    Array.from(printed, ([, id = ""]) => id),
-  );
+  return new Set(Array.from(printed, ([, id = ""]) => id));
+}
+
+async function listModels(
+  context: HarnessContext,
+  signal: AbortSignal,
+): Promise<HarnessModel[]> {
+  const home = freehandHome(process.env, context.directory);
+  const saved = await readFreehandModels(home);
+  // The saved list can be of a service used earlier. With a ChatGPT sign-in it
+  // is the right one, and asking takes several seconds.
+  const listed = saved.some((model) => !model.hidden);
+  if (listed && (await usesDefaultService(home))) return saved;
+  let offered: Set<string>;
+  try {
+    offered = await offeredModels(context, signal);
+  } catch (error) {
+    // Vertex AI has no list, and the network may be down. The saved models
+    // still have the levels that /effort needs.
+    if (!saved.length) throw error;
+    return saved;
+  }
+  return readFreehandModels(home, offered);
 }
 
 function savedSession(

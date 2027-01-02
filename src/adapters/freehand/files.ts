@@ -13,7 +13,14 @@ import { z } from "zod";
 import type { HarnessModel, HarnessSettings } from "../contract.js";
 
 const text = z.string().min(1).optional().catch(undefined);
-const settingsSchema = z.object({ model: text, reasoning_effort: text });
+const settingsSchema = z.object({
+  model: text,
+  reasoning_effort: text,
+  provider: text,
+  api_base: text,
+  gateway: z.unknown(),
+});
+const openAi = "https://api.openai.com/v1";
 const objectSchema = z.record(z.string(), z.unknown());
 const modelsSchema = z.object({
   efforts: z
@@ -73,15 +80,31 @@ export async function replaceObject(
   }
 }
 
-/** The model and effort in a Freehand settings or session file. */
-export async function readFreehandSettings(
-  path: string,
-): Promise<HarnessSettings> {
+async function readSettings(path: string) {
   const raw = await readObject(path).catch((error: unknown) => {
     if (isMissingFile(error)) return {};
     throw error;
   });
-  const { model, reasoning_effort: effort } = settingsSchema.parse(raw);
+  return settingsSchema.parse(raw);
+}
+
+/** Whether new sessions use the service that Freehand uses without settings:
+ * OpenAI, usually with a ChatGPT sign-in. */
+export async function usesDefaultService(home: string): Promise<boolean> {
+  const settings = await readSettings(join(home, "config.json"));
+  const { provider = "openai-responses", api_base: base = openAi } = settings;
+  return (
+    !settings.gateway &&
+    provider === "openai-responses" &&
+    base.replace(/\/+$/u, "") === openAi
+  );
+}
+
+/** The model and effort in a Freehand settings or session file. */
+export async function readFreehandSettings(
+  path: string,
+): Promise<HarnessSettings> {
+  const { model, reasoning_effort: effort } = await readSettings(path);
   return { ...(model ? { model } : {}), ...(effort ? { effort } : {}) };
 }
 
@@ -125,16 +148,19 @@ async function readModelsFile(home: string): Promise<ModelsFile> {
 }
 
 /** The models Freehand saved. Most of them may come from a public catalog, which
- * it adds for prices: only a service marks a model as "list". `offered` names
- * the models to show when the service does not mark them. */
+ * it adds for prices: only a service marks a model as "list". The marks stay when
+ * the service changes, so `offered` names the models of the current one. */
 export async function readFreehandModels(
   home: string,
-  offered: readonly string[] = [],
+  offered?: ReadonlySet<string>,
 ): Promise<HarnessModel[]> {
   const file = await readModelsFile(home);
   const defaults = await readFreehandSettings(join(home, "config.json"));
   const listed = listedEfforts(file);
-  const added = offered.map((id) => [id, file.models[id] ?? {}] as const);
+  const added = Array.from(
+    offered ?? [],
+    (id) => [id, file.models[id] ?? {}] as const,
+  );
   const models = new Map([...added, ...Object.entries(file.models)]);
   return [...models].map(([id, model]) => {
     const efforts = [...(listed.get(id) ?? Object.keys(effortDescriptions))];
@@ -144,7 +170,7 @@ export async function readFreehandModels(
       model: id,
       displayName: model.display_name ?? id,
       description: size ? `${String(Math.round(size / 1000))}k context` : id,
-      hidden: model.visibility !== "list" && !offered.includes(id),
+      hidden: offered ? !offered.has(id) : model.visibility !== "list",
       isDefault: id === defaults.model,
       defaultReasoningEffort: defaultEffort(efforts, defaults.effort),
       supportedReasoningEfforts: efforts.map((effort) => ({

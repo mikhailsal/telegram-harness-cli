@@ -91,6 +91,50 @@ it("asks Freehand for the models when the service marked none", async () => {
   await expect(adapter.listModels?.(signal)).rejects.toThrow(SyntaxError);
 });
 
+it.each([
+  ["a gateway", { gateway: { api_base: "http://127.0.0.1:4000/v1" } }, true],
+  ["another provider", { provider: "anthropic" }, true],
+  ["another address", { api_base: "https://service.example/v1" }, true],
+  ["the default address", { api_base: "https://api.openai.com/v1/" }, false],
+])(
+  "with %s in the settings, asks for the models only when needed",
+  async (_, settings, asks) => {
+    const { open, home } = await setup();
+    await writeFile(join(home, "config.json"), JSON.stringify(settings));
+    await writeFile(
+      join(home, "models.json"),
+      JSON.stringify({ models: { earlier: { visibility: "list" } } }),
+    );
+    const { adapter } = await open();
+    const models = await adapter.listModels?.(signal);
+    expect(models?.filter(({ hidden }) => !hidden).map(({ id }) => id)).toEqual(
+      asks ? ["fetched", "service/plain"] : ["earlier"],
+    );
+  },
+);
+
+it("uses the saved models when Freehand cannot list them", async () => {
+  const { open, home } = await setup();
+  await writeFile(join(home, "no-model-list"), "");
+  await writeFile(
+    join(home, "config.json"),
+    JSON.stringify({ provider: "anthropic" }),
+  );
+  const { adapter } = await open();
+  await expect(adapter.listModels?.(signal)).rejects.toThrow("models");
+  await writeFile(
+    join(home, "models.json"),
+    JSON.stringify({
+      efforts: { "api.example": { catalog: "low high" } },
+      models: { saved: { visibility: "list" }, catalog: {} },
+    }),
+  );
+  expect(await adapter.listModels?.(signal)).toMatchObject([
+    { id: "saved", hidden: false },
+    { id: "catalog", hidden: true, defaultReasoningEffort: "low" },
+  ]);
+});
+
 it("reports the settings the next turn will use", async () => {
   const { open, home } = await setup();
   const chat = await open();
