@@ -75,10 +75,11 @@ export async function decideSettingsCard(
   await acknowledge(ctx, event.callbackId, blocked);
   if (blocked) return true;
   const pick = { snapshot, id, version: desiredVersion(ctx) };
+  const need = snapshot.kind === "effort" ? "efforts" : "choice";
   later(
     ctx,
     serialize,
-    (signal) => readState(ctx, signal),
+    (signal) => readState(ctx, signal, need),
     (outcome) => applyPick(ctx, event, pick, outcome),
   );
   return true;

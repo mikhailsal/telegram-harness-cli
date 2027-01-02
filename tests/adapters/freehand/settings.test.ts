@@ -1,4 +1,4 @@
-import { writeFile } from "node:fs/promises";
+import { rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { expect, it, vi } from "vitest";
 import { LineSplitter } from "../../../src/adapters/freehand/events.js";
@@ -146,6 +146,13 @@ it("reports a failure to list the models of a service", async () => {
   );
   const { adapter } = await open();
   await expect(adapter.listModels?.(signal)).rejects.toThrow("models");
+  expect(await adapter.listModels?.(signal, "efforts")).toMatchObject([
+    { id: "earlier", hidden: true },
+  ]);
+  await rm(join(home, "models.json"));
+  await expect(adapter.listModels?.(signal, "efforts")).rejects.toThrow(
+    "models",
+  );
 });
 
 it("reports the settings the next turn will use", async () => {

@@ -144,6 +144,11 @@ it("offers the current model's efforts, checking the applied one and labelling t
     [{ text: "✓ high", callback_data: "effort:2" }],
   ]);
   expect(f.texts()[0]).toContain("Type: /effort <level>");
+  await run(f, command("model", "", 2));
+  expect(f.listModels.mock.calls.map((call) => call.at(1))).toEqual([
+    "efforts",
+    "choice",
+  ]);
 });
 
 it("stores an effort alone when no model is chosen and rejects an unsupported level", async () => {

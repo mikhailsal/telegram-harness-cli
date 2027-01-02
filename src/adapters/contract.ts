@@ -223,7 +223,12 @@ export interface HarnessAdapter {
   /** `settings` apply where the harness takes them per run. */
   compact?(settings?: HarnessSettings): Promise<void>;
   pendingState?(): Promise<"none" | "some" | "unknown">;
-  listModels?(signal: AbortSignal): Promise<HarnessModel[]>;
+  /** `efforts`: only the efforts are needed, so a harness that cannot tell
+   * which models it offers now may return the known ones as hidden. */
+  listModels?(
+    signal: AbortSignal,
+    need?: "choice" | "efforts",
+  ): Promise<HarnessModel[]>;
   currentSettings?(signal: AbortSignal): Promise<HarnessSettings | undefined>;
   readUsage?(signal: AbortSignal): Promise<UsageGroup[]>;
 }

@@ -57,7 +57,10 @@ export interface FreehandOptions {
   onExit(): void;
   onForcedCompaction(saved: ForcedCompaction): void;
   restoreCompaction(): Promise<void>;
-  listModels(signal: AbortSignal): Promise<HarnessModel[]>;
+  listModels(
+    signal: AbortSignal,
+    need?: "choice" | "efforts",
+  ): Promise<HarnessModel[]>;
 }
 
 interface Turn {
@@ -321,8 +324,11 @@ export class FreehandAdapter implements HarnessAdapter {
       : Promise.resolve();
   }
 
-  listModels(signal: AbortSignal): Promise<HarnessModel[]> {
-    return this.options.listModels(signal);
+  listModels(
+    signal: AbortSignal,
+    need?: "choice" | "efforts",
+  ): Promise<HarnessModel[]> {
+    return this.options.listModels(signal, need);
   }
   async currentSettings(): Promise<HarnessSettings> {
     const folder = this.options.session()?.path ?? this.options.home;

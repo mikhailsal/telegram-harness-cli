@@ -101,12 +101,12 @@ export function precondition(
 export async function readState(
   ctx: RuntimeContext,
   signal: AbortSignal,
-  needModels = true,
+  need: "choice" | "efforts" | "none" = "choice",
 ): Promise<SettingsState> {
   const adapter = ctx.adapter;
   const [models, current] = await Promise.all([
-    needModels && adapter.listModels
-      ? adapter.listModels(signal)
+    need !== "none" && adapter.listModels
+      ? adapter.listModels(signal, need)
       : Promise.resolve([]),
     readRunning(ctx, signal),
   ]);

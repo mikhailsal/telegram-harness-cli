@@ -156,6 +156,7 @@ async function offeredModels(
 async function listModels(
   context: HarnessContext,
   signal: AbortSignal,
+  need: "choice" | "efforts" = "choice",
 ): Promise<HarnessModel[]> {
   const home = freehandHome(process.env, context.directory);
   const source = await freehandModelSource(home);
@@ -166,7 +167,15 @@ async function listModels(
     const saved = await readFreehandModels(home);
     if (saved.some((model) => !model.hidden)) return saved;
   }
-  return readFreehandModels(home, await offeredModels(context, signal));
+  try {
+    return await readFreehandModels(home, await offeredModels(context, signal));
+  } catch (error) {
+    if (need === "choice") throw error;
+    // A service without a list must not block /effort.
+    const known = await readFreehandModels(home, new Set());
+    if (!known.length) throw error;
+    return known;
+  }
 }
 
 function savedSession(
@@ -208,7 +217,7 @@ function adapter(
       store.setCursor(compactionCursor, JSON.stringify(forced));
     },
     restoreCompaction: () => restoreSavedCompaction(store),
-    listModels: (signal) => listModels(context, signal),
+    listModels: (signal, need) => listModels(context, signal, need),
   });
 }
 

@@ -49,11 +49,12 @@ export async function runSettingsCommand(
   const word = argument.toLowerCase();
   const reset = event.command === "model" && word === "reset";
   const listless = reset || (event.command === "fast" && word === "off");
+  const need = event.command === "effort" ? "efforts" : "choice";
   const version = desiredVersion(ctx);
   later(
     ctx,
     serialize,
-    (signal) => readState(ctx, signal, !listless),
+    (signal) => readState(ctx, signal, listless ? "none" : need),
     async (outcome) => {
       if (!outcome.ok) {
         await sendText(
