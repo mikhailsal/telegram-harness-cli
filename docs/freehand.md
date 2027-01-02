@@ -96,12 +96,51 @@ second or two after `/compact`: changing settings there, because the change can
 be lost, and opening the conversation, because that terminal would keep the
 lowered threshold until you close it.
 
+## Move between Telegram and the terminal
+
+Both sides can work on the same conversation, one after the other. To continue
+in Telegram what you began in a terminal, find the ID and run `thc resume` in
+the project folder:
+
+```sh
+freehand sessions
+thc resume 20270102-101500-a1b2c3
+```
+
+The start of an ID is enough when it means one conversation. The command
+restarts a running bridge, and the next message in Telegram continues the
+conversation. It refuses while the bridge or the terminal works on a task, and
+it accepts only conversations of this folder. The chat does not show what was
+said in the terminal, but the agent remembers it. The previous Telegram
+conversation stays in Freehand: return to it with the same command.
+
+For the other direction, open the conversation by its ID. `freehand -c` and the
+list of `freehand --resume` leave out conversations that began in Telegram.
+
+```sh
+freehand --resume 20270102-111500-d4e5f6
+```
+
+What to expect:
+
+- A terminal that is open but idle does not get in the way. While a task runs on
+  one side, the other side cannot start one. Messages from Telegram do not wait
+  for the terminal: the bridge reports that the conversation is busy, and you
+  send the message again.
+- An open terminal takes in the work done from Telegram when you send the next
+  message there, but it does not show that work.
+- Tasks from the terminal do not appear in Telegram or in `thc search`.
+- A model or effort chosen with `/model` or `/effort` in Telegram also applies
+  to the continued conversation, but only to tasks from Telegram.
+- Whether Freehand loads `AGENTS.md` was decided when the conversation began. If
+  you trusted the folder later, the agent does not know about the bridge.
+
 ## Problems
 
 | Message or check                          | What to do                                                                                  |
 | ----------------------------------------- | ------------------------------------------------------------------------------------------- |
 | Freehand has no sign-in for this model    | Run `freehand login` as the bridge user and send the message again.                         |
-| Running in another Freehand process       | The same conversation is open in a terminal. Close it and send the message again.           |
+| Running in another Freehand process       | A terminal works on a task in this conversation. When it ends, send the message once again. |
 | Freehand could not find the conversation  | Its session folder was deleted. Send `/new`.                                                |
 | The bridge does not support this version  | Run `thc doctor`, then update Freehand or `thc`.                                            |
 | `freehandTrust` is not `trusted`          | See [Trust the project folder](#trust-the-project-folder).                                  |

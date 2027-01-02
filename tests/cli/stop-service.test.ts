@@ -1,14 +1,13 @@
-import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdir, mkdtemp, realpath, rm, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { pathToFileURL } from "node:url";
 import { afterEach, expect, it } from "vitest";
 import { stop } from "../../src/cli/admin.js";
 import { defaults, type CliDependencies } from "../../src/cli/context.js";
 import { requestServiceStop } from "../../src/cli/service-unit.js";
 import { Store } from "../../src/store/index.js";
+import { bridge, killBridges, type Bridge } from "./bridge-process.js";
 
 // Regression (#20): thc stop signalled a service-managed bridge directly, so
 // systemd kept the unit "active" while the bridge shut down, and a thc init in
@@ -27,52 +26,13 @@ import { Store } from "../../src/store/index.js";
 // unit), and init's reaction to "deactivating" is covered by
 // service-unit.regression-3.test.ts
 
-const children: ChildProcessWithoutNullStreams[] = [];
 const roots: string[] = [];
 afterEach(async () => {
-  for (const child of children.splice(0))
-    if (child.exitCode === null && child.signalCode === null)
-      child.kill("SIGKILL");
+  killBridges();
   await Promise.all(
     roots.splice(0).map((root) => rm(root, { recursive: true, force: true })),
   );
 });
-
-interface Bridge {
-  pid: number;
-  terms: () => number;
-}
-/**
- * A bridge stand-in that holds the folder lock. The first SIGTERM releases the
- * lock and exits 100 ms later; each SIGTERM is counted.
- */
-async function bridge(root: string, exitMs = 100): Promise<Bridge> {
-  const module = pathToFileURL(join(process.cwd(), "src/core/lock.ts")).href;
-  const code = `import { acquireDirectoryLock } from ${JSON.stringify(module)}; const lease = await acquireDirectoryLock(process.argv[1]); let terms = 0; process.on('SIGTERM', () => { terms += 1; console.log('TERM'); if (terms === 1) lease.release().then(() => setTimeout(() => process.exit(0), ${String(exitMs)})); }); console.log('READY'); setInterval(() => {}, 1000);`;
-  const child = spawn(
-    process.execPath,
-    ["--input-type=module", "-e", code, root],
-    { stdio: ["pipe", "pipe", "pipe"] },
-  );
-  children.push(child);
-  let output = "";
-  child.stdout.on("data", (chunk: Buffer) => {
-    output += chunk.toString();
-  });
-  await new Promise<void>((resolve, reject) => {
-    child.once("error", reject);
-    child.once("exit", (code) => {
-      reject(new Error(`child exited ${String(code)}`));
-    });
-    child.stdout.on("data", () => {
-      if (output.includes("READY")) resolve();
-    });
-  });
-  return {
-    pid: child.pid ?? 0,
-    terms: () => output.split("\n").filter((line) => line === "TERM").length,
-  };
-}
 
 interface Systemd {
   deps: CliDependencies;

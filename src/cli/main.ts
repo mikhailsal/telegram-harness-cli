@@ -21,6 +21,7 @@ import { init } from "./init.js";
 import { doctor, render, renderMarkdown, status, stop, tail } from "./admin.js";
 import { historyCommand } from "./history.js";
 import { attach } from "./attach.js";
+import { resume } from "./resume.js";
 import { updateCommand } from "./update-command.js";
 
 export type { CliDependencies } from "./context.js";
@@ -149,6 +150,10 @@ async function configured(
   }
   if (args.command === "attach") {
     await attach(args, deps, directory, config);
+    return;
+  }
+  if (args.command === "resume") {
+    await resume(args, deps, directory, config);
     return;
   }
   throw usage(`Unknown command ${args.command}`);

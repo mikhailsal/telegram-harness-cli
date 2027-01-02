@@ -28,7 +28,10 @@ export class StoreBase {
     this.db.close();
   }
 
-  protected atomic<T>(action: () => T): T {
+  /** Saves everything the action writes, or nothing when it throws. An action
+   * inside another one belongs to the outer one. */
+  atomic<T>(action: () => T): T {
+    if (this.db.isTransaction) return action();
     this.db.exec("BEGIN IMMEDIATE");
     try {
       const value = action();
