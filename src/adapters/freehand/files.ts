@@ -93,11 +93,16 @@ const effortDescriptions: Record<string, string> = {
   max: "Deepest reasoning",
 };
 
-function modelEfforts(file: ModelsFile, id: string): string[] {
-  const listed = Object.values(file.efforts ?? {})
-    .flatMap((models) => (models[id] ?? "").split(/\s+/u))
-    .filter((effort) => effort in effortDescriptions);
-  return listed.length ? [...new Set(listed)] : Object.keys(effortDescriptions);
+/** The levels of every model. The catalog has hundreds of services with
+ * thousands of models, so it is read once and not for each model. */
+function listedEfforts(file: ModelsFile): Map<string, Set<string>> {
+  const listed = new Map<string, Set<string>>();
+  for (const models of Object.values(file.efforts ?? {}))
+    for (const [id, levels] of Object.entries(models))
+      for (const effort of levels.split(/\s+/u))
+        if (effort in effortDescriptions)
+          listed.set(id, (listed.get(id) ?? new Set()).add(effort));
+  return listed;
 }
 
 function defaultEffort(efforts: string[], preferred?: string): string {
@@ -110,21 +115,36 @@ function defaultEffort(efforts: string[], preferred?: string): string {
   );
 }
 
-/** The models Freehand saved at its last sign-in or refresh. */
+async function readModelsFile(home: string): Promise<ModelsFile> {
+  try {
+    return modelsSchema.parse(await readObject(join(home, "models.json")));
+  } catch (error) {
+    if (isMissingFile(error)) return { models: {} };
+    throw error;
+  }
+}
+
+/** The models Freehand saved. Most of them may come from a public catalog, which
+ * it adds for prices: only a service marks a model as "list". `offered` names
+ * the models to show when the service does not mark them. */
 export async function readFreehandModels(
   home: string,
+  offered: readonly string[] = [],
 ): Promise<HarnessModel[]> {
-  const file = modelsSchema.parse(await readObject(join(home, "models.json")));
+  const file = await readModelsFile(home);
   const defaults = await readFreehandSettings(join(home, "config.json"));
-  return Object.entries(file.models).map(([id, model]) => {
-    const efforts = modelEfforts(file, id);
+  const listed = listedEfforts(file);
+  const added = offered.map((id) => [id, file.models[id] ?? {}] as const);
+  const models = new Map([...added, ...Object.entries(file.models)]);
+  return [...models].map(([id, model]) => {
+    const efforts = [...(listed.get(id) ?? Object.keys(effortDescriptions))];
     const size = model.context_window;
     return {
       id,
       model: id,
       displayName: model.display_name ?? id,
       description: size ? `${String(Math.round(size / 1000))}k context` : id,
-      hidden: model.visibility === "hide",
+      hidden: model.visibility !== "list" && !offered.includes(id),
       isDefault: id === defaults.model,
       defaultReasoningEffort: defaultEffort(efforts, defaults.effort),
       supportedReasoningEfforts: efforts.map((effort) => ({

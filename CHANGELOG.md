@@ -6,6 +6,16 @@ in [older releases](docs/changelog-archive.md).
 
 ## [Unreleased]
 
+### Fixed
+
+- Freehand 0.2: a conversation that is open in a terminal, or whose folder was
+  deleted, is reported as such again. The bridge said that Freehand has no
+  sign-in and asked for `freehand login`, which did not help.
+- `/model` with Freehand shows only the models of your service. Freehand 0.2
+  adds a public catalog with thousands of models of other services to the file
+  the bridge reads, and the bridge offered those too. With an API key or a
+  gateway, `/model` now asks Freehand for the list.
+
 ### Security
 
 - Update `ws`, the library for the connection to the Codex daemon, to 8.23.4,

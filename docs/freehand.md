@@ -74,8 +74,8 @@ service needs it in its environment too.
   finished normally they keep running, for example a development server. Neither
   `/stop` nor `thc stop` ends those: ask the agent, or stop them yourself.
 - `/new` starts a new conversation on the next message.
-- `/model` and `/effort` apply from the next task. The levels depend on the
-  model.
+- `/model` and `/effort` apply from the next task. `/model` offers the models of
+  the service you signed in to. The levels depend on the model.
 - `/compact` makes Freehand summarize the older part of the conversation. This
   is separate from the cleaning the model does on its own.
 - `/usage`, `/fast`, `/mode`, approval cards, and `thc attach` are not

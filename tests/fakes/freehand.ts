@@ -14,9 +14,7 @@ if (args[0] === "--version") {
   process.exit(0);
 }
 if (args[0] === "models") {
-  fs.writeFileSync(join(home, "models.json"), JSON.stringify({
-    models: { fetched: { display_name: "Fetched" } }
-  }));
+  console.log("fetched  (Fetched)\nservice/plain\nA note that is not a model.");
   process.exit(0);
 }
 
@@ -29,6 +27,11 @@ const resume = flag("--resume");
 
 if (task === "auth" && !resume) {
   send({ type: "result", status: "error", summary: "private account detail" });
+  process.exit(2);
+}
+// Freehand 0.2 names the reason in the result of a run that did not start.
+if (task.startsWith("refused-")) {
+  send({ type: "result", status: "error", error_code: task.slice(8), summary: "why: " + task });
   process.exit(2);
 }
 if (task === "missing") {

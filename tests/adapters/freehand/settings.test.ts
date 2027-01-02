@@ -27,9 +27,15 @@ it("lists the saved models with the efforts each one takes", async () => {
     JSON.stringify({
       efforts: { "api.example": { alpha: "low high", gamma: "none low" } },
       models: {
-        alpha: { display_name: "Alpha", context_window: 272_000 },
+        alpha: {
+          display_name: "Alpha",
+          context_window: 272_000,
+          visibility: "list",
+        },
         beta: { visibility: "hide" },
         gamma: { visibility: "list" },
+        // Freehand 0.2 adds a public catalog with thousands of such entries.
+        catalog: { display_name: "Another service" },
       },
     }),
   );
@@ -46,6 +52,7 @@ it("lists the saved models with the efforts each one takes", async () => {
     },
     { id: "beta", displayName: "beta", hidden: true, isDefault: false },
     { id: "gamma", hidden: false, defaultReasoningEffort: "low" },
+    { id: "catalog", hidden: true },
   ]);
   expect(
     models?.map(({ supportedReasoningEfforts }) =>
@@ -55,14 +62,30 @@ it("lists the saved models with the efforts each one takes", async () => {
     ["low", "high"],
     ["low", "medium", "high", "xhigh", "max"],
     ["low"],
+    ["low", "medium", "high", "xhigh", "max"],
   ]);
 });
 
-it("asks Freehand for the models when none are saved", async () => {
+it("asks Freehand for the models when the service marked none", async () => {
   const { open, home } = await setup();
   const { adapter } = await open();
   expect(await adapter.listModels?.(signal)).toMatchObject([
-    { id: "fetched", defaultReasoningEffort: "medium" },
+    { id: "fetched", hidden: false, defaultReasoningEffort: "medium" },
+    { id: "service/plain", hidden: false },
+  ]);
+  await writeFile(
+    join(home, "models.json"),
+    JSON.stringify({
+      models: {
+        catalog: { display_name: "Another service" },
+        fetched: { display_name: "Fetched", context_window: 200_000 },
+      },
+    }),
+  );
+  expect(await adapter.listModels?.(signal)).toMatchObject([
+    { id: "fetched", displayName: "Fetched", description: "200k context" },
+    { id: "service/plain", displayName: "service/plain", hidden: false },
+    { id: "catalog", hidden: true },
   ]);
   await writeFile(join(home, "models.json"), "{");
   await expect(adapter.listModels?.(signal)).rejects.toThrow(SyntaxError);

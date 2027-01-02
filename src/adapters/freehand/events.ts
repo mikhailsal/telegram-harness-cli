@@ -30,6 +30,8 @@ const eventSchema = z.discriminatedUnion("type", [
     type: z.literal("result"),
     status: z.string(),
     summary: z.string().nullish().catch(undefined),
+    /** Why the run did not start. Freehand 0.1 never sends it. */
+    error_code: z.string().optional().catch(undefined),
   }),
 ]);
 export type FreehandEvent = z.infer<typeof eventSchema>;

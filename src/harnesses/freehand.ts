@@ -8,7 +8,6 @@ import {
 } from "../adapters/freehand/compaction.js";
 import {
   freehandHome,
-  isMissingFile,
   readFreehandModels,
 } from "../adapters/freehand/files.js";
 import {
@@ -144,18 +143,20 @@ async function listModels(
   signal: AbortSignal,
 ): Promise<HarnessModel[]> {
   const home = freehandHome(process.env, directory);
-  try {
-    return await readFreehandModels(home);
-  } catch (error) {
-    if (!isMissingFile(error)) throw error;
-  }
-  // This command asks the service and saves the list.
-  await promisify(execFile)(freehandExecutable(config), ["models"], {
-    cwd: directory,
-    env: withoutBotToken(config.token),
-    signal,
-  });
-  return readFreehandModels(home);
+  const saved = await readFreehandModels(home);
+  if (saved.some((model) => !model.hidden)) return saved;
+  // This command asks the service. It prints "id" or "id  (name)" on each line
+  // and saves the list only for some services.
+  const { stdout } = await promisify(execFile)(
+    freehandExecutable(config),
+    ["models"],
+    { cwd: directory, env: withoutBotToken(config.token), signal },
+  );
+  const printed = stdout.matchAll(/^(\S+)(?: {2}\(.*\))?$/gmu);
+  return readFreehandModels(
+    home,
+    Array.from(printed, ([, id = ""]) => id),
+  );
 }
 
 function savedSession(
