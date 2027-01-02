@@ -1,4 +1,4 @@
-import { writeFile } from "node:fs/promises";
+import { rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { expect, it, vi } from "vitest";
 import { LineSplitter } from "../../../src/adapters/freehand/events.js";
@@ -27,9 +27,15 @@ it("lists the saved models with the efforts each one takes", async () => {
     JSON.stringify({
       efforts: { "api.example": { alpha: "low high", gamma: "none low" } },
       models: {
-        alpha: { display_name: "Alpha", context_window: 272_000 },
+        alpha: {
+          display_name: "Alpha",
+          context_window: 272_000,
+          visibility: "list",
+        },
         beta: { visibility: "hide" },
         gamma: { visibility: "list" },
+        // Freehand 0.2 adds a public catalog with thousands of such entries.
+        catalog: { display_name: "Another service" },
       },
     }),
   );
@@ -46,6 +52,7 @@ it("lists the saved models with the efforts each one takes", async () => {
     },
     { id: "beta", displayName: "beta", hidden: true, isDefault: false },
     { id: "gamma", hidden: false, defaultReasoningEffort: "low" },
+    { id: "catalog", hidden: true },
   ]);
   expect(
     models?.map(({ supportedReasoningEfforts }) =>
@@ -55,17 +62,97 @@ it("lists the saved models with the efforts each one takes", async () => {
     ["low", "high"],
     ["low", "medium", "high", "xhigh", "max"],
     ["low"],
+    ["low", "medium", "high", "xhigh", "max"],
   ]);
 });
 
-it("asks Freehand for the models when none are saved", async () => {
+it("asks Freehand for the models when the service marked none", async () => {
   const { open, home } = await setup();
   const { adapter } = await open();
   expect(await adapter.listModels?.(signal)).toMatchObject([
-    { id: "fetched", defaultReasoningEffort: "medium" },
+    { id: "fetched", hidden: false, defaultReasoningEffort: "medium" },
+    { id: "service/plain", hidden: false },
+  ]);
+  await writeFile(
+    join(home, "models.json"),
+    JSON.stringify({
+      models: {
+        catalog: { display_name: "Another service" },
+        fetched: { display_name: "Fetched", context_window: 200_000 },
+      },
+    }),
+  );
+  expect(await adapter.listModels?.(signal)).toMatchObject([
+    { id: "fetched", displayName: "Fetched", description: "200k context" },
+    { id: "service/plain", displayName: "service/plain", hidden: false },
+    { id: "catalog", hidden: true },
   ]);
   await writeFile(join(home, "models.json"), "{");
   await expect(adapter.listModels?.(signal)).rejects.toThrow(SyntaxError);
+});
+
+it.each([
+  ["a gateway", { gateway: { api_base: "http://127.0.0.1:4000/v1" } }, true],
+  ["another provider", { provider: "anthropic" }, true],
+  ["another address", { api_base: "https://service.example/v1" }, true],
+  ["the default address", { api_base: "https://api.openai.com/v1/" }, false],
+])(
+  "with %s in the settings, asks for the models only when needed",
+  async (_, settings, asks) => {
+    const { open, home } = await setup();
+    await writeFile(join(home, "config.json"), JSON.stringify(settings));
+    await writeFile(
+      join(home, "models.json"),
+      JSON.stringify({ models: { earlier: { visibility: "list" } } }),
+    );
+    const { adapter } = await open();
+    const models = await adapter.listModels?.(signal);
+    expect(models?.filter(({ hidden }) => !hidden).map(({ id }) => id)).toEqual(
+      asks ? ["fetched", "service/plain"] : ["earlier"],
+    );
+  },
+);
+
+it("keeps the efforts for Vertex AI, which has no list of models", async () => {
+  const { open, home } = await setup();
+  await writeFile(
+    join(home, "config.json"),
+    JSON.stringify({ provider: "anthropic", auth: "google" }),
+  );
+  await writeFile(
+    join(home, "models.json"),
+    JSON.stringify({
+      efforts: { "api.example": { catalog: "low high" } },
+      models: { earlier: { visibility: "list" }, catalog: {} },
+    }),
+  );
+  const { adapter } = await open();
+  expect(await adapter.listModels?.(signal)).toMatchObject([
+    { id: "earlier", hidden: true },
+    { id: "catalog", hidden: true, defaultReasoningEffort: "low" },
+  ]);
+});
+
+it("reports a failure to list the models of a service", async () => {
+  const { open, home } = await setup();
+  await writeFile(join(home, "no-model-list"), "");
+  await writeFile(
+    join(home, "config.json"),
+    JSON.stringify({ provider: "anthropic" }),
+  );
+  await writeFile(
+    join(home, "models.json"),
+    JSON.stringify({ models: { earlier: { visibility: "list" } } }),
+  );
+  const { adapter } = await open();
+  await expect(adapter.listModels?.(signal)).rejects.toThrow("models");
+  expect(await adapter.listModels?.(signal, "efforts")).toMatchObject([
+    { id: "earlier", hidden: true },
+  ]);
+  await rm(join(home, "models.json"));
+  await expect(adapter.listModels?.(signal, "efforts")).rejects.toThrow(
+    "models",
+  );
 });
 
 it("reports the settings the next turn will use", async () => {

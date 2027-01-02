@@ -35,6 +35,14 @@ export function succeeded(result: FreehandResult): boolean {
   return result.status === "done" || result.status === "replied";
 }
 
+/** The reasons for not starting that have their own advice in the chat. */
+const startErrors = new Map<string, FreehandOutcome["errorCode"]>([
+  ["credentials", "authenticationRequired"],
+  ["session_busy", "sessionBusy"],
+  ["session_not_found", "sessionNotFound"],
+  ["session_not_unique", "sessionNotFound"],
+]);
+
 function resultOutcome(
   result: FreehandResult,
   exit: FreehandExit,
@@ -43,13 +51,11 @@ function resultOutcome(
   if (succeeded(result)) return { outcome: "completed", text: summary };
   if (result.status === "interrupted") return interrupted;
   const diagnostics = { stage: "result" as const, ...exitDetails(exit) };
-  // Exit code 2 is a run that never started: nobody is signed in.
-  if (exit.code === 2)
-    return {
-      outcome: "failed",
-      errorCode: "authenticationRequired",
-      diagnostics,
-    };
+  // Exit code 2 is a run that never started. Freehand 0.1 sends a result for
+  // it only when nobody is signed in, and without a code.
+  const reason = result.error_code ?? "credentials";
+  const errorCode = exit.code === 2 ? startErrors.get(reason) : undefined;
+  if (errorCode) return { outcome: "failed", errorCode, diagnostics };
   return {
     outcome: "failed",
     errorCode: "other",
@@ -58,7 +64,8 @@ function resultOutcome(
   };
 }
 
-// Without a result event the reason is only in stderr.
+// Without a result event the reason is only in stderr. Freehand 0.1 reports a
+// busy or a missing session this way.
 function exitOutcome(exit: FreehandExit): FreehandOutcome {
   if (exit.code === 130) return interrupted;
   const reason = lastLine(exit.stderr);

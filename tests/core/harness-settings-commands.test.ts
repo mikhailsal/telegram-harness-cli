@@ -57,6 +57,17 @@ it("caps the card at 24 buttons and points to the typed form", async () => {
   expect(f.texts()[0]).toContain("Other models: /model <id>");
 });
 
+it("fits 24 long ids without names into one message", async () => {
+  const models = Array.from({ length: 24 }, (_, index) => {
+    const id = `${"long-name/".repeat(14)}${String(index)}`;
+    return model(id, { displayName: id, description: id });
+  });
+  const f = settingsFixture({ models });
+  await run(f, command("model"));
+  expect(f.lastMarkup()).toHaveLength(24);
+  expect(f.texts()[0]?.length).toBeLessThan(4096);
+});
+
 it("switches by id, resets an unsupported effort and says when it applies", async () => {
   const f = settingsFixture();
   await run(f, command("model", "BETA"));
@@ -96,6 +107,16 @@ it("echoes an unknown id and lists the valid ones in monospace", async () => {
   expect(desired(f)).toBeUndefined();
 });
 
+it("lists only the first ids of a service with hundreds of models", async () => {
+  const models = Array.from({ length: 300 }, (_, index) =>
+    model(`service/model-${String(index)}`),
+  );
+  const f = settingsFixture({ models });
+  await run(f, command("model", "gpt-9"));
+  expect(f.lastEntities()).toHaveLength(24);
+  expect(f.texts()[0]?.length).toBeLessThan(4096);
+});
+
 it("pins Codex's default and resets the override without listing models", async () => {
   const f = settingsFixture();
   await run(f, command("model", "default"));
@@ -123,6 +144,11 @@ it("offers the current model's efforts, checking the applied one and labelling t
     [{ text: "✓ high", callback_data: "effort:2" }],
   ]);
   expect(f.texts()[0]).toContain("Type: /effort <level>");
+  await run(f, command("model", "", 2));
+  expect(f.listModels.mock.calls.map((call) => call.at(1))).toEqual([
+    "efforts",
+    "choice",
+  ]);
 });
 
 it("stores an effort alone when no model is chosen and rejects an unsupported level", async () => {

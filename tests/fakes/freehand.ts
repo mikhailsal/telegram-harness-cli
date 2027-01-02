@@ -1,6 +1,7 @@
 /**
  * A stand-in for `freehand`. The prompt selects what a turn does, and
- * `compaction-mode` in FREEHAND_HOME what a forced compaction does.
+ * `compaction-mode` in FREEHAND_HOME what a forced compaction does. With a file
+ * `no-model-list` there, `models` fails.
  */
 export const fakeFreehandExecutable = String.raw`#!/usr/bin/env node
 const { spawn } = require("node:child_process");
@@ -14,9 +15,8 @@ if (args[0] === "--version") {
   process.exit(0);
 }
 if (args[0] === "models") {
-  fs.writeFileSync(join(home, "models.json"), JSON.stringify({
-    models: { fetched: { display_name: "Fetched" } }
-  }));
+  if (fs.existsSync(join(home, "no-model-list"))) process.exit(1);
+  console.log("fetched  (Fetched)\nservice/plain\nA note that is not a model.");
   process.exit(0);
 }
 
@@ -29,6 +29,11 @@ const resume = flag("--resume");
 
 if (task === "auth" && !resume) {
   send({ type: "result", status: "error", summary: "private account detail" });
+  process.exit(2);
+}
+// Freehand 0.2 names the reason in the result of a run that did not start.
+if (task.startsWith("refused-")) {
+  send({ type: "result", status: "error", error_code: task.slice(8), summary: "why: " + task });
   process.exit(2);
 }
 if (task === "missing") {

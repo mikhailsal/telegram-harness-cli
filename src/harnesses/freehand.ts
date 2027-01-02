@@ -8,7 +8,7 @@ import {
 } from "../adapters/freehand/compaction.js";
 import {
   freehandHome,
-  isMissingFile,
+  freehandModelSource,
   readFreehandModels,
 } from "../adapters/freehand/files.js";
 import {
@@ -139,23 +139,43 @@ export async function recoverStoppedFreehand(
   if (forced) await restoreCompaction(forced);
 }
 
-async function listModels(
+/** Asks the service. Freehand prints "id" or "id  (name)" on each line. */
+async function offeredModels(
   { config, directory }: HarnessContext,
   signal: AbortSignal,
+): Promise<Set<string>> {
+  const { stdout } = await promisify(execFile)(
+    freehandExecutable(config),
+    ["models"],
+    { cwd: directory, env: withoutBotToken(config.token), signal },
+  );
+  const printed = stdout.matchAll(/^(\S+)(?: {2}\(.*\))?$/gmu);
+  return new Set(Array.from(printed, ([, id = ""]) => id));
+}
+
+async function listModels(
+  context: HarnessContext,
+  signal: AbortSignal,
+  need: "choice" | "efforts" = "choice",
 ): Promise<HarnessModel[]> {
-  const home = freehandHome(process.env, directory);
-  try {
-    return await readFreehandModels(home);
-  } catch (error) {
-    if (!isMissingFile(error)) throw error;
+  const home = freehandHome(process.env, context.directory);
+  const source = await freehandModelSource(home);
+  // Without offered models the list still has the levels that /effort needs.
+  if (source === "none") return readFreehandModels(home, new Set());
+  if (source === "saved") {
+    // Asking takes several seconds with a ChatGPT sign-in.
+    const saved = await readFreehandModels(home);
+    if (saved.some((model) => !model.hidden)) return saved;
   }
-  // This command asks the service and saves the list.
-  await promisify(execFile)(freehandExecutable(config), ["models"], {
-    cwd: directory,
-    env: withoutBotToken(config.token),
-    signal,
-  });
-  return readFreehandModels(home);
+  try {
+    return await readFreehandModels(home, await offeredModels(context, signal));
+  } catch (error) {
+    if (need === "choice") throw error;
+    // A service without a list must not block /effort.
+    const known = await readFreehandModels(home, new Set());
+    if (!known.length) throw error;
+    return known;
+  }
 }
 
 function savedSession(
@@ -197,7 +217,7 @@ function adapter(
       store.setCursor(compactionCursor, JSON.stringify(forced));
     },
     restoreCompaction: () => restoreSavedCompaction(store),
-    listModels: (signal) => listModels(context, signal),
+    listModels: (signal, need) => listModels(context, signal, need),
   });
 }
 

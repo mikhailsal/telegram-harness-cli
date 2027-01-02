@@ -96,6 +96,12 @@ export function effortLabel(
   return effort ?? fill(language, "effortDefault");
 }
 
+// Without repeats, so that 24 long ids fit into one message.
+function modelLine({ displayName, id, description }: HarnessModel): string {
+  const name = displayName === id ? id : `${displayName} (${id})`;
+  return description === id ? `• ${name}` : `• ${name}: ${description}`;
+}
+
 export function modelCard(language: Language, state: SettingsState): Card {
   const current = currentModel(state);
   const shown = visibleModels(state).slice(0, maxModelButtons);
@@ -106,9 +112,7 @@ export function modelCard(language: Language, state: SettingsState): Card {
       effort: effortLabel(language, currentEffort(state)),
     }),
     "",
-    ...shown.map(
-      (model) => `• ${model.displayName} (${model.id}): ${model.description}`,
-    ),
+    ...shown.map(modelLine),
   ];
   if (visibleModels(state).length > shown.length)
     lines.push(fill(language, "otherModels"));
