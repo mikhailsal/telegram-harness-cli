@@ -8,8 +8,8 @@ import {
 } from "../adapters/freehand/compaction.js";
 import {
   freehandHome,
+  freehandModelSource,
   readFreehandModels,
-  usesDefaultService,
 } from "../adapters/freehand/files.js";
 import {
   FreehandAdapter,
@@ -158,21 +158,15 @@ async function listModels(
   signal: AbortSignal,
 ): Promise<HarnessModel[]> {
   const home = freehandHome(process.env, context.directory);
-  const saved = await readFreehandModels(home);
-  // The saved list can be of a service used earlier. With a ChatGPT sign-in it
-  // is the right one, and asking takes several seconds.
-  const listed = saved.some((model) => !model.hidden);
-  if (listed && (await usesDefaultService(home))) return saved;
-  let offered: Set<string>;
-  try {
-    offered = await offeredModels(context, signal);
-  } catch (error) {
-    // Vertex AI has no list, and the network may be down. The saved models
-    // have the levels that /effort needs, but may be of another service.
-    if (!saved.length) throw error;
-    offered = new Set();
+  const source = await freehandModelSource(home);
+  // Without offered models the list still has the levels that /effort needs.
+  if (source === "none") return readFreehandModels(home, new Set());
+  if (source === "saved") {
+    // Asking takes several seconds with a ChatGPT sign-in.
+    const saved = await readFreehandModels(home);
+    if (saved.some((model) => !model.hidden)) return saved;
   }
-  return readFreehandModels(home, offered);
+  return readFreehandModels(home, await offeredModels(context, signal));
 }
 
 function savedSession(

@@ -57,6 +57,17 @@ it("caps the card at 24 buttons and points to the typed form", async () => {
   expect(f.texts()[0]).toContain("Other models: /model <id>");
 });
 
+it("fits 24 long ids without names into one message", async () => {
+  const models = Array.from({ length: 24 }, (_, index) => {
+    const id = `${"long-name/".repeat(14)}${String(index)}`;
+    return model(id, { displayName: id, description: id });
+  });
+  const f = settingsFixture({ models });
+  await run(f, command("model"));
+  expect(f.lastMarkup()).toHaveLength(24);
+  expect(f.texts()[0]?.length).toBeLessThan(4096);
+});
+
 it("switches by id, resets an unsupported effort and says when it applies", async () => {
   const f = settingsFixture();
   await run(f, command("model", "BETA"));

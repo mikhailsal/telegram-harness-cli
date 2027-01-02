@@ -17,6 +17,7 @@ const settingsSchema = z.object({
   model: text,
   reasoning_effort: text,
   provider: text,
+  auth: text,
   api_base: text,
   gateway: z.unknown().optional(),
 });
@@ -88,16 +89,19 @@ async function readSettings(path: string) {
   return settingsSchema.parse(raw);
 }
 
-/** Whether new sessions use the service that Freehand uses without settings:
- * OpenAI, usually with a ChatGPT sign-in. */
-export async function usesDefaultService(home: string): Promise<boolean> {
+/** Where the models of new sessions are listed: in the saved file for the
+ * service Freehand uses without settings (OpenAI, usually with a ChatGPT
+ * sign-in), nowhere for Vertex AI, and for others only the service knows. */
+export async function freehandModelSource(
+  home: string,
+): Promise<"saved" | "service" | "none"> {
   const settings = await readSettings(join(home, "config.json"));
+  if (settings.gateway) return "service";
+  if (settings.auth === "google") return "none";
   const { provider = "openai-responses", api_base: base = openAi } = settings;
-  return (
-    !settings.gateway &&
-    provider === "openai-responses" &&
-    base.replace(/\/+$/u, "") === openAi
-  );
+  const standard =
+    provider === "openai-responses" && base.replace(/\/+$/u, "") === openAi;
+  return standard ? "saved" : "service";
 }
 
 /** The model and effort in a Freehand settings or session file. */
